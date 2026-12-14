@@ -1,0 +1,263 @@
+package app.ciak
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import kotlin.math.abs
+
+class LogicTest {
+
+    private fun near(expected: String, actual: LocalTime?, minutes: Int = 3) {
+        assertNotNull("manca $expected", actual)
+        val diff = abs(LocalTime.parse(expected).toSecondOfDay() - actual!!.toSecondOfDay()) / 60
+        assertTrue("atteso $expected, calcolato $actual", diff <= minutes)
+    }
+
+    @Test
+    fun sunrise() {
+        // Roma, 14 dicembre 2026: alba 7:30, tramonto 16:39 (ora solare)
+        val rome = Sun.day(LocalDate.of(2026, 12, 14), 41.9028, 12.4964, ZoneId.of("Europe/Rome"))
+        near("07:30", rome.sunrise?.time)
+        near("16:39", rome.sunset?.time)
+        assertTrue(rome.sunrise!!.azimuth in 115.0..127.0)
+        assertTrue(rome.noonAltitude in 23.0..26.0)
+        // Parigi, 21 giugno 2026: alba 5:47, tramonto 21:58 (ora legale)
+        val paris = Sun.day(LocalDate.of(2026, 6, 21), 48.8566, 2.3522, ZoneId.of("Europe/Paris"))
+        near("05:47", paris.sunrise?.time)
+        near("21:58", paris.sunset?.time)
+        // l'ora d'oro della sera prima del tramonto, l'ora blu dopo
+        assertTrue(paris.goldEvening!!.time < paris.sunset!!.time)
+        assertTrue(paris.blueEvening!!.time > paris.sunset!!.time)
+        assertTrue(paris.night!!.time > paris.blueEvening!!.time)
+        assertEquals("nord-ovest", Sun.direction(paris.sunset!!.azimuth))
+        assertEquals(paris.goldEvening!!.time, paris.window(Light.GOLDEN_EVENING)!!.first)
+        assertNull(paris.window(Light.ANY))
+    }
+
+    @Test
+    fun polar() {
+        // Tromsø a giugno: il sole non tramonta
+        val day = Sun.day(LocalDate.of(2026, 6, 21), 69.65, 18.96, ZoneId.of("Europe/Oslo"))
+        assertNull(day.sunset)
+        assertTrue(day.noonAltitude > 0)
+    }
+
+    @Test
+    fun planned() {
+        val spot = Spot("s", "Trocadéro", 48.8616, 2.2893)
+        val day = LocalDate.of(2026, 12, 20)
+        val shot = Shot("a", "Torre", spot = "s", day = day, light = Light.SUNSET)
+        val p = Project("p", "Parigi", day, day, zone = "Europe/Paris", spots = listOf(spot), shots = listOf(shot))
+        // tramonto alle 16:56 circa: il quarto d'ora prima
+        near("16:41", Sun.planned(p, shot))
+        assertEquals(LocalTime.of(9, 5), Sun.planned(p, shot.copy(time = "09:05")))
+        assertNull(Sun.planned(p, shot.copy(day = null)))
+        assertNull(Sun.planned(p, shot.copy(spot = "")))
+    }
+
+    @Test
+    fun coordinates() {
+        assertEquals(41.89021 to 12.49223, Coords.parse("41.89021, 12.49223"))
+        assertEquals(41.89021 to 12.49223, Coords.parse("41.89021 12.49223"))
+        assertEquals(-33.8568 to 151.2153, Coords.parse("-33.8568,151.2153"))
+        // il posto vero (!3d!4d) vale più del centro della mappa (@)
+        assertEquals(48.8583701 to 2.2944813, Coords.parse("https://www.google.com/maps/place/Tour+Eiffel/@48.8580,2.2900,16z/" +
+            "data=!4m6!3m5!1s0x0:0x8ddca9ee380ef7e0!8m2!3d48.8583701!4d2.2944813!16zL20vMDJqODE"))
+        assertEquals(48.858 to 2.29, Coords.parse("https://www.google.com/maps/@48.858,2.29,15z"))
+        assertEquals(45.4642 to 9.19, Coords.parse("https://maps.google.com/?q=45.4642,9.19"))
+        assertEquals(45.4642 to 9.19, Coords.parse("https://www.google.com/maps/search/?api=1&query=45.4642%2C9.19"))
+        assertEquals(43.7696 to 11.2558, Coords.parse("geo:43.7696,11.2558?z=17"))
+        val dms = Coords.parse("41°53'24.8\"N 12°29'32.0\"E")!!
+        assertEquals(41.89022, dms.first, 0.0001)
+        assertEquals(12.49222, dms.second, 0.0001)
+        assertEquals(-22.9519, Coords.parse("22°57'06.8\"S 43°12'38.8\"W")!!.first, 0.001)
+        assertNull(Coords.parse("Tour Eiffel"))
+        assertNull(Coords.parse("https://maps.app.goo.gl/abc123"))
+        assertNull(Coords.parse("0, 0"))
+        assertEquals("Tour Eiffel", Coords.name("Tour Eiffel\nhttps://maps.app.goo.gl/abc123"))
+        assertEquals("Tour Eiffel", Coords.name("https://www.google.com/maps/place/Tour+Eiffel/@48.85,2.29,16z"))
+        assertEquals("https://maps.app.goo.gl/abc123", Coords.link("Tour Eiffel https://maps.app.goo.gl/abc123"))
+    }
+
+    private val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.20" lastUpdate="2026-12-14T10:24:00+01:00">
+	<TargetMaterial umidRef="060A2B340101010501010D4313000000"/>
+	<Duration value="701"/>
+	<LtcChangeTable tcFps="50" halfStep="false">
+		<LtcChange frameCount="0" value="00000010" status="increment"/>
+	</LtcChangeTable>
+	<CreationDate value="2026-12-14T10:23:45+01:00"/>
+	<VideoFormat>
+		<VideoRecPort port="DIRECT"/>
+		<VideoFrame videoCodec="AVC_3840_2160_HP@L51" captureFps="100p" formatFps="50p"/>
+		<VideoLayout pixel="3840" numOfVerticalLine="2160" aspectRatio="16:9"/>
+	</VideoFormat>
+	<Device manufacturer="Sony" modelName="ILCE-7M4" serialNo="1234567"/>
+	<Lens modelName="FE 24-70mm F2.8 GM II"/>
+	<AcquisitionRecord>
+		<Group name="CameraUnitMetadataSet">
+			<Item name="CaptureGammaEquation" value="s-log3-cine"/>
+		</Group>
+	</AcquisitionRecord>
+</NonRealTimeMeta>"""
+
+    @Test
+    fun sonyXml() {
+        assertEquals("C0012", SonyXml.clipName("C0012M01.XML"))
+        assertEquals("c0012", SonyXml.clipName("PRIVATE/M4ROOT/CLIP/c0012m01.xml"))
+        assertNull(SonyXml.clipName("C0012.MP4"))
+        val clip = SonyXml.parse("C0012", xml)!!
+        assertEquals(OffsetDateTime.parse("2026-12-14T10:23:45+01:00").toInstant().toEpochMilli(), clip.start)
+        assertEquals(14.02, clip.seconds, 0.01)
+        assertEquals("50p", clip.fps)
+        assertEquals("100p", clip.capture)
+        assertEquals(3840, clip.width)
+        assertEquals("ILCE-7M4", clip.camera)
+        assertEquals("FE 24-70mm F2.8 GM II", clip.lens)
+        assertEquals("S-Log3", SonyXml.gamma(clip.gamma))
+        assertEquals("4K 100p → 50p · S-Log3", SonyXml.describe(clip))
+        assertEquals("0:14", Dates.clock(clip.seconds))
+        assertNull(SonyXml.parse("X", "<NonRealTimeMeta/>"))
+    }
+
+    @Test
+    fun matching() {
+        val t = 1_800_000_000_000L
+        val a = Shot("a", "Uno", takes = listOf(t))
+        val b = Shot("b", "Due", takes = listOf(t + 20 * 60_000))
+        val clips = listOf(
+            Clip("C1", t - 60_000), // l'orologio della fotocamera un minuto indietro: va lo stesso alla prima
+            Clip("C2", t + 5 * 60_000),
+            Clip("C3", t + 21 * 60_000), // dopo il secondo ciak
+            Clip("C4", t + 2 * 3600_000), // troppo tardi
+            Clip("C5", t - 10 * 60_000), // prima di ogni ciak
+            Clip("C6", t + 5 * 60_000 + 1, shot = "b", manual = true), // scelta a mano
+        )
+        val m = Matcher.match(listOf(a, b), clips).associate { it.name to it.shot }
+        assertEquals(mapOf("C1" to "a", "C2" to "a", "C3" to "b", "C4" to "", "C5" to "", "C6" to "b"), m)
+        // le clip già lette non si ripetono
+        val p = Project("p", "P", shots = listOf(a, b), clips = Matcher.match(listOf(a, b), clips))
+        val again = Matcher.merge(p, listOf(Clip("C2", t + 5 * 60_000), Clip("C7", t + 6 * 60_000)))
+        assertEquals(7, again.clips.size)
+        assertEquals("a", again.clips.first { it.name == "C7" }.shot)
+        assertTrue(again.isDone(a))
+    }
+
+    @Test
+    fun projectJson() {
+        val p = Project("p", "Parigi a Natale", LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 23), "Europe/Paris", "nota",
+            spots = listOf(Spot("s", "Trocadéro", 48.86, 2.29, "presto"), Spot("t", "Senza posizione")),
+            shots = listOf(Shot("a", "Torre", "s", LocalDate.of(2026, 12, 21), Light.BLUE_EVENING, "", "Totale", "Panoramica",
+                "24-70", "50p", "S-Log3", 20, "n", false, listOf(1L, 2L))),
+            clips = listOf(SonyXml.parse("C0012", xml)!!.copy(shot = "a")), created = 5)
+        val back = Project.parse(JSONObject(p.toJson().toString()))
+        assertEquals(p, back)
+        assertEquals(4, p.days().size)
+        assertFalse(back.spots[1].located)
+        assertEquals(listOf(p), Store.parse(Store.json(listOf(p))))
+        assertEquals(emptyList<Project>(), Store.parse("rotto"))
+        assertEquals("20–23 dicembre 2026", Dates.range(p.start, p.end))
+        assertEquals("Parigi (UTC+1)", Dates.zone("Europe/Paris", LocalDate.of(2026, 12, 20)))
+        assertEquals("Parigi (UTC+2)", Dates.zone("Europe/Paris", LocalDate.of(2026, 7, 1)))
+        assertEquals("Kathmandu (UTC+5:45)", Dates.zone("Asia/Kathmandu"))
+    }
+
+    // ---- PTP
+
+    private class Le {
+        val out = ByteArrayOutputStream()
+        fun u8(v: Int) = apply { out.write(v and 0xFF) }
+        fun u16(v: Int) = apply { u8(v); u8(v ushr 8) }
+        fun u32(v: Long) = apply { u16((v and 0xFFFF).toInt()); u16((v ushr 16 and 0xFFFF).toInt()) }
+        fun u64(v: Long) = apply { u32(v and 0xFFFFFFFFL); u32(v ushr 32) }
+        fun str(s: String) = apply {
+            if (s.isEmpty()) u8(0) else {
+                u8(s.length + 1); s.forEach { u16(it.code) }; u16(0)
+            }
+        }
+        fun u16s(vararg v: Int) = apply { u32(v.size.toLong()); v.forEach { u16(it) } }
+        fun bytes(): ByteArray = out.toByteArray()
+    }
+
+    @Test
+    fun ptpContainers() {
+        val c = Ptp.container(Ptp.COMMAND, Ptp.OPEN_SESSION, 0, intArrayOf(1))
+        assertEquals(listOf(16, 0, 0, 0, 1, 0, 2, 0x10, 0, 0, 0, 0, 1, 0, 0, 0), c.map { it.toInt() and 0xFF })
+        val d = Ptp.container(Ptp.DATA, Ptp.SONY_SET_B, 7, payload = Ptp.u16(2))
+        assertEquals(14, d.size)
+        val p = Ptp.packet(Le().u32(16).u16(Ptp.RESPONSE).u16(Ptp.OK).u32(3).u32(0xABCDL).bytes())
+        assertEquals(Ptp.RESPONSE, p.type)
+        assertEquals(Ptp.OK, p.code)
+        assertEquals(3, p.transaction)
+        assertEquals(0xABCD, p.params()[0])
+    }
+
+    @Test
+    fun deviceInfo() {
+        val payload = Le().u16(100).u32(0x11).u16(100).str("Sony PTP Extensions").u16(0)
+            .u16s(0x1001, 0x1002, 0x9201, 0x9202, 0x9207, 0x9209).u16s(0xC201).u16s(0x5007).u16s(0x3801).u16s(0x3801, 0xB101)
+            .str("Sony Corporation").str("ILCE-7M4").str("3.01").str("00000000000000003282933003954035").bytes()
+        val info = Ptp.deviceInfo(payload)
+        assertEquals("ILCE-7M4", info.model)
+        assertEquals("3.01", info.version)
+        assertEquals(0x11L, info.vendor)
+        assertTrue(info.sonyRemote)
+        assertFalse(info.files)
+    }
+
+    @Test
+    fun sonyProps() {
+        val payload = Le().u64(4)
+            // diaframma: u16, modificabile, elenco di 3
+            .u16(0x5007).u16(4).u8(1).u8(1).u16(0).u16(280).u8(2).u16(3).u16(280).u16(400).u16(560)
+            // ISO: u32 con due elenchi (le Sony nuove)
+            .u16(0xD21E).u16(6).u8(1).u8(1).u32(0).u32(0xFFFFFF).u8(2).u16(2).u32(100).u32(0xFFFFFF).u16(1).u32(100)
+            // tempo: u32 senza scelte
+            .u16(0xD20D).u16(6).u8(0).u8(1).u32(0).u32(0x00010032).u8(0)
+            // batteria: int8, intervallo
+            .u16(0xD218).u16(1).u8(0).u8(1).u8(0).u8(76).u8(1).u8(0).u8(100).u8(1)
+            .bytes()
+        val props = Ptp.sonyProps(payload)
+        assertEquals(listOf(0x5007, 0xD21E, 0xD20D, 0xD218), props.map { it.code })
+        assertEquals("f/2,8", Ptp.format(props[0]))
+        assertEquals(listOf(280L, 400L, 560L), props[0].choices)
+        assertEquals("Auto", Ptp.format(props[1]))
+        assertEquals("1/50", Ptp.format(props[2]))
+        assertEquals("76%", Ptp.format(props[3]))
+        assertEquals("ISO 800", Ptp.iso(800))
+        assertEquals("2″", Ptp.shutter(0x00020001))
+        assertEquals("1,3″", Ptp.shutter(0x000D000A))
+        assertEquals("Posa B", Ptp.shutter(0))
+        // un pezzo rotto: si tengono quelle lette prima
+        val broken = Ptp.sonyProps(payload.copyOf(40))
+        assertEquals(0x5007, broken.first().code)
+    }
+
+    @Test
+    fun objectInfo() {
+        val payload = Le().u32(0x10001).u16(0x3000).u16(0).u32(2048).u16(0).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0)
+            .u32(77).u16(0).u32(0).u32(0).str("C0012M01.XML").str("20261214T102345").bytes()
+        val o = Ptp.objectInfo(payload)
+        assertEquals("C0012M01.XML", o.name)
+        assertEquals(77L, o.parent)
+        assertEquals(2048L, o.size)
+    }
+
+    @Test
+    fun releases() {
+        val json = """[{"tag_name":"ciak-3","assets":[{"name":"ciak.apk","browser_download_url":"u3"}]},
+            {"tag_name":"ciak-12","assets":[{"name":"ciak.apk","browser_download_url":"u12"}]},
+            {"tag_name":"viaggi-40","assets":[{"name":"viaggi.apk","browser_download_url":"v"}]}]"""
+        assertEquals(Release.Offer("1.12", "u12"), Release.parse(json))
+        assertTrue(Release.newer("1.12", "1.9"))
+    }
+}

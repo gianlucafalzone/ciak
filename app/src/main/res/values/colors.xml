@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- i colori di Ciak: nero da sala e rosso sipario, con l'oro della luce; il tema scuro in values-night -->
+<resources>
+    <color name="bg">#F4F2F1</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#1D1A1C</color>
+    <color name="muted">#6F6A6E</color>
+    <color name="line">#E7E2E1</color>
+    <color name="ripple">#1F8E2A36</color>
+    <color name="accent">#F2B441</color>
+    <color name="accent_text">#9A5F00</color>
+    <color name="selected">#F4E7E8</color>
+    <color name="warn">#B45309</color>
+    <color name="error">#C2410C</color>
+    <color name="ok">#16A34A</color>
+    <color name="badge">#E5484D</color>
+    <color name="rec">#E5484D</color>
+    <!-- l'intestazione: dal nero al rosso sipario -->
+    <color name="header_start">#17141A</color>
+    <color name="header_end">#8E2A36</color>
+    <color name="on_header">#FFFFFF</color>
+    <color name="on_header_muted">#E0CDD0</color>
+    <color name="on_header_chip">#2EFFFFFF</color>
+    <!-- la luce del giorno -->
+    <color name="light_blue">#3B5BDB</color>
+    <color name="light_gold">#E8890C</color>
+    <color name="light_day">#2B8A3E</color>
+    <color name="light_night">#5F3DC4</color>
+    <color name="icon_bg">#17141A</color>
+</resources>

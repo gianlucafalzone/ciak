@@ -1,0 +1,69 @@
+# Ciak
+
+App Android per pianificare le riprese (soprattutto video) e collegarsi alla Sony A7 IV col cavo USB-C.
+
+## Cosa fa
+
+- **Progetti**: un viaggio, un evento, un corto. Ognuno ha un nome, i giorni, il fuso orario delle riprese e le note.
+- **Posti**: dove girare. La posizione si prende dal GPS («Dove sono adesso»), dalle coordinate (anche in gradi,
+  41°53'24.8"N 12°29'32.0"E) o da un link di Google Maps, anche breve (maps.app.goo.gl). Da Google Maps si può anche
+  condividere un posto a Ciak («Condividi» › Ciak).
+- **La luce** di ogni giorno in ogni posto, calcolata sul telefono senza internet (formule NOAA, circa un minuto di
+  precisione): ora blu (sole da −6° a −4°), ora d'oro (da −4° a +6°), alba e tramonto con la direzione del sole,
+  il sole più alto.
+- **Riprese**: cosa, dove, quando (giorno e luce, o un'ora precisa), come (inquadratura, movimento, obiettivo,
+  fotogrammi, profilo, durata), note. Nel progetto sono in ordine di giorno e di ora (quella della luce se non
+  è scritta).
+- **Ciak!**: sul posto, quando si gira una ripresa, si tocca «Ciak!». Le clip lette dopo si abbinano da sole alla
+  ripresa del ciak battuto subito prima, fino a mezz'ora dopo e con 3 minuti di tolleranza per l'orologio della
+  fotocamera (`Matcher`). Una clip si può spostare a mano.
+- **Clip**: di ogni clip si legge solo il file XML che la Sony scrive accanto al video
+  (`PRIVATE/M4ROOT/CLIP/C0001M01.XML`): ora d'inizio, durata, fotogrammi (anche il rallenty), risoluzione, profilo
+  (gamma), obiettivo e fotocamera. Dalla Sony col cavo (in «MTP») o dalla scheda con un lettore (si sceglie la
+  cartella). Si tengono solo le clip dei giorni del progetto.
+- **La Sony col cavo** (esperimento): il telefono fa da computer (USB host) e parla PTP sull'interfaccia
+  «immagini». In «Remoto PC» fa la stretta di mano Sony (SDIOConnect 1, 2, GetExtDeviceInfo, 3), legge tutte le
+  impostazioni ogni 2 secondi (batteria, ISO, tempo, diaframma, compensazione, bilanciamento del bianco) e prova a
+  far partire e fermare la registrazione (0xD2C8) e a scattare (0xD2C1/0xD2C2). In «MTP» legge le clip. Il
+  «Rapporto per Claude» dice cosa ha risposto la fotocamera (senza il numero di serie): va mandato per far
+  funzionare meglio il collegamento. Quando si collega la Sony, Android propone di aprire Ciak.
+- **Menu dell'omino**: aggiornamento dell'app, idee e richieste da mandare su WhatsApp, link per un altro telefono.
+
+I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
+
+## La Sony: cosa si sa e cosa no
+
+Sony non pubblica il protocollo per Android: il suo Camera Remote SDK è solo per computer. I codici Sony usati
+(operazioni 0x9201–0x9209, impostazioni 0xD2xx) sono quelli di [libgphoto2](https://github.com/gphoto/libgphoto2),
+che li usa con la A7 IV. Le Sony più nuove mandano due elenchi di scelte per ogni impostazione: `Ptp.sonyProps` lo
+riconosce perché dopo il primo elenco non comincia un'impostazione valida. Non provato ancora su una A7 IV vera:
+lo stato «sta registrando» e i comandi vanno confermati col rapporto.
+
+Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
+«Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).
+
+## Cosa sta dove
+
+| File | Cosa |
+|---|---|
+| `Model.kt` | progetto, posto, ripresa, clip, luce; date e fusi orari |
+| `Sun.kt` | posizione del sole, alba, tramonto, ora d'oro e ora blu |
+| `Coords.kt`, `Where.kt` | coordinate e link di Google Maps; «Dove sono adesso» |
+| `Clips.kt` | il file XML delle clip Sony e l'abbinamento ai ciak |
+| `Ptp.kt` | i pacchetti PTP e le impostazioni Sony (senza Android, nei test) |
+| `UsbCamera.kt`, `Sony.kt` | il cavo USB e la sessione con la Sony |
+| `*Activity.kt` | le schermate |
+| `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
+| `Updater.kt` | l'aggiornamento dalle release di GitHub |
+
+## Costruzione e aggiornamenti
+
+GitHub Actions (`.github/workflows/android.yml`) prova e costruisce l'app e su `main` la pubblica come release
+`ciak-N` («Ciak 1.N», `ciak.apk`). L'app si aggiorna da lì (il repository deve essere pubblico). Segreti del
+repository: `ANDROID_KEYSTORE` (la chiave `ciak.p12` in base64) e `ANDROID_KEYSTORE_PASSWORD`. Senza, l'app si
+costruisce lo stesso (scaricabile dagli artifact del giro) ma non si pubblica.
+
+## Crediti
+
+Comandi Sony dal lavoro di [libgphoto2](https://github.com/gphoto/libgphoto2) (LGPL; qui nessun codice copiato,
+solo i numeri dei comandi); formule del sole della [NOAA](https://gml.noaa.gov/grad/solcalc/calcdetails.html).

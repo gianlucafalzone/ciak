@@ -1,0 +1,363 @@
+package app.ciak
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+
+/**
+ * La Sony col cavo USB-C. Si apre da sola quando la si collega. In «Remoto PC» mostra le impostazioni e prova a
+ * far partire la registrazione e a scattare; in «MTP» legge le clip. È un esperimento: il rapporto in fondo dice
+ * cosa ha risposto la fotocamera.
+ */
+class CameraActivity : Activity() {
+
+    companion object {
+        private const val PERMISSION = "app.ciak.USB_PERMISSION"
+    }
+
+    private lateinit var ui: Ui
+    private lateinit var page: Ui.Page
+    private lateinit var manager: UsbManager
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    private var sony: Sony? = null
+    private var status = ""
+    private var error = ""
+    private var busy = false
+    private var lastReport = ""
+    private var resumed = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                PERMISSION -> {
+                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) connect()
+                    else {
+                        error = "Senza il permesso Ciak non può parlare con la fotocamera."
+                        render()
+                    }
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    if (sony != null) {
+                        disconnect()
+                        status = "Fotocamera scollegata."
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = Ui(this)
+        manager = getSystemService(Context.USB_SERVICE) as UsbManager
+        page = ui.page("La Sony", "Collegata col cavo USB-C")
+        val filter = IntentFilter().apply {
+            addAction(PERMISSION)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        render()
+        connect()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // la fotocamera ricollegata mentre la schermata è aperta
+        if (sony == null) connect()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        poll()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        resumed = false
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        runCatching { unregisterReceiver(receiver) }
+        disconnect()
+        worker.shutdown()
+    }
+
+    private fun work(task: () -> Unit) {
+        worker.execute {
+            try {
+                task()
+            } catch (e: Exception) {
+                main.post {
+                    error = e.message ?: e.javaClass.simpleName
+                    if (e is UsbCamera.Failure || e is java.io.IOException) {
+                        sony?.let { lastReport = runCatching { it.report() }.getOrDefault(lastReport) }
+                    }
+                    busy = false
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun connect() {
+        if (busy || sony != null) return
+        error = ""
+        val device = UsbCamera.find(manager).firstOrNull()
+        if (device == null) {
+            status = ""
+            render()
+            return
+        }
+        if (!manager.hasPermission(device)) {
+            status = "Chiedo il permesso di usare la fotocamera…"
+            render()
+            val intent = Intent(PERMISSION).setPackage(packageName)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            manager.requestPermission(device, PendingIntent.getBroadcast(this, 0, intent, flags))
+            return
+        }
+        open(device)
+    }
+
+    private fun open(device: UsbDevice) {
+        busy = true
+        status = "Mi collego a ${device.productName ?: "la fotocamera"}…"
+        render()
+        work {
+            val camera = UsbCamera.open(manager, device)
+            val s = Sony(camera)
+            try {
+                s.start()
+            } catch (e: Exception) {
+                lastReport = camera.log.joinToString("\n")
+                camera.close()
+                throw e
+            }
+            main.post {
+                sony = s
+                busy = false
+                lastReport = s.report()
+                status = when {
+                    s.remote -> "Collegata in «Remoto PC»."
+                    s.info.files -> "Collegata in «MTP»: si leggono le clip."
+                    else -> "Collegata, ma la fotocamera non è né in «Remoto PC» né in «MTP»."
+                }
+                render()
+                poll()
+            }
+        }
+    }
+
+    private fun disconnect() {
+        val s = sony ?: return
+        sony = null
+        worker.execute { s.close() }
+    }
+
+    /** In «Remoto PC» le impostazioni si rileggono ogni due secondi mentre la schermata è aperta. */
+    private val tick = object : Runnable {
+        override fun run() {
+            val s = sony
+            if (!resumed || s == null || !s.remote) return
+            if (!busy) worker.execute {
+                val ok = runCatching { s.readProps() }.getOrDefault(false)
+                main.post { if (ok && sony === s && resumed) renderLive() }
+            }
+            main.postDelayed(this, 2000)
+        }
+    }
+
+    private fun poll() {
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, 2000)
+    }
+
+    private var live: android.widget.LinearLayout? = null
+
+    private fun render() {
+        val body = page.body
+        body.removeAllViews()
+        live = null
+        val s = sony
+
+        if (s == null) {
+            val card = ui.card(body, "Collegamento")
+            if (status.isNotEmpty()) card.addView(ui.text(status, 15f), ui.lp(bottom = 6))
+            if (error.isNotEmpty()) card.addView(ui.text(error, 14.5f, ui.color(R.color.error)), ui.lp(bottom = 6))
+            if (!busy) {
+                card.addView(ui.text("Collega la A7 IV al telefono con un cavo USB-C (quello della ricarica va bene se " +
+                    "porta i dati). Sulla fotocamera, nel menu:\n\n" +
+                    "• Per comandarla: «Remoto PC» acceso, col collegamento via USB (menu Rete › Trasf./Remoto › " +
+                    "Funz. Remoto PC).\n" +
+                    "• Per leggere le clip: Modo collegam. USB su «MTP».\n\n" +
+                    "Se la fotocamera chiede cosa fare quando la colleghi, scegli «Ripresa remota» o «Trasferimento " +
+                    "contenuti». Android poi chiede se aprire Ciak: rispondi sì.", 14f, ui.color(R.color.muted)), ui.lp())
+                card.addView(ui.button("Cerca la fotocamera") { connect() }, ui.lp(top = 14, bottom = 4))
+            }
+            report(body)
+            return
+        }
+
+        val info = ui.card(body, "La fotocamera")
+        info.addView(ui.text("${s.info.manufacturer} ${s.info.model}".trim(), 20f, bold = true), ui.lp())
+        info.addView(ui.text("Versione ${s.info.version}", 14f, ui.color(R.color.muted)), ui.lp(top = 2))
+        info.addView(ui.text(status, 14.5f, ui.color(if (s.remote || s.info.files) R.color.ok else R.color.warn)), ui.lp(top = 8, bottom = 4))
+        if (error.isNotEmpty()) info.addView(ui.text(error, 14f, ui.color(R.color.error)), ui.lp(bottom = 4))
+
+        if (s.remote) {
+            val now = ui.card(body, "Adesso")
+            live = now
+            renderLive()
+
+            val cmd = ui.card(body, "Comandi (prova)")
+            cmd.addView(ui.text("Se la fotocamera non fa niente, manda il rapporto qui sotto: dice cosa ha risposto.",
+                13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+            cmd.addView(ui.button("● Avvia la registrazione") { command("Registrazione avviata") { it.movie(true) } }
+                .apply { background = ui.rounded(ui.color(R.color.rec), 14) }, ui.lp(bottom = 8))
+            cmd.addView(ui.button("■ Ferma la registrazione") { command("Registrazione fermata") { it.movie(false) } }, ui.lp(bottom = 8))
+            cmd.addView(ui.button("Scatta una foto") { command("Scattata") { it.photo() } }, ui.lp(bottom = 4))
+        }
+
+        if (s.info.files) {
+            val clips = ui.card(body, "Le clip sulla scheda")
+            clips.addView(ui.text("Leggo i file XML che la Sony scrive accanto a ogni video (ora, durata, fotogrammi, " +
+                "profilo) e li metto in un progetto: si abbinano da sole alle riprese col ciak battuto prima.",
+                14f, ui.color(R.color.muted)), ui.lp())
+            clips.addView(ui.button(if (busy) status else "Leggi le clip") { readClips(s) }, ui.lp(top = 12, bottom = 4))
+        } else if (!s.remote) {
+            val card = ui.card(body, "Cosa fare")
+            card.addView(ui.text("Sulla fotocamera metti il collegamento USB su «MTP» per leggere le clip, o accendi " +
+                "«Remoto PC» per comandarla; poi scollega e ricollega il cavo.", 14f, ui.color(R.color.muted)))
+        }
+        report(body)
+    }
+
+    /** Le impostazioni lette, aggiornate senza ridisegnare tutto. */
+    private fun renderLive() {
+        val card = live ?: return
+        val s = sony ?: return
+        card.removeViews(1, (card.childCount - 1).coerceAtLeast(0))
+        val known = listOf(0xD218, 0x5001, 0xD21E, 0xD20D, 0x5007, 0x5010, 0x5005, 0xD20F)
+        var shown = 0
+        for (code in known) {
+            val p = s.prop(code) ?: continue
+            if (code == 0x5001 && s.prop(0xD218) != null) continue
+            ui.line(card, null, Ptp.propNames[code] ?: Ptp.hex(code), null, Ptp.format(p))
+            shown++
+        }
+        if (shown == 0) card.addView(ui.text("Nessuna impostazione riconosciuta (${s.props.size} lette).", 14f,
+            ui.color(R.color.muted)), ui.lp())
+        val others = s.props.filter { it.code !in known }
+        if (others.isNotEmpty()) {
+            ui.menuRow(card, "Tutte le impostazioni", "${s.props.size} lette dalla fotocamera, coi codici", R.drawable.ic_info,
+                divider = true) { all(s) }
+        }
+    }
+
+    private fun all(s: Sony) {
+        val text = s.props.joinToString("\n") { p ->
+            "${Ptp.hex(p.code)}  ${Ptp.propNames[p.code] ?: ""}  ${if (Ptp.propNames.containsKey(p.code)) Ptp.format(p)
+                else if (p.type == 0xFFFF) p.text else Ptp.hex(p.value.toInt(), 2)}${if (p.writable) "  ✎" else ""}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Impostazioni (${s.props.size})")
+            .setMessage(text)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun command(done: String, action: (Sony) -> Int) {
+        val s = sony ?: return
+        work {
+            val code = action(s)
+            main.post {
+                lastReport = s.report()
+                Toast.makeText(this, if (code == Ptp.OK) done else "La fotocamera risponde ${Ptp.hex(code)}", Toast.LENGTH_SHORT).show()
+                if (code != Ptp.OK) render()
+            }
+        }
+    }
+
+    private fun readClips(s: Sony) {
+        if (busy) return
+        val store = Store.get(this)
+        val projects = store.projects().sortedByDescending { it.start ?: java.time.LocalDate.MIN }
+        if (projects.isEmpty()) {
+            Toast.makeText(this, "Prima crea un progetto nella pagina iniziale.", Toast.LENGTH_LONG).show()
+            return
+        }
+        fun go(project: Project) {
+            busy = true
+            status = "Leggo le clip…"
+            render()
+            work {
+                val clips = s.clips { step -> main.post { status = step; render() } }
+                val days = project.days().toSet()
+                val zone = project.zoneId()
+                val chosen = if (days.isEmpty()) clips
+                    else clips.filter { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() in days }
+                val before = store.project(project.id)?.clips?.size ?: 0
+                val saved = store.update(project.id) { Matcher.merge(it, chosen) }
+                main.post {
+                    busy = false
+                    lastReport = s.report()
+                    status = "Collegata in «MTP»: si leggono le clip."
+                    val added = (saved?.clips?.size ?: 0) - before
+                    val skipped = clips.size - chosen.size
+                    AlertDialog.Builder(this)
+                        .setTitle("Clip lette")
+                        .setMessage("${clips.size} clip sulla fotocamera, $added nuove in «${project.name}»." +
+                            (if (skipped > 0) "\n$skipped sono di altri giorni e non le ho messe." else ""))
+                        .setPositiveButton("Vedi le clip") { _, _ -> ClipsActivity.open(this, project.id) }
+                        .setNegativeButton("OK", null)
+                        .show()
+                    render()
+                }
+            }
+        }
+        if (projects.size == 1) go(projects[0])
+        else AlertDialog.Builder(this)
+            .setTitle("In quale progetto?")
+            .setItems(projects.map { "${it.name} · ${Dates.range(it.start, it.end)}" }.toTypedArray()) { _, i -> go(projects[i]) }
+            .show()
+    }
+
+    private fun report(body: android.widget.LinearLayout) {
+        val text = sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport
+        if (text.isEmpty()) return
+        val card = ui.card(body, "Rapporto per Claude")
+        card.addView(ui.text("Cosa ha detto la fotocamera, senza il numero di serie. Mandalo su WhatsApp e incollalo a " +
+            "Claude: serve a far funzionare meglio il collegamento.", 13.5f, ui.color(R.color.muted)), ui.lp())
+        card.addView(ui.button("Manda il rapporto") { share(text) }, ui.lp(top = 12, bottom = 4))
+    }
+
+    private fun share(text: String) {
+        val message = "Rapporto Ciak ${Updater.installed(this)} (${Build.MANUFACTURER} ${Build.MODEL}, Android " +
+            "${Build.VERSION.RELEASE})\n${if (error.isNotEmpty()) "Errore: $error\n" else ""}\n$text"
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        runCatching { startActivity(Intent(send).setPackage("com.whatsapp")) }.onFailure {
+            runCatching { startActivity(Intent.createChooser(send, "Manda il rapporto")) }
+        }
+    }
+}

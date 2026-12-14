@@ -1,0 +1,306 @@
+package app.ciak
+
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+
+/**
+ * Il PTP, la lingua delle fotocamere col cavo USB (lo standard ISO 15740), con le aggiunte Sony per il comando da
+ * computer («Remoto PC») come le usa libgphoto2. Qui solo i pacchetti, senza Android: si prova nei test.
+ */
+object Ptp {
+    // tipi di pacchetto
+    const val COMMAND = 1
+    const val DATA = 2
+    const val RESPONSE = 3
+    const val EVENT = 4
+
+    // operazioni standard
+    const val GET_DEVICE_INFO = 0x1001
+    const val OPEN_SESSION = 0x1002
+    const val CLOSE_SESSION = 0x1003
+    const val GET_STORAGE_IDS = 0x1004
+    const val GET_STORAGE_INFO = 0x1005
+    const val GET_OBJECT_HANDLES = 0x1007
+    const val GET_OBJECT_INFO = 0x1008
+    const val GET_OBJECT = 0x1009
+
+    // risposte
+    const val OK = 0x2001
+    const val SESSION_ALREADY_OPEN = 0x201E
+    const val DEVICE_BUSY = 0x2019
+
+    // Sony «Remoto PC» (SDIO)
+    const val SONY_CONNECT = 0x9201
+    const val SONY_EXT_INFO = 0x9202
+    const val SONY_SET_A = 0x9205
+    const val SONY_SET_B = 0x9207
+    const val SONY_ALL_PROPS = 0x9209
+
+    // i «pulsanti» Sony (SET_B, valore 2 = premuto, 1 = lasciato)
+    const val SONY_HALF_PRESS = 0xD2C1
+    const val SONY_SHUTTER = 0xD2C2
+    const val SONY_MOVIE = 0xD2C8
+
+    const val VENDOR_SONY = 0x11
+    const val VENDOR_MICROSOFT = 0x6
+
+    fun hex(v: Int, digits: Int = 4): String = "0x" + Integer.toHexString(v).uppercase(Locale.ROOT).padStart(digits, '0')
+
+    private fun le32(out: ByteArrayOutputStream, v: Int) {
+        out.write(v and 0xFF); out.write(v ushr 8 and 0xFF); out.write(v ushr 16 and 0xFF); out.write(v ushr 24 and 0xFF)
+    }
+
+    private fun le16(out: ByteArrayOutputStream, v: Int) {
+        out.write(v and 0xFF); out.write(v ushr 8 and 0xFF)
+    }
+
+    /** Un pacchetto: lunghezza, tipo, codice, numero della transazione, poi parametri o dati. */
+    fun container(type: Int, code: Int, transaction: Int, params: IntArray = IntArray(0), payload: ByteArray? = null): ByteArray {
+        val out = ByteArrayOutputStream()
+        le32(out, 12 + params.size * 4 + (payload?.size ?: 0))
+        le16(out, type)
+        le16(out, code)
+        le32(out, transaction)
+        params.forEach { le32(out, it) }
+        if (payload != null) out.write(payload)
+        return out.toByteArray()
+    }
+
+    fun u16(value: Int): ByteArray = byteArrayOf((value and 0xFF).toByte(), (value ushr 8 and 0xFF).toByte())
+
+    /** Legge i numeri «little endian» e le stringhe PTP (lunghezza in caratteri, poi UTF-16). */
+    class Reader(val b: ByteArray, var pos: Int = 0) {
+        val left: Int get() = b.size - pos
+        fun u8(): Int = b[pos++].toInt() and 0xFF
+        fun u16(): Int = u8() or (u8() shl 8)
+        fun u32(): Long = (u16().toLong()) or (u16().toLong() shl 16)
+        fun i32(): Int = u32().toInt()
+        fun u64(): Long = u32() or (u32() shl 32)
+        fun string(): String {
+            val n = u8()
+            if (n == 0) return ""
+            val chars = CharArray(n) { u16().toChar() }
+            return String(chars).trimEnd('\u0000')
+        }
+        fun u16s(): List<Int> = List(u32().toInt().coerceIn(0, left / 2)) { u16() }
+        fun u32s(): List<Long> = List(u32().toInt().coerceIn(0, left / 4)) { u32() }
+    }
+
+    /** Il pacchetto ricevuto, già diviso. */
+    class Packet(val type: Int, val code: Int, val transaction: Int, val payload: ByteArray) {
+        fun params(): IntArray {
+            val r = Reader(payload)
+            return IntArray(payload.size / 4) { r.i32() }
+        }
+    }
+
+    fun packet(bytes: ByteArray, length: Int = bytes.size): Packet {
+        val r = Reader(bytes)
+        val size = r.u32().toInt().coerceAtMost(length)
+        val type = r.u16()
+        val code = r.u16()
+        val transaction = r.i32()
+        return Packet(type, code, transaction, bytes.copyOfRange(12, size.coerceAtLeast(12)))
+    }
+
+    data class DeviceInfo(
+        val standard: Int,
+        val vendor: Long,
+        val vendorVersion: Int,
+        val vendorDesc: String,
+        val mode: Int,
+        val operations: List<Int>,
+        val events: List<Int>,
+        val properties: List<Int>,
+        val captureFormats: List<Int>,
+        val imageFormats: List<Int>,
+        val manufacturer: String,
+        val model: String,
+        val version: String,
+        val serial: String,
+    ) {
+        /** In «Remoto PC» la Sony accetta i suoi comandi. */
+        val sonyRemote: Boolean get() = SONY_CONNECT in operations
+        /** In «MTP» (o PTP normale) si leggono le cartelle e i file. */
+        val files: Boolean get() = GET_OBJECT_HANDLES in operations && GET_OBJECT in operations
+    }
+
+    fun deviceInfo(payload: ByteArray): DeviceInfo {
+        val r = Reader(payload)
+        return DeviceInfo(r.u16(), r.u32(), r.u16(), r.string(), r.u16(), r.u16s(), r.u16s(), r.u16s(), r.u16s(), r.u16s(),
+            r.string(), r.string(), r.string(), r.string())
+    }
+
+    data class ObjectInfo(val storage: Long, val format: Int, val size: Long, val parent: Long, val name: String,
+                          val captured: String)
+
+    fun objectInfo(payload: ByteArray): ObjectInfo {
+        val r = Reader(payload)
+        val storage = r.u32()
+        val format = r.u16()
+        r.u16() // protezione
+        val size = r.u32()
+        r.u16(); r.u32(); r.u32(); r.u32() // miniatura
+        r.u32(); r.u32(); r.u32() // immagine
+        val parent = r.u32()
+        r.u16(); r.u32(); r.u32() // cartella e sequenza
+        val name = r.string()
+        val captured = runCatching { r.string() }.getOrDefault("")
+        return ObjectInfo(storage, format, size, parent, name, captured)
+    }
+
+    /** Le cartelle si riconoscono dal formato «Association». */
+    const val FORMAT_FOLDER = 0x3001
+
+    // ---- le impostazioni Sony (GetAllExtDevicePropInfo)
+
+    /** Un'impostazione letta: [value] numerico (anche negativo) o [text] per le stringhe. */
+    data class Prop(val code: Int, val type: Int, val writable: Boolean, val enabled: Boolean, val value: Long,
+                    val text: String = "", val choices: List<Long> = emptyList())
+
+    private fun size(type: Int): Int = when (type) {
+        1, 2 -> 1
+        3, 4 -> 2
+        5, 6 -> 4
+        7, 8 -> 8
+        else -> 0
+    }
+
+    private fun value(r: Reader, type: Int): Long = when (type) {
+        1 -> r.u8().toByte().toLong()
+        2 -> r.u8().toLong()
+        3 -> r.u16().toShort().toLong()
+        4 -> r.u16().toLong()
+        5 -> r.i32().toLong()
+        6 -> r.u32()
+        7, 8 -> r.u64()
+        else -> error("tipo ${hex(type)}")
+    }
+
+    private fun skipValue(r: Reader, type: Int): String {
+        when {
+            type == 0xFFFF -> return r.string()
+            type and 0x4000 != 0 -> {
+                val n = r.u32().toInt()
+                val each = size(type and 0xFF)
+                require(each > 0 && n >= 0 && n.toLong() * each <= r.left) { "lista ${hex(type)}" }
+                r.pos += n * each
+            }
+            size(type) > 0 -> r.pos += size(type)
+            else -> error("tipo ${hex(type)}")
+        }
+        return ""
+    }
+
+    private fun plausible(r: Reader): Boolean {
+        if (r.left < 4) return r.left == 0
+        val code = (r.b[r.pos].toInt() and 0xFF) or ((r.b[r.pos + 1].toInt() and 0xFF) shl 8)
+        val type = (r.b[r.pos + 2].toInt() and 0xFF) or ((r.b[r.pos + 3].toInt() and 0xFF) shl 8)
+        return (code in 0x5000..0x5FFF || code in 0xD000..0xDFFF) && (type in 1..10 || type == 0xFFFF || type in 0x4001..0x400A)
+    }
+
+    /**
+     * Tutte le impostazioni: un contatore a 64 bit, poi per ognuna codice, tipo, modificabile, attiva, valore di
+     * fabbrica, valore attuale e le scelte (intervallo o elenco). Le Sony più nuove hanno due elenchi di scelte: si
+     * riconoscono perché dopo il primo non comincia subito un'impostazione. Si legge finché ha senso.
+     */
+    fun sonyProps(payload: ByteArray): List<Prop> {
+        val r = Reader(payload)
+        val out = ArrayList<Prop>()
+        if (r.left < 8) return out
+        val count = r.u64().coerceIn(0, 2000).toInt()
+        try {
+            repeat(count) {
+                if (r.left < 6) return out
+                val code = r.u16()
+                val type = r.u16()
+                val writable = r.u8() != 0
+                val enabled = r.u8() != 0
+                val numeric = type != 0xFFFF && type and 0x4000 == 0
+                if (numeric) value(r, type) else skipValue(r, type)
+                val current = if (numeric) value(r, type) else 0L
+                val text = if (numeric) "" else skipValue(r, type)
+                val form = r.u8()
+                var choices = emptyList<Long>()
+                when (form) {
+                    1 -> if (numeric) repeat(3) { value(r, type) } else repeat(3) { skipValue(r, type) }
+                    2 -> {
+                        fun list(): List<Long> {
+                            val n = r.u16()
+                            return List(n) { if (numeric) value(r, type) else { skipValue(r, type); 0L } }
+                        }
+                        choices = list()
+                        if (!plausible(r)) {
+                            val save = r.pos
+                            runCatching { choices = list() }.onFailure { r.pos = save }
+                        }
+                    }
+                }
+                out += Prop(code, type, writable, enabled, current, text, choices)
+                if (!plausible(r)) return out
+            }
+        } catch (e: Exception) {
+            // un'impostazione che non si sa leggere: si tengono quelle lette prima
+        }
+        return out
+    }
+
+    // ---- nomi e valori da mostrare
+
+    val propNames = mapOf(
+        0x5001 to "Batteria",
+        0x5005 to "Bilanciamento del bianco",
+        0x5007 to "Diaframma",
+        0x500A to "Messa a fuoco",
+        0x500B to "Esposimetro",
+        0x500E to "Modo di esposizione",
+        0x5010 to "Compensazione dell'esposizione",
+        0x5013 to "Scatto",
+        0xD203 to "Dimensione foto",
+        0xD20D to "Tempo",
+        0xD20F to "Temperatura colore",
+        0xD211 to "Formato foto",
+        0xD213 to "Messa a fuoco trovata",
+        0xD215 to "Foto in memoria",
+        0xD218 to "Batteria",
+        0xD21E to "ISO",
+    )
+
+    val opNames = mapOf(
+        GET_DEVICE_INFO to "GetDeviceInfo", OPEN_SESSION to "OpenSession", CLOSE_SESSION to "CloseSession",
+        GET_STORAGE_IDS to "GetStorageIDs", GET_STORAGE_INFO to "GetStorageInfo", GET_OBJECT_HANDLES to "GetObjectHandles",
+        GET_OBJECT_INFO to "GetObjectInfo", GET_OBJECT to "GetObject", SONY_CONNECT to "Sony SDIOConnect",
+        SONY_EXT_INFO to "Sony GetExtDeviceInfo", SONY_SET_A to "Sony SetControlDeviceA", SONY_SET_B to "Sony SetControlDeviceB",
+        SONY_ALL_PROPS to "Sony GetAllExtDevicePropInfo",
+    )
+
+    fun format(p: Prop): String = when {
+        p.type == 0xFFFF -> p.text
+        p.code == 0x5007 -> if (p.value <= 0) "—" else "f/" + String.format(Locale.ITALIAN, "%.1f", p.value / 100.0).removeSuffix(",0")
+        p.code == 0xD20D -> shutter(p.value)
+        p.code == 0xD21E -> iso(p.value)
+        p.code == 0x5010 -> String.format(Locale.ITALIAN, "%+.1f EV", p.value.toShort() / 1000.0)
+        p.code == 0xD218 || p.code == 0x5001 -> if (p.value < 0) "—" else "${p.value}%"
+        p.code == 0xD20F -> "${p.value} K"
+        else -> "${p.value} (${hex(p.value.toInt(), 2)})"
+    }
+
+    /** Il tempo di scatto Sony: numeratore e denominatore in 16 bit ciascuno; 0 è la posa B. */
+    fun shutter(v: Long): String {
+        if (v == 0L) return "Posa B"
+        val n = (v ushr 16 and 0xFFFF).toInt()
+        val d = (v and 0xFFFF).toInt()
+        return when {
+            n == 0 || d == 0 -> hex(v.toInt(), 8)
+            n == 1 -> "1/$d"
+            d == 1 -> "$n″"
+            else -> String.format(Locale.ITALIAN, "%.1f″", n.toDouble() / d)
+        }
+    }
+
+    /** L'ISO Sony: le cifre basse sono il valore, 0xFFFFFF è Auto. */
+    fun iso(v: Long): String {
+        val n = v and 0xFFFFFF
+        return if (n == 0xFFFFFFL) "Auto" else "ISO $n"
+    }
+}
