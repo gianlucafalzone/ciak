@@ -6,8 +6,9 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import app.ciak.PtpLink.Answer
+import app.ciak.PtpLink.Failure
 import java.io.ByteArrayOutputStream
-import java.io.Closeable
 
 /**
  * La fotocamera col cavo: il telefono fa da computer (USB host) e le parla in PTP sull'interfaccia «immagini»
@@ -19,14 +20,9 @@ class UsbCamera private constructor(
     private val input: UsbEndpoint,
     private val output: UsbEndpoint,
     val device: UsbDevice,
-) : Closeable {
+) : PtpLink() {
 
-    class Failure(message: String) : Exception(message)
-
-    /** La risposta della fotocamera: il codice (0x2001 = tutto bene), i parametri e i dati ricevuti. */
-    class Answer(val code: Int, val params: IntArray, val data: ByteArray) {
-        val ok: Boolean get() = code == Ptp.OK
-    }
+    override val via = "col cavo USB"
 
     companion object {
         const val SONY = 0x054C
@@ -73,13 +69,6 @@ class UsbCamera private constructor(
     }
 
     private var transaction = 0
-    /** Uno scambio, con l'ora; [count] quante volte di fila (le letture ogni 2 secondi). */
-    class Entry(val time: Long, val text: String, var count: Int = 1)
-
-    /** Ogni scambio, per il rapporto. */
-    val log = ArrayList<Entry>()
-
-    fun lines(n: Int): List<String> = log.toList().takeLast(n).map { "${clock(it.time)} ${it.text}${if (it.count > 1) " ×${it.count}" else ""}" }
 
     private fun write(bytes: ByteArray) {
         var offset = 0
@@ -123,7 +112,7 @@ class UsbCamera private constructor(
      * Una transazione: il comando, i dati da mandare se ci sono ([send]), poi i dati che arrivano e la risposta.
      */
     @Synchronized
-    fun call(code: Int, vararg params: Int, send: ByteArray? = null, timeout: Int = TIMEOUT): Answer {
+    override fun call(code: Int, vararg params: Int, send: ByteArray?, timeout: Int): Answer {
         val id = if (code == Ptp.OPEN_SESSION) 0.also { transaction = 0 } else ++transaction
         write(Ptp.container(Ptp.COMMAND, code, id, params))
         if (send != null) write(Ptp.container(Ptp.DATA, code, id, payload = send))
@@ -135,15 +124,7 @@ class UsbCamera private constructor(
         }
         while (packet.type == Ptp.EVENT) packet = read(timeout)
         if (packet.type != Ptp.RESPONSE) throw Failure("Pacchetto inatteso (tipo ${packet.type}).")
-        val name = Ptp.opNames[code] ?: Ptp.hex(code)
-        val line = "$name${if (params.isEmpty()) "" else params.joinToString(", ", "(", ")") { Ptp.hex(it) }}" +
-            "${if (send != null) " [" + send.joinToString(" ") { "%02X".format(it) } + "]" else ""} → " +
-            "${Ptp.hex(packet.code)}${if (data.isNotEmpty()) " · ${data.size} byte" else ""}"
-        // le letture ripetute (ogni 2 secondi) diventano una riga sola: «… ×12»
-        val last = log.lastOrNull()
-        if (last != null && last.text == line) last.count++ else log += Entry(System.currentTimeMillis(), line)
-        if (log.size > 200) log.subList(0, log.size - 200).clear()
-        return Answer(packet.code, packet.params(), data)
+        return Answer(packet.code, packet.params(), data).also { record(code, params, send, it) }
     }
 
     override fun close() {
@@ -151,9 +132,3 @@ class UsbCamera private constructor(
         runCatching { connection.close() }
     }
 }
-
-/** «18:41:03» */
-fun clock(millis: Long): String =
-    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let {
-        "%02d:%02d:%02d".format(it.hour, it.minute, it.second)
-    }

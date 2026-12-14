@@ -5,7 +5,7 @@ package app.ciak
  * estese, 3) e si leggono le impostazioni; in «MTP» si leggono le clip da PRIVATE/M4ROOT/CLIP.
  * Va usata fuori dal thread principale.
  */
-class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
+class Sony(val camera: PtpLink, private val newer: Boolean = true) {
 
     lateinit var info: Ptp.DeviceInfo
         private set
@@ -41,9 +41,9 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
     fun start() {
         val open = camera.call(Ptp.OPEN_SESSION, 1)
         if (!open.ok && open.code != Ptp.SESSION_ALREADY_OPEN)
-            throw UsbCamera.Failure("La fotocamera non apre la sessione (${Ptp.hex(open.code)}).")
+            throw PtpLink.Failure("La fotocamera non apre la sessione (${Ptp.hex(open.code)}).")
         val answer = camera.call(Ptp.GET_DEVICE_INFO)
-        if (!answer.ok) throw UsbCamera.Failure("La fotocamera non dice chi è (${Ptp.hex(answer.code)}).")
+        if (!answer.ok) throw PtpLink.Failure("La fotocamera non dice chi è (${Ptp.hex(answer.code)}).")
         info = Ptp.deviceInfo(answer.data)
         if (info.sonyRemote) handshake()
     }
@@ -150,7 +150,7 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
      */
     fun clips(step: (String) -> Unit): List<Clip> {
         val ids = camera.call(Ptp.GET_STORAGE_IDS)
-        if (!ids.ok) throw UsbCamera.Failure("La fotocamera non mostra le schede (${Ptp.hex(ids.code)}): è in «MTP»?")
+        if (!ids.ok) throw PtpLink.Failure("La fotocamera non mostra le schede (${Ptp.hex(ids.code)}): è in «MTP»?")
         val storages = Ptp.Reader(ids.data).u32s()
         val out = ArrayList<Clip>()
         for ((s, storage) in storages.withIndex()) {
@@ -194,7 +194,8 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
      * per WhatsApp: prima le prove (gli scambi e cosa è cambiato, con l'ora), poi le impostazioni in breve.
      */
     fun report(): String = buildString {
-        append("Fotocamera: ").append(info.manufacturer).append(' ').append(info.model).append(", versione ").append(info.version).append('\n')
+        append("Fotocamera: ").append(info.manufacturer).append(' ').append(info.model).append(", versione ").append(info.version)
+            .append(", ").append(camera.via).append('\n')
         append("Remoto PC: ").append(if (remote) "sì" else "no").append(", protocollo Sony ").append(protocol)
             .append(", ").append(props.size).append(" impostazioni lette, ").append(declared.size).append(" dichiarate\n")
         if (notes.isNotEmpty()) append("Note: ").append(notes.joinToString(" · ")).append('\n')

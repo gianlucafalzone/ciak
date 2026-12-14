@@ -70,8 +70,14 @@ ritaglio Super 35 (2 in 4K a 50p). Da trovare: Creative Look. Per trovarli c'è 
 raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
 misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 
-Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
-«Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).
+Senza cavo: con «Remoto PC» col collegamento Wi-Fi la Sony parla PTP/IP (CIPA DC-005) sulla porta 15740, due
+collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si presenta col nome «Ciak» e un codice di
+16 byte sempre uguale (salvato), così l'accoppiamento vale anche le volte dopo. La fotocamera si cerca all'ultimo
+indirizzo, a 192.168.122.1 (Wi-Fi Direct) e poi su tutte le reti del telefono (Wi-Fi o hotspot); una rete Wi-Fi senza
+internet si usa col suo `socketFactory`, se no Android manderebbe tutto sui dati. L'«Autenticazione accesso» della
+Sony non è ancora fatta: va spenta. Da provare sulla A7 IV.
+
+Prossimi passi possibili: la registrazione col «Ciak!», la visione dal vivo.
 
 ## Cosa sta dove
 
@@ -82,7 +88,8 @@ Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDevic
 | `Coords.kt`, `Where.kt` | coordinate e link di Google Maps; «Dove sono adesso» |
 | `Clips.kt` | il file XML delle clip Sony e l'abbinamento ai ciak |
 | `Ptp.kt` | i pacchetti PTP e le impostazioni Sony (senza Android, nei test) |
-| `UsbCamera.kt`, `Sony.kt` | il cavo USB e la sessione con la Sony |
+| `Link.kt`, `UsbCamera.kt`, `WifiCamera.kt` | il filo con la fotocamera: cavo USB o Wi-Fi (PTP/IP) |
+| `Sony.kt` | la sessione con la Sony |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
 | `Updater.kt` | l'aggiornamento dalle release di GitHub |

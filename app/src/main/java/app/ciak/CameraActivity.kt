@@ -58,7 +58,7 @@ class CameraActivity : Activity() {
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    if (sony != null) {
+                    if (sony?.camera is UsbCamera) {
                         disconnect()
                         status = "Fotocamera scollegata."
                         render()
@@ -72,7 +72,7 @@ class CameraActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         manager = getSystemService(Context.USB_SERVICE) as UsbManager
-        page = ui.page("La Sony", "Collegata col cavo USB-C")
+        page = ui.page("La Sony", "Col cavo USB-C o col Wi-Fi")
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -85,7 +85,7 @@ class CameraActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // la fotocamera ricollegata mentre la schermata è aperta
-        if (sony == null) connect()
+        if (sony == null && !wifiMode) connect()
     }
 
     override fun onResume() {
@@ -116,7 +116,7 @@ class CameraActivity : Activity() {
             } catch (e: Exception) {
                 main.post {
                     error = e.message ?: e.javaClass.simpleName
-                    if (e is UsbCamera.Failure && sony == null && retries < 2) {
+                    if (e is PtpLink.Failure && sony == null && retries < 2 && !wifiMode) {
                         retries++
                         busy = false
                         status = "Riprovo fra un attimo…"
@@ -124,7 +124,7 @@ class CameraActivity : Activity() {
                         main.postDelayed({ connect() }, 2000)
                         return@post
                     }
-                    if (e is UsbCamera.Failure || e is java.io.IOException) {
+                    if (e is PtpLink.Failure || e is java.io.IOException) {
                         sony?.let { lastReport = runCatching { it.report() }.getOrDefault(lastReport) }
                     }
                     busy = false
@@ -155,35 +155,82 @@ class CameraActivity : Activity() {
     }
 
     private fun open(device: UsbDevice) {
+        wifiMode = false
         busy = true
         status = "Mi collego a ${device.productName ?: "la fotocamera"}…"
         render()
+        work { begin(UsbCamera.open(manager, device)) }
+    }
+
+    /** Se l'ultimo tentativo è stato col Wi-Fi (allora non si riprova col cavo). */
+    private var wifiMode = false
+
+    private val prefs by lazy { getSharedPreferences("ciak", Context.MODE_PRIVATE) }
+
+    /** Col Wi-Fi: [host] scritto a mano, o si cerca sulle reti del telefono. */
+    private fun wifi(host: String? = null) {
+        if (busy || sony != null) return
+        wifiMode = true
+        busy = true
+        error = ""
+        status = if (host != null) "Mi collego a $host…" else "Cerco la fotocamera sul Wi-Fi…"
+        render()
         work {
-            val camera = UsbCamera.open(manager, device)
-            val s = Sony(camera, newer)
-            try {
-                s.start()
-            } catch (e: Exception) {
-                lastReport = camera.lines(60).joinToString("\n")
-                camera.close()
-                throw e
-            }
-            main.post {
-                sony = s
-                busy = false
-                retries = 0
-                error = ""
-                lastReport = s.report()
-                status = when {
-                    s.remote -> "Collegata in «Remoto PC»."
-                    s.info.files -> "Collegata in «MTP»: si leggono le clip."
-                    else -> "Collegata, ma la fotocamera non è né in «Remoto PC» né in «MTP»."
-                }
-                render()
-                poll()
-            }
+            val found = host ?: WifiCamera.find(this, prefs.getString("wifi", null))
+                ?: throw PtpLink.Failure("Non trovo la fotocamera sul Wi-Fi. Controlla che «Remoto PC» sia acceso col " +
+                    "collegamento Wi-Fi e che telefono e fotocamera siano sulla stessa rete (o il telefono sulla rete " +
+                    "DIRECT-… della fotocamera).")
+            main.post { status = "Trovata a $found, mi presento…"; render() }
+            val camera = WifiCamera.open(this, found)
+            prefs.edit().putString("wifi", found).apply()
+            begin(camera)
         }
     }
+
+    private fun askAddress() {
+        val input = android.widget.EditText(this).apply {
+            hint = "es. 192.168.1.23"
+            setText(prefs.getString("wifi", "") ?: "")
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Indirizzo della fotocamera")
+            .setMessage("Lo trovi sulla fotocamera nelle informazioni del Wi-Fi (Rete › Wi-Fi › Info Wi-Fi).")
+            .setView(input)
+            .setPositiveButton("Collegati") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let { wifi(it) } }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    /** Il saluto alla Sony, col cavo o col Wi-Fi (nel thread di lavoro). */
+    private fun begin(camera: PtpLink) {
+        val s = Sony(camera, newer)
+        try {
+            s.start()
+        } catch (e: Exception) {
+            lastReport = camera.lines(60).joinToString("\n")
+            camera.close()
+            throw e
+        }
+        main.post {
+            sony = s
+            busy = false
+            retries = 0
+            failures = 0
+            error = ""
+            lastReport = s.report()
+            status = when {
+                s.remote -> "Collegata ${camera.via} in «Remoto PC»."
+                s.info.files -> "Collegata ${camera.via} in «MTP»: si leggono le clip."
+                else -> "Collegata ${camera.via}, ma la fotocamera non è né in «Remoto PC» né in «MTP»."
+            }
+            render()
+            poll()
+        }
+    }
+
+    /** Letture andate male di fila: col Wi-Fi, dopo tre, il collegamento si considera perso. */
+    private var failures = 0
 
     private fun disconnect() {
         val s = sony ?: return
@@ -200,7 +247,16 @@ class CameraActivity : Activity() {
             if (!resumed || s == null || !s.remote) return
             if (!busy) worker.execute {
                 val ok = runCatching { s.readProps() }.getOrDefault(false)
-                main.post { if (ok && sony === s && resumed) renderLive() }
+                main.post {
+                    if (sony !== s) return@post
+                    failures = if (ok) 0 else failures + 1
+                    if (ok && resumed) renderLive()
+                    if (failures >= 3 && s.camera is WifiCamera) {
+                        disconnect()
+                        status = "Collegamento Wi-Fi perso."
+                        render()
+                    }
+                }
             }
             main.postDelayed(this, 2000)
         }
@@ -232,7 +288,24 @@ class CameraActivity : Activity() {
                     "• Per leggere le clip: Modo collegam. USB su «MTP».\n\n" +
                     "Se la fotocamera chiede cosa fare quando la colleghi, scegli «Ripresa remota» o «Trasferimento " +
                     "contenuti». Android poi chiede se aprire Ciak: rispondi sì.", 14f, ui.color(R.color.muted)), ui.lp())
-                card.addView(ui.button("Cerca la fotocamera") { connect() }, ui.lp(top = 14, bottom = 4))
+                card.addView(ui.button("Cerca la fotocamera col cavo") { wifiMode = false; connect() }, ui.lp(top = 14, bottom = 4))
+
+                val air = ui.card(body, "Senza cavo (Wi-Fi)")
+                air.addView(ui.text("Sulla fotocamera, menu Rete › Trasf./Remoto › Funz. Remoto PC:\n\n" +
+                    "• «Remoto PC» acceso.\n" +
+                    "• Metodo di collegamento: «Punto di accesso Wi-Fi» se la fotocamera è collegata alla stessa rete del " +
+                    "telefono (il Wi-Fi di casa, o fuori l'hotspot del telefono: Rete › Wi-Fi › Imp. punto accesso); la " +
+                    "prima volta scegli «Accoppiamento» e poi qui «Cerca sul Wi-Fi», e conferma sulla fotocamera.\n" +
+                    "• Oppure «Wi-Fi Direct»: la fotocamera mostra nome e password della sua rete DIRECT-…; collega il " +
+                    "telefono a quella rete (nelle impostazioni del Wi-Fi) e torna qui.\n" +
+                    "• Se c'è, l'«Autenticazione accesso» va spenta: Ciak non la sa ancora fare.",
+                    14f, ui.color(R.color.muted)), ui.lp())
+                air.addView(ui.button("Cerca sul Wi-Fi") { wifi() }, ui.lp(top = 14, bottom = 8))
+                air.addView(ui.text("Scrivi l'indirizzo a mano", 14.5f, ui.color(R.color.accent_text), bold = true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, ui.dp(8), 0, ui.dp(8))
+                    setOnClickListener { askAddress() }
+                }, ui.lp(bottom = 4))
             }
             report(body)
             return
@@ -272,7 +345,7 @@ class CameraActivity : Activity() {
                 disconnect()
                 status = ""
                 render()
-                main.postDelayed({ connect() }, 600)
+                main.postDelayed({ if (wifiMode) wifi(prefs.getString("wifi", null)) else connect() }, 600)
             }
         }
 

@@ -310,4 +310,32 @@ class LogicTest {
         assertEquals("https://github.com/x/ciak/releases/download/ciak-10/ciak.apk", offer?.apk)
         assertNull(Release.fromLatest("https://github.com/x/ciak/releases", "x/ciak"))
     }
+
+    @Test fun ptpIpPackets() {
+        val guid = ByteArray(16) { it.toByte() }
+        val init = PtpIp.initCommand(guid, "Ciak")
+        val r = Ptp.Reader(init)
+        assertEquals(init.size.toLong(), r.u32())
+        assertEquals(1L, r.u32())
+        r.pos += 16
+        assertEquals("Ciak", String(CharArray(4) { r.u16().toChar() }))
+        assertEquals(0, r.u16())
+        assertEquals(0x00010000L, r.u32())
+        assertEquals(0, r.left)
+
+        val op = Ptp.Reader(PtpIp.operation(0x9205, 7, intArrayOf(0xD286), dataOut = true))
+        assertEquals(22L, op.u32())
+        assertEquals(6L, op.u32())
+        assertEquals(2L, op.u32())
+        assertEquals(0x9205, op.u16())
+        assertEquals(7L, op.u32())
+        assertEquals(0xD286L, op.u32())
+
+        val start = Ptp.Reader(PtpIp.startData(7, 1))
+        assertEquals(20L, start.u32()); assertEquals(9L, start.u32()); assertEquals(7L, start.u32()); assertEquals(1L, start.u64())
+        val end = PtpIp.endData(7, byteArrayOf(4))
+        assertEquals(13, end.size)
+        assertEquals(4.toByte(), end[12])
+        assertTrue(PtpIp.refusal(byteArrayOf(2, 0, 0, 0)).contains("già collegata"))
+    }
 }

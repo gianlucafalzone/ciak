@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         val body = page.body
 
         val sony = ui.card(body)
-        ui.menuRow(sony, "La Sony col cavo", "Collegala per leggere impostazioni e clip, e per provare a comandarla",
+        ui.menuRow(sony, "La Sony", "Col cavo o col Wi-Fi: impostazioni, registrazione e clip",
             R.drawable.ic_usb) { startActivity(Intent(this, CameraActivity::class.java)) }
 
         val card = ui.card(body, "Progetti")

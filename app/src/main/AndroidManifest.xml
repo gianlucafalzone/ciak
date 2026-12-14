@@ -3,6 +3,7 @@
 
     <!-- aggiornamenti dell'app e i link brevi di Google Maps (maps.app.goo.gl) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- «Dove sono adesso» per segnare un posto: Android chiede il permesso la prima volta -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
