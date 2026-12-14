@@ -77,7 +77,7 @@ class UsbCamera private constructor(
     /** Ogni scambio, per il rapporto. */
     val log = ArrayList<Entry>()
 
-    fun lines(n: Int): List<String> = log.takeLast(n).map { "${clock(it.time)} ${it.text}${if (it.count > 1) " ×${it.count}" else ""}" }
+    fun lines(n: Int): List<String> = log.toList().takeLast(n).map { "${clock(it.time)} ${it.text}${if (it.count > 1) " ×${it.count}" else ""}" }
 
     private fun write(bytes: ByteArray) {
         var offset = 0

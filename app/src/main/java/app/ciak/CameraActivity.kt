@@ -44,6 +44,8 @@ class CameraActivity : Activity() {
     private var resumed = false
     /** Il protocollo Sony 300 (0x12C): con la A7 IV dà 333 impostazioni invece di 25; il 200 resta da provare. */
     private var newer = true
+    /** Le prove dei collegamenti precedenti (cambiando protocollo o ricollegando il cavo), per il rapporto. */
+    private var earlier = ""
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -173,6 +175,8 @@ class CameraActivity : Activity() {
     private fun disconnect() {
         val s = sony ?: return
         sony = null
+        val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
+        earlier = (earlier + before).takeLast(6000)
         worker.execute { s.close() }
     }
 
@@ -410,7 +414,7 @@ class CameraActivity : Activity() {
         card.addView(ui.text("Cosa ha detto la fotocamera, senza il numero di serie. Mandalo su WhatsApp e incollalo a " +
             "Claude: serve a far funzionare meglio il collegamento.", 13.5f, ui.color(R.color.muted)), ui.lp())
         card.addView(ui.button("Manda il rapporto") {
-            share(sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport)
+            share((sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport) + earlier)
         }, ui.lp(top = 12, bottom = 4))
     }
 

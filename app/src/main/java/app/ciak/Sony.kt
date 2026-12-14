@@ -203,14 +203,7 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
                 append('\n')
             }
         }
-        if (changes.isNotEmpty()) {
-            append("\nCambiate (ora codice: prima → dopo):\n")
-            changes.takeLast(60).forEach { c ->
-                append(clock(c.time)).append(' ').append(Ptp.hex(c.code)).append(": ").append(Ptp.hex(c.from.toInt(), 2))
-                    .append(" → ").append(Ptp.hex(c.to.toInt(), 2)).append('\n')
-            }
-        }
-        append("\nScambi:\n").append(camera.lines(50).joinToString("\n")).append('\n')
+        append(trial())
 
         if (props.isNotEmpty()) {
             append("\nTutte (codice=valore, * = modificabile):\n")
@@ -222,5 +215,17 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
             }
         }
         append("\nOperazioni: ").append(info.operations.joinToString(" ") { (it and 0xFFFF).toString(16).uppercase() }).append('\n')
+    }
+
+    /** Le prove: cosa è cambiato e gli scambi, con l'ora (restano nel rapporto anche dopo aver ricollegato). */
+    fun trial(): String = buildString {
+        if (changes.isNotEmpty()) {
+            append("\nCambiate (ora codice: prima → dopo):\n")
+            changes.toList().takeLast(60).forEach { c ->
+                append(clock(c.time)).append(' ').append(Ptp.hex(c.code)).append(": ").append(Ptp.hex(c.from.toInt(), 2))
+                    .append(" → ").append(Ptp.hex(c.to.toInt(), 2)).append('\n')
+            }
+        }
+        append("\nScambi:\n").append(camera.lines(50).joinToString("\n")).append('\n')
     }
 }
