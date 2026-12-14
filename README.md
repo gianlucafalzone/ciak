@@ -62,7 +62,11 @@ Profile: 0xD23F (0 spento, n = PPn); accendendolo la DRO (0xD201) si spegne e co
 nel Camera Remote SDK: 1 = 120p, 2 = 100p, 3 = 60p, 4 = 50p, 5 = 30p, 6 = 25p, 7 = 24p; la riga «Fotogrammi» usa
 quella che si può scrivere); passando da 25p a 50p cambiano anche 0xD241 e 0xD242 (forse l'impostazione di
 registrazione). In video con l'S-Log3 gli ISO arrivano con un segno in più (0x10000320 = ISO 800): si confronta
-il numero. Da trovare: Creative Look.
+il numero. I fotogrammi si cambiano dal telefono (SetControlDeviceA su 0xD286); a 100p 0xD286 = 2 ma 0xD0D0 = 4,
+quindi i fotogrammi veri sono in 0xD286. Da trovare: formato file (XAVC HS/S/S-I, 4K/HD; forse 0xD173) e Creative
+Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
+raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
+misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).

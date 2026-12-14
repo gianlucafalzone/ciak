@@ -286,4 +286,19 @@ class LogicTest {
         assertEquals(Release.Offer("1.12", "u12"), Release.parse(json))
         assertTrue(Release.newer("1.12", "1.9"))
     }
+
+    @Test fun changesByMoment() {
+        val t = 1_000_000L
+        val list = listOf(
+            Sony.Change(t, 0, 0, 0, "XAVC S HD"),
+            Sony.Change(t + 2000, 0xD286, 6, 4),
+            Sony.Change(t + 2000, 0xD1B5, -2700, -3000),
+            Sony.Change(t + 2000, 0xD0D0, 6, 4),
+            Sony.Change(t + 4000, 0xD24A, 4153, 2888))
+        val lines = Sony.moments(list)
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].startsWith("── ") && lines[0].contains("XAVC S HD"))
+        assertTrue(lines[1].endsWith(" D286 6→4 · D0D0 6→4"))
+        assertTrue(Sony.moments(list, names = true)[1].endsWith(" Fotogrammi 25p→50p · Fotogrammi 25p→50p"))
+    }
 }

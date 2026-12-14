@@ -29,8 +29,14 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
     val notes = ArrayList<String>()
 
     /** Un'impostazione cambiata fra due letture: serve a scoprire i codici (es. quale dice «sta registrando»). */
-    class Change(val time: Long, val code: Int, val from: Long, val to: Long)
-    val changes = ArrayList<Change>()
+    class Change(val time: Long, val code: Int, val from: Long, val to: Long, val note: String = "")
+    private val changes = ArrayList<Change>()
+
+    /** I cambi letti finora (si leggono da un altro filo). */
+    fun changeList(): List<Change> = synchronized(changes) { changes.toList() }
+
+    /** Un segno fra i cambi («ora metto XAVC S HD»): nel rapporto si vede cosa ha fatto cambiare cosa. */
+    fun mark(note: String) = synchronized(changes) { changes += Change(System.currentTimeMillis(), 0, 0, 0, note) }
 
     fun start() {
         val open = camera.call(Ptp.OPEN_SESSION, 1)
@@ -82,11 +88,13 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
                     propsParams = p
                     val before = props.associate { it.code to it.value }
                     val now = System.currentTimeMillis()
-                    if (before.isNotEmpty()) for (q in list) {
-                        val old = before[q.code] ?: continue
-                        if (old != q.value) changes += Change(now, q.code, old, q.value)
+                    if (before.isNotEmpty()) synchronized(changes) {
+                        for (q in list) {
+                            val old = before[q.code] ?: continue
+                            if (old != q.value) changes += Change(now, q.code, old, q.value)
+                        }
+                        if (changes.size > 400) changes.subList(0, changes.size - 400).clear()
                     }
-                    if (changes.size > 100) changes.subList(0, changes.size - 100).clear()
                     props = list
                     return true
                 }
@@ -220,13 +228,46 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
 
     /** Le prove: cosa è cambiato e gli scambi, con l'ora (restano nel rapporto anche dopo aver ricollegato). */
     fun trial(): String = buildString {
-        if (changes.isNotEmpty()) {
-            append("\nCambiate (ora codice: prima → dopo):\n")
-            changes.toList().takeLast(80).forEach { c ->
-                append(clock(c.time)).append(' ').append(Ptp.hex(c.code)).append(": ").append(Ptp.hex(c.from.toInt(), 2))
-                    .append(" → ").append(Ptp.hex(c.to.toInt(), 2)).append('\n')
-            }
+        val lines = moments(changeList())
+        if (lines.isNotEmpty()) {
+            append("\nCambiate (ora, codice prima→dopo, in esadecimale; senza i numeri che cambiano da soli):\n")
+            lines.takeLast(45).forEach { append(it).append('\n') }
         }
         append("\nScambi:\n").append(camera.lines(25).joinToString("\n")).append('\n')
+    }
+
+    companion object {
+        /**
+         * Numeri che cambiano da soli (esposizione misurata, batteria, secondi di registrazione, spazio, menu
+         * aperto): nei cambi coprirebbero quelli che contano.
+         */
+        val noisy = setOf(0xD1B5, 0xD218, 0xD261, 0xD24A, 0xD249, 0xD20C)
+
+        private fun short(v: Long) = Integer.toHexString(v.toInt()).uppercase()
+
+        /** I cambi raccolti per momento, una riga per lettura: «20:11:47 D286 6→4 · D0D0 6→4»; i segni a parte. */
+        fun moments(list: List<Change>, names: Boolean = false): List<String> {
+            val out = ArrayList<String>()
+            var time = -1L
+            val parts = ArrayList<String>()
+            fun flush() {
+                if (parts.isNotEmpty()) out += clock(time) + " " + parts.joinToString(" · ")
+                parts.clear()
+            }
+            for (c in list) {
+                if (c.note.isNotEmpty()) {
+                    flush(); time = -1
+                    out += "── ${clock(c.time)} ${c.note} ──"
+                    continue
+                }
+                if (c.code in noisy) continue
+                if (c.time != time) { flush(); time = c.time }
+                val label = if (names) Ptp.propNames[c.code] ?: short(c.code.toLong()) else short(c.code.toLong())
+                parts += if (names) "$label ${Ptp.format(c.code, c.from)}→${Ptp.format(c.code, c.to)}"
+                         else "$label ${short(c.from)}→${short(c.to)}"
+            }
+            flush()
+            return out
+        }
     }
 }

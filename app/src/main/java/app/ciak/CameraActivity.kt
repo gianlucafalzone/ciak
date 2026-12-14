@@ -248,9 +248,10 @@ class CameraActivity : Activity() {
             val now = ui.card(body, "Adesso")
             live = now
             val found = ui.card(body, "Ultimi cambi")
-            found.addView(ui.text("Cambia qualcosa sulla fotocamera (Picture Profile, Creative Look, formato del video): qui " +
-                "compare quale codice è cambiato, e finisce in cima al rapporto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+            found.addView(ui.text("Prima tocca «Segna» e scegli cosa stai per mettere, poi cambialo sulla fotocamera: " +
+                "qui compare quale codice è cambiato, e nel rapporto si vede accanto al segno.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
             changes = ui.text("", 13.5f).also { found.addView(it, ui.lp()) }
+            found.addView(ui.button("Segna cosa stai cambiando") { mark(s) }, ui.lp(top = 10, bottom = 4))
             renderLive()
 
             val cmd = ui.card(body, "Comandi (prova)")
@@ -346,9 +347,8 @@ class CameraActivity : Activity() {
             row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
         }
         renderRec(s)
-        changes?.text = s.changes.toList().takeLast(8).reversed().joinToString("\n") { c ->
-            "${clock(c.time)}  ${Ptp.propNames[c.code] ?: Ptp.hex(c.code)}: ${Ptp.hex(c.from.toInt(), 2)} → ${Ptp.hex(c.to.toInt(), 2)}"
-        }.ifEmpty { "Ancora nessun cambio." }
+        changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
+            .ifEmpty { "Ancora nessun cambio." }
     }
 
     /**
@@ -458,6 +458,34 @@ class CameraActivity : Activity() {
                 if (sony === s) renderLive()
             }
         }
+    }
+
+    /** Le cose da scoprire: si sceglie cosa si sta per mettere sulla fotocamera, e il segno va fra i cambi. */
+    private val marks = listOf("XAVC HS 4K", "XAVC S 4K", "XAVC S HD", "XAVC S-I 4K", "XAVC S-I HD",
+        "Creative Look ST", "Creative Look FL", "Creative Look VV2", "Impostazione di registrazione", "Scrivi tu…")
+
+    private fun mark(s: Sony) {
+        AlertDialog.Builder(this)
+            .setTitle("Cosa stai per mettere?")
+            .setItems(marks.toTypedArray()) { _, i ->
+                if (i < marks.size - 1) marked(s, marks[i])
+                else {
+                    val input = android.widget.EditText(this).apply { hint = "es. 4K 100 Mbps" }
+                    AlertDialog.Builder(this)
+                        .setTitle("Cosa stai per mettere?")
+                        .setView(input)
+                        .setPositiveButton("Segna") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let { marked(s, it) } }
+                        .setNegativeButton("Annulla", null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun marked(s: Sony, note: String) {
+        s.mark(note)
+        renderLive()
+        Toast.makeText(this, "Segnato: ora cambialo sulla fotocamera", Toast.LENGTH_SHORT).show()
     }
 
     private fun all(s: Sony) {
