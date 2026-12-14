@@ -45,13 +45,30 @@ object Updater {
     fun check(context: Context, done: (Release.Offer?) -> Unit) {
         val app = context.applicationContext
         Thread {
+            // l'API di GitHub risponde 60 volte l'ora per connessione (in casa la si divide): se dice di no, si
+            // guarda dove porta la pagina «latest» delle release, che non ha quel limite
             val answer = runCatching { Release.parse(get("https://api.github.com/repos/$REPO/releases?per_page=30")) }
+                .recoverCatching { Release.fromLatest(latest(), REPO) }
             main.post {
                 // senza rete resta quella già vista
                 if (answer.isSuccess) last = answer.getOrNull()?.takeIf { Release.newer(it.version, installed(app)) }
                 done(last)
             }
         }.start()
+    }
+
+    /** Dove rimanda github.com/…/releases/latest, es. «…/releases/tag/ciak-10». */
+    private fun latest(): String {
+        val connection = URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        try {
+            if (connection.responseCode !in 300..399) error("risposta ${connection.responseCode}")
+            return connection.getHeaderField("Location") ?: error("nessun rimando")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun get(url: String): String {
@@ -228,6 +245,12 @@ object Release {
      * L'offerta dall'elenco delle release di GitHub: la più nuova col tag «ciak-12» (→ versione 1.12) e il suo
      * file .apk. Contano solo quelle dell'app.
      */
+    /** L'offerta dal rimando della pagina «latest» («…/releases/tag/ciak-10» → 1.10 e il suo ciak.apk). */
+    fun fromLatest(location: String, repo: String): Offer? {
+        val number = location.substringAfterLast("/tag/ciak-", "").toIntOrNull() ?: return null
+        return Offer("1.$number", "https://github.com/$repo/releases/download/ciak-$number/ciak.apk")
+    }
+
     fun parse(json: String): Offer? {
         val releases = org.json.JSONArray(json)
         var best: Offer? = null

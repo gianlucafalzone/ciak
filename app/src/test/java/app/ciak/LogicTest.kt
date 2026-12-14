@@ -301,4 +301,11 @@ class LogicTest {
         assertTrue(lines[1].endsWith(" D286 6→4 · D0D0 6→4"))
         assertTrue(Sony.moments(list, names = true)[1].endsWith(" Fotogrammi 25p→50p · Fotogrammi 25p→50p"))
     }
+
+    @Test fun latestRedirect() {
+        val offer = Release.fromLatest("https://github.com/x/ciak/releases/tag/ciak-10", "x/ciak")
+        assertEquals("1.10", offer?.version)
+        assertEquals("https://github.com/x/ciak/releases/download/ciak-10/ciak.apk", offer?.apk)
+        assertNull(Release.fromLatest("https://github.com/x/ciak/releases", "x/ciak"))
+    }
 }
