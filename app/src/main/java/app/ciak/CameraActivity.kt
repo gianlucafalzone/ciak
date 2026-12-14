@@ -300,7 +300,7 @@ class CameraActivity : Activity() {
     private var recStart = 0L
     private var openDial = -1
 
-    private val shown = listOf(0x500E, 0xD23F, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+    private val shown = listOf(0x500E, 0xD23F, 0xD241, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
     private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&
@@ -461,8 +461,9 @@ class CameraActivity : Activity() {
     }
 
     /** Le cose da scoprire: si sceglie cosa si sta per mettere sulla fotocamera, e il segno va fra i cambi. */
-    private val marks = listOf("XAVC HS 4K", "XAVC S 4K", "XAVC S HD", "XAVC S-I 4K", "XAVC S-I HD",
-        "Creative Look ST", "Creative Look FL", "Creative Look VV2", "Impostazione di registrazione", "Scrivi tu…")
+    private val marks = listOf("Creative Look ST", "Creative Look PT", "Creative Look NT", "Creative Look VV",
+        "Creative Look VV2", "Creative Look FL", "Creative Look IN", "Creative Look SH", "Creative Look BW",
+        "Creative Look SE", "Impostazione di registrazione", "Scrivi tu…")
 
     private fun mark(s: Sony) {
         AlertDialog.Builder(this)

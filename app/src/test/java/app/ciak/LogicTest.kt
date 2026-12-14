@@ -249,6 +249,8 @@ class LogicTest {
         assertEquals("Video P", Ptp.format(0x500E, 0x78050))
         assertEquals("PP11 (S-Cinetone)", Ptp.format(0xD23F, 11))
         assertEquals("50p", Ptp.format(0xD286, 4))
+        assertEquals("XAVC HS 4K", Ptp.format(0xD241, 0xB))
+        assertEquals("XAVC S-I HD", Ptp.format(Ptp.Prop(0xD241, 2, true, true, 0xF)))
         assertEquals("25p", Ptp.format(Ptp.Prop(0xD0D0, 2, true, true, 6)))
         // gli ISO col segno in più (video, S-Log3)
         val iso = Ptp.Prop(0xD21E, 6, true, true, 0x1388, choices = listOf(0xFFFFFFL, 0x10000320L, 0x10001388L))

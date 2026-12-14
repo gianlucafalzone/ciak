@@ -269,6 +269,9 @@ object Ptp {
         0xD218 to "Batteria",
         0xD197 to "Registrazione",
         0xD23F to "Picture Profile",
+        0xD241 to "Formato file",
+        0xD242 to "Impostazione di registrazione",
+        0xD219 to "Ritaglio Super 35",
         0xD286 to "Fotogrammi",
         0xD0D0 to "Fotogrammi",
         0xD249 to "Foto ancora sulla scheda",
@@ -304,6 +307,11 @@ object Ptp {
         0xD203 to mapOf(1L to "L", 2L to "M", 3L to "S"),
         0xD222 to mapOf(1L to "Solo telefono", 0x10L to "Solo fotocamera", 0x11L to "Telefono e fotocamera"),
         // la frequenza dei fotogrammi (provato sulla A7 IV: 25p = 6, 50p = 4, come nel Camera Remote SDK)
+        // il formato file (provato sulla A7 IV; 3 = AVCHD dalla RX100 VII)
+        0xD241 to mapOf(3L to "AVCHD", 8L to "XAVC S 4K", 9L to "XAVC S HD", 0xBL to "XAVC HS 4K",
+            0xEL to "XAVC S-I 4K", 0xFL to "XAVC S-I HD"),
+        // in 4K a 50p la A7 IV usa solo una parte del sensore
+        0xD219 to mapOf(1L to "No", 2L to "Sì"),
         0xD286 to FRAMES,
         0xD0D0 to FRAMES,
         // Picture Profile (provato sulla A7 IV: 0 spento, n = PPn); fra parentesi quello che c'è di fabbrica

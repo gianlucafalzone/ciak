@@ -63,8 +63,10 @@ nel Camera Remote SDK: 1 = 120p, 2 = 100p, 3 = 60p, 4 = 50p, 5 = 30p, 6 = 25p, 7
 quella che si può scrivere); passando da 25p a 50p cambiano anche 0xD241 e 0xD242 (forse l'impostazione di
 registrazione). In video con l'S-Log3 gli ISO arrivano con un segno in più (0x10000320 = ISO 800): si confronta
 il numero. I fotogrammi si cambiano dal telefono (SetControlDeviceA su 0xD286); a 100p 0xD286 = 2 ma 0xD0D0 = 4,
-quindi i fotogrammi veri sono in 0xD286. Da trovare: formato file (XAVC HS/S/S-I, 4K/HD; forse 0xD173) e Creative
-Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
+quindi i fotogrammi veri sono in 0xD286. Il formato file è 0xD241 (8 = XAVC S 4K, 9 = XAVC S HD, 0xB = XAVC HS 4K,
+0xE = XAVC S-I 4K, 0xF = XAVC S-I HD; 3 = AVCHD sulla RX100 VII): ogni formato si ricorda i suoi fotogrammi, quindi
+cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione (bitrate; valori da capire), 0xD219 il
+ritaglio Super 35 (2 in 4K a 50p). Da trovare: Creative Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
 raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
 misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 
