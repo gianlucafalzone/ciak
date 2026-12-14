@@ -36,8 +36,13 @@ I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app)
 Sony non pubblica il protocollo per Android: il suo Camera Remote SDK è solo per computer. I codici Sony usati
 (operazioni 0x9201–0x9209, impostazioni 0xD2xx) sono quelli di [libgphoto2](https://github.com/gphoto/libgphoto2),
 che li usa con la A7 IV. Le Sony più nuove mandano due elenchi di scelte per ogni impostazione: `Ptp.sonyProps` lo
-riconosce perché dopo il primo elenco non comincia un'impostazione valida. Non provato ancora su una A7 IV vera:
-lo stato «sta registrando» e i comandi vanno confermati col rapporto.
+riconosce perché dopo il primo elenco non comincia un'impostazione valida. Provato sulla A7 IV (versione 5.00) il
+14/12/2026: la stretta di mano riesce col protocollo 200 e arrivano 25 impostazioni, con un elenco di scelte
+solo. Le info estese hanno due elenchi: le impostazioni e quelle che si cambiano «a scatti» come una ghiera
+(diaframma, tempo, ISO, compensazione): queste si cambiano con − e + (SetControlDeviceB, +1 o −1), le altre
+modificabili scegliendo dall'elenco (SetControlDeviceA). Prima di una foto il salvataggio va su «Solo
+fotocamera» (0xD222), così la Sony non aspetta che il telefono prenda la foto. Da confermare col rapporto: i
+comandi, lo stato «sta registrando» (in modo video) e il protocollo 300 (pulsante «Esperimenti»).
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).

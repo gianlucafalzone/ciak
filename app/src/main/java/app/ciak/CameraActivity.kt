@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
@@ -40,6 +42,8 @@ class CameraActivity : Activity() {
     private var busy = false
     private var lastReport = ""
     private var resumed = false
+    /** Provare prima il protocollo Sony 300 (scelto dalla persona, per esperimento). */
+    private var newer = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -143,7 +147,7 @@ class CameraActivity : Activity() {
         render()
         work {
             val camera = UsbCamera.open(manager, device)
-            val s = Sony(camera)
+            val s = Sony(camera, newer)
             try {
                 s.start()
             } catch (e: Exception) {
@@ -236,6 +240,19 @@ class CameraActivity : Activity() {
             cmd.addView(ui.button("Scatta una foto") { command("Scattata") { it.photo() } }, ui.lp(bottom = 4))
         }
 
+        if (s.remote) {
+            val lab = ui.card(body, "Esperimenti")
+            ui.menuRow(lab, if (newer) "Torna al protocollo Sony 200" else "Prova il protocollo Sony 300",
+                "Ora è il ${s.protocol}. Il 300 forse dà più impostazioni (lo stato della registrazione?)",
+                R.drawable.ic_refresh) {
+                newer = !newer
+                disconnect()
+                status = ""
+                render()
+                main.postDelayed({ connect() }, 600)
+            }
+        }
+
         if (s.info.files) {
             val clips = ui.card(body, "Le clip sulla scheda")
             clips.addView(ui.text("Leggo i file XML che la Sony scrive accanto a ogni video (ora, durata, fotogrammi, " +
@@ -255,26 +272,72 @@ class CameraActivity : Activity() {
         val card = live ?: return
         val s = sony ?: return
         card.removeViews(1, (card.childCount - 1).coerceAtLeast(0))
-        val known = listOf(0xD218, 0x5001, 0xD21E, 0xD20D, 0x5007, 0x5010, 0x5005, 0xD20F)
+        val known = listOf(0x500E, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
         var shown = 0
         for (code in known) {
             val p = s.prop(code) ?: continue
             if (code == 0x5001 && s.prop(0xD218) != null) continue
-            ui.line(card, null, Ptp.propNames[code] ?: Ptp.hex(code), null, Ptp.format(p))
+            if (code == 0xD20F && !p.enabled) continue
+            liveRow(card, s, p, divider = shown > 0)
             shown++
         }
         if (shown == 0) card.addView(ui.text("Nessuna impostazione riconosciuta (${s.props.size} lette).", 14f,
             ui.color(R.color.muted)), ui.lp())
-        val others = s.props.filter { it.code !in known }
-        if (others.isNotEmpty()) {
-            ui.menuRow(card, "Tutte le impostazioni", "${s.props.size} lette dalla fotocamera, coi codici", R.drawable.ic_info,
-                divider = true) { all(s) }
+        ui.menuRow(card, "Tutte le impostazioni", "${s.props.size} lette dalla fotocamera, coi codici", R.drawable.ic_info,
+            divider = true) { all(s) }
+    }
+
+    /** Una riga di «Adesso»: con − e + se si cambia a scatti, toccabile se si sceglie da un elenco. */
+    private fun liveRow(card: LinearLayout, s: Sony, p: Ptp.Prop, divider: Boolean) {
+        if (divider) card.addView(android.view.View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
+        val row = ui.row().apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8)) }
+        val texts = ui.column()
+        texts.addView(ui.text(Ptp.propNames[p.code] ?: Ptp.hex(p.code), 12.5f, ui.color(R.color.muted)))
+        texts.addView(ui.text(Ptp.format(p), 18f, bold = true))
+        row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        val stepped = p.code in s.steps
+        val choosable = p.writable && p.enabled && p.choices.size > 1
+        if (stepped) {
+            for (up in listOf(false, true)) {
+                row.addView(ui.text(if (up) "+" else "−", 22f, ui.color(R.color.accent_text), bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = ui.rounded(ui.color(R.color.selected), 20)
+                    setOnClickListener { change("${Ptp.propNames[p.code] ?: Ptp.hex(p.code)} ${if (up) "+" else "−"}") { it.step(p.code, up) } }
+                }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
+            }
+        } else if (choosable) {
+            row.addView(ui.text("Cambia", 13.5f, ui.color(R.color.accent_text), bold = true))
+            ui.touchable(row, 12)
+            row.setOnClickListener { choose(s, p) }
         }
+        card.addView(row, ui.lp())
+    }
+
+    /** Un cambio sulla fotocamera, poi si rilegge subito. */
+    private fun change(what: String, action: (Sony) -> Int) {
+        val s = sony ?: return
+        work {
+            val code = action(s)
+            Thread.sleep(250)
+            runCatching { s.readProps() }
+            main.post {
+                if (code != Ptp.OK) Toast.makeText(this, "$what: la fotocamera risponde ${Ptp.hex(code)}", Toast.LENGTH_SHORT).show()
+                if (sony === s) renderLive()
+            }
+        }
+    }
+
+    private fun choose(s: Sony, p: Ptp.Prop) {
+        val labels = p.choices.map { v -> Ptp.format(p.code, v) + if (v == p.value) "  ✓" else "" }
+        AlertDialog.Builder(this)
+            .setTitle(Ptp.propNames[p.code] ?: Ptp.hex(p.code))
+            .setItems(labels.toTypedArray()) { _, i -> change(Ptp.propNames[p.code] ?: Ptp.hex(p.code)) { it.set(p, p.choices[i]) } }
+            .show()
     }
 
     private fun all(s: Sony) {
         val text = s.props.joinToString("\n") { p ->
-            "${Ptp.hex(p.code)}  ${Ptp.propNames[p.code] ?: ""}  ${if (Ptp.propNames.containsKey(p.code)) Ptp.format(p)
+            "${Ptp.hex(p.code)}  ${Ptp.propNames[p.code] ?: ""}  ${if (Ptp.propNames.containsKey(p.code) || Ptp.valueNames.containsKey(p.code)) Ptp.format(p)
                 else if (p.type == 0xFFFF) p.text else Ptp.hex(p.value.toInt(), 2)}${if (p.writable) "  ✎" else ""}"
         }
         AlertDialog.Builder(this)
@@ -346,7 +409,9 @@ class CameraActivity : Activity() {
         val card = ui.card(body, "Rapporto per Claude")
         card.addView(ui.text("Cosa ha detto la fotocamera, senza il numero di serie. Mandalo su WhatsApp e incollalo a " +
             "Claude: serve a far funzionare meglio il collegamento.", 13.5f, ui.color(R.color.muted)), ui.lp())
-        card.addView(ui.button("Manda il rapporto") { share(text) }, ui.lp(top = 12, bottom = 4))
+        card.addView(ui.button("Manda il rapporto") {
+            share(sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport)
+        }, ui.lp(top = 12, bottom = 4))
     }
 
     private fun share(text: String) {

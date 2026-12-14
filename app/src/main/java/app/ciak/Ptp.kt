@@ -66,6 +66,9 @@ object Ptp {
         return out.toByteArray()
     }
 
+    /** Un valore della misura del tipo PTP (1–2 = 8 bit, 3–4 = 16, 5–6 = 32, 7–8 = 64). */
+    fun value(type: Int, v: Long): ByteArray = ByteArray(size(type).coerceAtLeast(1)) { i -> (v ushr (8 * i) and 0xFF).toByte() }
+
     fun u16(value: Int): ByteArray = byteArrayOf((value and 0xFF).toByte(), (value ushr 8 and 0xFF).toByte())
 
     /** Legge i numeri «little endian» e le stringhe PTP (lunghezza in caratteri, poi UTF-16). */
@@ -253,9 +256,10 @@ object Ptp {
         0x5007 to "Diaframma",
         0x500A to "Messa a fuoco",
         0x500B to "Esposimetro",
-        0x500E to "Modo di esposizione",
+        0x500E to "Modo",
         0x5010 to "Compensazione dell'esposizione",
         0x5013 to "Scatto",
+        0xD201 to "Ottimizzazione gamma dinamica",
         0xD203 to "Dimensione foto",
         0xD20D to "Tempo",
         0xD20F to "Temperatura colore",
@@ -263,6 +267,7 @@ object Ptp {
         0xD213 to "Messa a fuoco trovata",
         0xD215 to "Foto in memoria",
         0xD218 to "Batteria",
+        0xD222 to "Dove salvare le foto",
         0xD21E to "ISO",
     )
 
@@ -274,8 +279,29 @@ object Ptp {
         SONY_ALL_PROPS to "Sony GetAllExtDevicePropInfo",
     )
 
+    /** I valori con un nome (dai codici PTP e Sony, come in libgphoto2). */
+    val valueNames: Map<Int, Map<Long, String>> = mapOf(
+        0x5005 to mapOf(2L to "Auto", 4L to "Luce del giorno", 0x8011L to "Ombra", 0x8010L to "Nuvoloso", 6L to "Lampadina",
+            0x8001L to "Fluorescente calda", 0x8002L to "Fluorescente fredda", 0x8003L to "Fluorescente bianca",
+            0x8004L to "Fluorescente diurna", 7L to "Flash", 0x8030L to "Subacqueo", 0x8012L to "Temperatura colore",
+            0x8020L to "Personale 1", 0x8021L to "Personale 2", 0x8022L to "Personale 3"),
+        0x500A to mapOf(1L to "Manuale", 2L to "AF-S", 0x8004L to "AF-C", 0x8005L to "AF-A", 0x8006L to "DMF"),
+        0x500B to mapOf(0x8001L to "Multi", 0x8002L to "Media al centro", 0x8003L to "Media sullo schermo", 0x8004L to "Spot",
+            0x8005L to "Spot grande", 0x8006L to "Alte luci"),
+        0x500E to mapOf(1L to "M", 2L to "P", 3L to "A", 4L to "S", 0x8000L to "Auto", 0x8001L to "Auto",
+            0x8050L to "Video P", 0x8051L to "Video A", 0x8052L to "Video S", 0x8053L to "Video M"),
+        0xD201 to mapOf(1L to "Spento", 0x1FL to "Auto", 0x11L to "Livello 1", 0x12L to "Livello 2", 0x13L to "Livello 3",
+            0x14L to "Livello 4", 0x15L to "Livello 5"),
+        0xD211 to mapOf(1L to "3:2", 2L to "16:9", 3L to "4:3", 4L to "1:1"),
+        0xD203 to mapOf(1L to "L", 2L to "M", 3L to "S"),
+        0xD222 to mapOf(1L to "Solo telefono", 0x10L to "Solo fotocamera", 0x11L to "Telefono e fotocamera"),
+    )
+
+    fun name(code: Int, value: Long): String? = valueNames[code]?.get(value)
+
     fun format(p: Prop): String = when {
         p.type == 0xFFFF -> p.text
+        name(p.code, p.value) != null -> name(p.code, p.value)!!
         p.code == 0x5007 -> if (p.value <= 0) "—" else "f/" + String.format(Locale.ITALIAN, "%.1f", p.value / 100.0).removeSuffix(",0")
         p.code == 0xD20D -> shutter(p.value)
         p.code == 0xD21E -> iso(p.value)
@@ -283,6 +309,12 @@ object Ptp {
         p.code == 0xD218 || p.code == 0x5001 -> if (p.value < 0) "—" else "${p.value}%"
         p.code == 0xD20F -> "${p.value} K"
         else -> "${p.value} (${hex(p.value.toInt(), 2)})"
+    }
+
+    /** Il valore di una scelta, col nome se c'è. */
+    fun format(code: Int, value: Long): String = name(code, value) ?: when (code) {
+        0x5007, 0xD20D, 0xD21E, 0xD218, 0x5001, 0xD20F, 0x5010 -> format(Prop(code, 0, false, true, value))
+        else -> "${hex(value.toInt(), 2)}"
     }
 
     /** Il tempo di scatto Sony: numeratore e denominatore in 16 bit ciascuno; 0 è la posa B. */
@@ -293,7 +325,7 @@ object Ptp {
         return when {
             n == 0 || d == 0 -> hex(v.toInt(), 8)
             n == 1 -> "1/$d"
-            d == 1 -> "$n″"
+            n % d == 0 -> "${n / d}″"
             else -> String.format(Locale.ITALIAN, "%.1f″", n.toDouble() / d)
         }
     }

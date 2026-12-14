@@ -5,7 +5,7 @@ package app.ciak
  * estese, 3) e si leggono le impostazioni; in «MTP» si leggono le clip da PRIVATE/M4ROOT/CLIP.
  * Va usata fuori dal thread principale.
  */
-class Sony(val camera: UsbCamera) {
+class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
 
     lateinit var info: Ptp.DeviceInfo
         private set
@@ -19,6 +19,9 @@ class Sony(val camera: UsbCamera) {
         private set
     /** Le impostazioni che la fotocamera dice di avere (dalle info estese). */
     var declared: List<Int> = emptyList()
+        private set
+    /** Quelle che si cambiano «a scatti», come una ghiera (diaframma, tempo, ISO…): il secondo elenco. */
+    var steps: List<Int> = emptyList()
         private set
     val notes = ArrayList<String>()
 
@@ -35,12 +38,15 @@ class Sony(val camera: UsbCamera) {
     private fun handshake() {
         val one = camera.call(Ptp.SONY_CONNECT, 1, 0, 0)
         val two = camera.call(Ptp.SONY_CONNECT, 2, 0, 0)
-        var ext = camera.call(Ptp.SONY_EXT_INFO, 0xC8)
-        if (!ext.ok) ext = camera.call(Ptp.SONY_EXT_INFO, 0x12C)
+        // la A7 IV risponde al 200 (0xC8); il 300 (0x12C) è da provare: forse dà più impostazioni
+        val versions = if (newer) listOf(0x12C, 0xC8) else listOf(0xC8, 0x12C)
+        var ext = camera.call(Ptp.SONY_EXT_INFO, versions[0])
+        if (!ext.ok) ext = camera.call(Ptp.SONY_EXT_INFO, versions[1])
         if (ext.ok && ext.data.size >= 2) {
             val r = Ptp.Reader(ext.data)
             protocol = r.u16()
-            declared = runCatching { r.u16s() + r.u16s() }.getOrDefault(emptyList())
+            declared = runCatching { r.u16s() }.getOrDefault(emptyList())
+            steps = runCatching { r.u16s() }.getOrDefault(emptyList())
         }
         val three = camera.call(Ptp.SONY_CONNECT, 3, 0, 0)
         if (!one.ok || !two.ok || !three.ok) notes += "Stretta di mano Sony: ${Ptp.hex(one.code)} ${Ptp.hex(two.code)} " +
@@ -80,11 +86,21 @@ class Sony(val camera: UsbCamera) {
     /** Un «pulsante» Sony: 2 = premuto, 1 = lasciato. */
     private fun button(code: Int, value: Int): Int = camera.call(Ptp.SONY_SET_B, code, send = Ptp.u16(value)).code
 
+    /** Un passo della «ghiera» di un'impostazione: +1 o −1 (come fa libgphoto2). */
+    fun step(code: Int, up: Boolean): Int =
+        camera.call(Ptp.SONY_SET_B, code, send = byteArrayOf((if (up) 1 else -1).toByte())).code
+
+    /** Un valore scelto fra quelli che la fotocamera propone, della misura del suo tipo. */
+    fun set(prop: Ptp.Prop, value: Long): Int =
+        camera.call(Ptp.SONY_SET_A, prop.code, send = Ptp.value(prop.type, value)).code
+
     /** Avvia (o ferma) la registrazione come il pulsante rosso. Restituisce il codice della risposta. */
     fun movie(start: Boolean): Int = button(Ptp.SONY_MOVIE, if (start) 2 else 1)
 
     /** Una foto: mezza pressione, pressione intera, poi si lascia. */
     fun photo(): Int {
+        // la foto resta sulla scheda: con «telefono e fotocamera» la Sony aspetterebbe che il telefono la prenda
+        prop(0xD222)?.takeIf { it.value != 0x10L && it.writable && 0x10L in it.choices }?.let { set(it, 0x10L) }
         val half = button(Ptp.SONY_HALF_PRESS, 2)
         Thread.sleep(300)
         val full = button(Ptp.SONY_SHUTTER, 2)
@@ -161,6 +177,7 @@ class Sony(val camera: UsbCamera) {
         append("Eventi: ").append(info.events.joinToString(" ") { Ptp.hex(it) }).append('\n')
         append("Proprietà: ").append(info.properties.joinToString(" ") { Ptp.hex(it) }).append('\n')
         if (declared.isNotEmpty()) append("Proprietà Sony: ").append(declared.joinToString(" ") { Ptp.hex(it) }).append('\n')
+        if (steps.isNotEmpty()) append("A scatti: ").append(steps.joinToString(" ") { Ptp.hex(it) }).append('\n')
         if (props.isNotEmpty()) {
             append("\nImpostazioni (${props.size}):\n")
             props.forEach { p ->

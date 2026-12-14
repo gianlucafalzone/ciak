@@ -237,6 +237,18 @@ class LogicTest {
         assertEquals("2″", Ptp.shutter(0x00020001))
         assertEquals("1,3″", Ptp.shutter(0x000D000A))
         assertEquals("Posa B", Ptp.shutter(0))
+        // i nomi dei valori, dal rapporto della A7 IV
+        assertEquals("Auto", Ptp.format(Ptp.Prop(0x5005, 4, true, true, 2)))
+        assertEquals("AF-C", Ptp.format(Ptp.Prop(0x500A, 4, true, true, 0x8004)))
+        assertEquals("A", Ptp.format(Ptp.Prop(0x500E, 4, true, true, 3)))
+        assertEquals("25″", Ptp.shutter(0x00FA000A).replace(",0", ""))
+        assertEquals("ISO 5000", Ptp.iso(0x1388))
+        assertEquals("Ombra", Ptp.format(0x5005, 0x8011))
+        assertEquals("f/5,6", Ptp.format(0x5007, 560))
+        // i valori da mandare, della misura del tipo
+        assertEquals(listOf(0x11, 0x80), Ptp.value(4, 0x8011).map { it.toInt() and 0xFF })
+        assertEquals(listOf(0x10), Ptp.value(2, 0x10).map { it.toInt() and 0xFF })
+        assertEquals(4, Ptp.value(6, 1).size)
         // un pezzo rotto: si tengono quelle lette prima
         val broken = Ptp.sonyProps(payload.copyOf(40))
         assertEquals(0x5007, broken.first().code)

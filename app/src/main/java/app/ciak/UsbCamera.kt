@@ -129,8 +129,16 @@ class UsbCamera private constructor(
         while (packet.type == Ptp.EVENT) packet = read(timeout)
         if (packet.type != Ptp.RESPONSE) throw Failure("Pacchetto inatteso (tipo ${packet.type}).")
         val name = Ptp.opNames[code] ?: Ptp.hex(code)
-        log += "$name${if (params.isEmpty()) "" else params.joinToString(", ", "(", ")") { Ptp.hex(it) }} → " +
+        val line = "$name${if (params.isEmpty()) "" else params.joinToString(", ", "(", ")") { Ptp.hex(it) }}" +
+            "${if (send != null) " [" + send.joinToString(" ") { "%02X".format(it) } + "]" else ""} → " +
             "${Ptp.hex(packet.code)}${if (data.isNotEmpty()) " · ${data.size} byte" else ""}"
+        // le letture ripetute (ogni 2 secondi) diventano una riga sola: «… ×12»
+        val last = log.lastOrNull()
+        if (last != null && last.substringBefore(" ×") == line) {
+            log[log.size - 1] = "$line ×${(last.substringAfter(" ×", "1").toIntOrNull() ?: 1) + 1}"
+        } else {
+            log += line
+        }
         if (log.size > 200) log.subList(0, log.size - 200).clear()
         return Answer(packet.code, packet.params(), data)
     }
