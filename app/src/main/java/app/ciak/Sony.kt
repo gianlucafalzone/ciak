@@ -189,8 +189,9 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
         append("Fotocamera: ").append(info.manufacturer).append(' ').append(info.model).append(", versione ").append(info.version).append('\n')
         append("Remoto PC: ").append(if (remote) "sì" else "no").append(", protocollo Sony ").append(protocol)
             .append(", ").append(props.size).append(" impostazioni lette, ").append(declared.size).append(" dichiarate\n")
-        if (steps.isNotEmpty()) append("Comandi B: ").append(steps.joinToString(" ") { Ptp.hex(it) }).append('\n')
         if (notes.isNotEmpty()) append("Note: ").append(notes.joinToString(" · ")).append('\n')
+        // prima le prove: se il messaggio si taglia, si perde la fine
+        append(trial())
 
         val known = props.filter { Ptp.propNames.containsKey(it.code) }
         if (known.isNotEmpty()) {
@@ -203,7 +204,7 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
                 append('\n')
             }
         }
-        append(trial())
+        if (steps.isNotEmpty()) append("\nComandi B: ").append(steps.joinToString(" ") { (it and 0xFFFF).toString(16).uppercase() }).append('\n')
 
         if (props.isNotEmpty()) {
             append("\nTutte (codice=valore, * = modificabile):\n")
@@ -221,11 +222,11 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
     fun trial(): String = buildString {
         if (changes.isNotEmpty()) {
             append("\nCambiate (ora codice: prima → dopo):\n")
-            changes.toList().takeLast(60).forEach { c ->
+            changes.toList().takeLast(80).forEach { c ->
                 append(clock(c.time)).append(' ').append(Ptp.hex(c.code)).append(": ").append(Ptp.hex(c.from.toInt(), 2))
                     .append(" → ").append(Ptp.hex(c.to.toInt(), 2)).append('\n')
             }
         }
-        append("\nScambi:\n").append(camera.lines(50).joinToString("\n")).append('\n')
+        append("\nScambi:\n").append(camera.lines(25).joinToString("\n")).append('\n')
     }
 }

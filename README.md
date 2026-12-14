@@ -51,7 +51,11 @@ da 1 a 2 mentre registra (in «Adesso» diventa «● REC» col tempo), 0xD24A s
 sulla scheda, 0xD249 le foto (è sceso di 1 allo scatto). Col 300 modo e scatto hanno altri dati nella parte alta
 (0x20003 = A), e diaframma, tempo, ISO e compensazione si scelgono dall'elenco della fotocamera
 (SetControlDeviceA): in «Adesso» con − e + o con la ghiera (`Dial`), che si apre toccando il valore e si gira col
-dito, con uno scatto a ogni valore.
+dito, con uno scatto a ogni valore (lo spazio di ogni valore
+dipende dalla lunghezza della scritta). Durante la registrazione 0xD261 conta i secondi: il «● REC» usa quelli.
+Il rapporto mette per prime le impostazioni cambiate e gli scambi (incollato si taglia verso i 5000 caratteri) e
+si può copiare senza passare da WhatsApp. Prossimo: trovare i codici di Picture Profile (S-Cinetone, S-Log3…),
+Creative Look e formato di registrazione cambiandoli sulla fotocamera col rapporto aperto.
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).

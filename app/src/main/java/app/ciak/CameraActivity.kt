@@ -106,6 +106,9 @@ class CameraActivity : Activity() {
         worker.shutdown()
     }
 
+    /** Quante volte si è riprovato a collegarsi da soli (la Sony che cambia modo USB si ripresenta un attimo dopo). */
+    private var retries = 0
+
     private fun work(task: () -> Unit) {
         worker.execute {
             try {
@@ -113,6 +116,14 @@ class CameraActivity : Activity() {
             } catch (e: Exception) {
                 main.post {
                     error = e.message ?: e.javaClass.simpleName
+                    if (e is UsbCamera.Failure && sony == null && retries < 2) {
+                        retries++
+                        busy = false
+                        status = "Riprovo fra un attimo…"
+                        render()
+                        main.postDelayed({ connect() }, 2000)
+                        return@post
+                    }
                     if (e is UsbCamera.Failure || e is java.io.IOException) {
                         sony?.let { lastReport = runCatching { it.report() }.getOrDefault(lastReport) }
                     }
@@ -160,6 +171,8 @@ class CameraActivity : Activity() {
             main.post {
                 sony = s
                 busy = false
+                retries = 0
+                error = ""
                 lastReport = s.report()
                 status = when {
                     s.remote -> "Collegata in «Remoto PC»."
@@ -326,7 +339,11 @@ class CameraActivity : Activity() {
         val video = mode in 0x8050L..0x8FFFL
         when {
             recording -> {
-                view.text = "● REC  ${Dates.clock((System.currentTimeMillis() - recStart) / 1000.0)}"
+                // 0xD261: i secondi di registrazione contati dalla fotocamera
+                val seconds = s.prop(0xD261)?.value?.takeIf { it > 0 }?.toDouble()
+                    ?: ((System.currentTimeMillis() - recStart) / 1000.0)
+                val left = s.prop(0xD24A)?.value ?: 0L
+                view.text = "● REC  ${Dates.clock(seconds)}" + if (left > 0) "   · restano ${left / 60} min" else ""
                 view.setTextColor(ui.color(R.color.rec))
                 main.removeCallbacks(recTick)
                 main.postDelayed(recTick, 1000)
@@ -492,14 +509,20 @@ class CameraActivity : Activity() {
         val card = ui.card(body, "Rapporto per Claude")
         card.addView(ui.text("Cosa ha detto la fotocamera, senza il numero di serie. Mandalo su WhatsApp e incollalo a " +
             "Claude: serve a far funzionare meglio il collegamento.", 13.5f, ui.color(R.color.muted)), ui.lp())
-        card.addView(ui.button("Manda il rapporto") {
-            share((sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport) + earlier)
-        }, ui.lp(top = 12, bottom = 4))
+        fun full() = (sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport) + earlier
+        card.addView(ui.button("Manda il rapporto") { share(full()) }, ui.lp(top = 12, bottom = 8))
+        card.addView(ui.button("Copia il rapporto") {
+            val clip = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clip.setPrimaryClip(android.content.ClipData.newPlainText("Rapporto Ciak", header() + full()))
+            Toast.makeText(this, "Copiato: incollalo a Claude", Toast.LENGTH_SHORT).show()
+        }.apply { background = ui.rounded(ui.color(R.color.selected), 14); setTextColor(ui.color(R.color.ink)) }, ui.lp(bottom = 4))
     }
 
+    private fun header() = "Rapporto Ciak ${Updater.installed(this)} (${Build.MANUFACTURER} ${Build.MODEL}, Android " +
+        "${Build.VERSION.RELEASE})\n${if (error.isNotEmpty()) "Errore: $error\n" else ""}\n"
+
     private fun share(text: String) {
-        val message = "Rapporto Ciak ${Updater.installed(this)} (${Build.MANUFACTURER} ${Build.MODEL}, Android " +
-            "${Build.VERSION.RELEASE})\n${if (error.isNotEmpty()) "Errore: $error\n" else ""}\n$text"
+        val message = header() + text
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, message)

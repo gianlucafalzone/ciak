@@ -59,7 +59,9 @@ class UsbCamera private constructor(
                 ?: throw Failure(if (device.vendorId == SONY && (0 until device.interfaceCount).any {
                         device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE })
                     "La fotocamera è collegata come «Archivio di massa»: nel suo menu USB scegli «MTP» o «Remoto PC»."
-                    else "Questo dispositivo non parla come una fotocamera (nessuna interfaccia PTP).")
+                    else "Il dispositivo collegato non si presenta come fotocamera PTP (interfacce " +
+                        (0 until device.interfaceCount).joinToString(", ") { "classe ${device.getInterface(it).interfaceClass}" } +
+                        "): se è la Sony, forse è in «Streaming USB» o sta cambiando modo.")
             val (input, output) = endpoints(iface) ?: throw Failure("L'interfaccia della fotocamera non ha i canali attesi.")
             val connection = manager.openDevice(device) ?: throw Failure("Android non apre la fotocamera (permesso?).")
             if (!connection.claimInterface(iface, true)) {

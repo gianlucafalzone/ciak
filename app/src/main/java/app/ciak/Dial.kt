@@ -24,6 +24,8 @@ class Dial(context: Context, private val ink: Int, private val muted: Int, priva
     private val density = resources.displayMetrics.density
     private val step = 64 * density
     private var labels: List<String> = emptyList()
+    /** Il centro di ogni valore lungo la ghiera: le scritte lunghe hanno più spazio, così non si sovrappongono. */
+    private var pos = FloatArray(0)
     private var index = 0
     /** Lo spostamento del dito oltre il valore scelto, in pixel. */
     private var offset = 0f
@@ -44,7 +46,14 @@ class Dial(context: Context, private val ink: Int, private val muted: Int, priva
 
     fun set(values: List<String>, current: Int) {
         if (touching) return
-        labels = values
+        if (values != labels) {
+            labels = values
+            text.textSize = 17 * density
+            text.typeface = Typeface.DEFAULT_BOLD
+            val widths = values.map { maxOf(step, text.measureText(it) + 28 * density) }
+            pos = FloatArray(values.size)
+            for (i in 1 until values.size) pos[i] = pos[i - 1] + (widths[i - 1] + widths[i]) / 2
+        }
         index = current.coerceIn(0, (values.size - 1).coerceAtLeast(0))
         if (animator?.isRunning != true) offset = 0f
         invalidate()
@@ -59,18 +68,19 @@ class Dial(context: Context, private val ink: Int, private val muted: Int, priva
         val cx = width / 2f
         val base = height - 14 * density
         // le tacche piccole fra un valore e l'altro, come le righe della rotella
-        val first = index - (cx / step).toInt() - 2
-        val last = index + (cx / step).toInt() + 2
-        for (i in first..last) {
-            if (i < 0 || i >= labels.size) continue
-            val x = cx + (i - index) * step + offset
+        for (i in labels.indices) {
+            val x = cx + pos[i] - pos[index] + offset
+            if (x < -step * 3 || x > width + step * 3) continue
             val distance = abs(x - cx) / cx
             val fade = (1f - distance * 0.8f).coerceIn(0.15f, 1f)
             tick.color = line
             tick.alpha = (255 * fade).toInt()
-            for (k in 1..3) {
-                val sx = x + k * step / 4
-                if (i < labels.size - 1) canvas.drawLine(sx, base - 6 * density, sx, base, tick)
+            if (i < labels.size - 1) {
+                val gap = pos[i + 1] - pos[i]
+                for (k in 1..3) {
+                    val sx = x + k * gap / 4
+                    canvas.drawLine(sx, base - 6 * density, sx, base, tick)
+                }
             }
             val selected = i == index && abs(offset) < step / 2
             tick.color = if (selected) accent else muted
@@ -107,18 +117,19 @@ class Dial(context: Context, private val ink: Int, private val muted: Int, priva
                 offset += event.x - lastX
                 lastX = event.x
                 // verso sinistra si va avanti, come girando la rotella
-                while (offset <= -step / 2 && index < labels.size - 1) {
+                while (index < labels.size - 1 && offset <= -(pos[index + 1] - pos[index]) / 2) {
+                    offset += pos[index + 1] - pos[index]
                     index++
-                    offset += step
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
-                while (offset >= step / 2 && index > 0) {
+                while (index > 0 && offset >= (pos[index] - pos[index - 1]) / 2) {
+                    offset -= pos[index] - pos[index - 1]
                     index--
-                    offset -= step
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
                 // ai capi la ghiera si ferma
-                offset = offset.coerceIn(if (index == labels.size - 1) -step / 4 else -step, if (index == 0) step / 4 else step)
+                offset = offset.coerceIn(if (index == labels.size - 1) -step / 4 else -(pos[index + 1] - pos[index]),
+                    if (index == 0) step / 4 else pos[index] - pos[index - 1])
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
