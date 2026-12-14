@@ -58,7 +58,11 @@ si può copiare senza passare da WhatsApp. In P (e auto) diaframma e tempo li de
 fotocamera (accetta il cambio ma non lo fa), in A il tempo, in S il diaframma: lì niente − e +. La scheda «Ultimi
 cambi» mostra i codici che cambiano mentre si cambia qualcosa sulla fotocamera. Così si è trovato il Picture
 Profile: 0xD23F (0 spento, n = PPn); accendendolo la DRO (0xD201) si spegne e con PP8 (S-Log3) l'ISO minimo
-(0xD1B6?) va a 800. Da trovare: Creative Look e frequenza dei fotogrammi (forse 0xD20C, 1 o 2).
+(0xD1B6?) va a 800; il Picture Profile si cambia anche dal telefono. I fotogrammi sono in 0xD286 e 0xD0D0 (come
+nel Camera Remote SDK: 1 = 120p, 2 = 100p, 3 = 60p, 4 = 50p, 5 = 30p, 6 = 25p, 7 = 24p; la riga «Fotogrammi» usa
+quella che si può scrivere); passando da 25p a 50p cambiano anche 0xD241 e 0xD242 (forse l'impostazione di
+registrazione). In video con l'S-Log3 gli ISO arrivano con un segno in più (0x10000320 = ISO 800): si confronta
+il numero. Da trovare: Creative Look.
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).

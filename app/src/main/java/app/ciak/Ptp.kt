@@ -269,6 +269,8 @@ object Ptp {
         0xD218 to "Batteria",
         0xD197 to "Registrazione",
         0xD23F to "Picture Profile",
+        0xD286 to "Fotogrammi",
+        0xD0D0 to "Fotogrammi",
         0xD249 to "Foto ancora sulla scheda",
         0xD24A to "Video ancora sulla scheda (secondi)",
         0xD222 to "Dove salvare le foto",
@@ -282,6 +284,8 @@ object Ptp {
         SONY_EXT_INFO to "Sony GetExtDeviceInfo", SONY_SET_A to "Sony SetControlDeviceA", SONY_SET_B to "Sony SetControlDeviceB",
         SONY_ALL_PROPS to "Sony GetAllExtDevicePropInfo",
     )
+
+    private val FRAMES = mapOf(1L to "120p", 2L to "100p", 3L to "60p", 4L to "50p", 5L to "30p", 6L to "25p", 7L to "24p")
 
     /** I valori con un nome (dai codici PTP e Sony, come in libgphoto2). */
     val valueNames: Map<Int, Map<Long, String>> = mapOf(
@@ -299,6 +303,9 @@ object Ptp {
         0xD211 to mapOf(1L to "3:2", 2L to "16:9", 3L to "4:3", 4L to "1:1"),
         0xD203 to mapOf(1L to "L", 2L to "M", 3L to "S"),
         0xD222 to mapOf(1L to "Solo telefono", 0x10L to "Solo fotocamera", 0x11L to "Telefono e fotocamera"),
+        // la frequenza dei fotogrammi (provato sulla A7 IV: 25p = 6, 50p = 4, come nel Camera Remote SDK)
+        0xD286 to FRAMES,
+        0xD0D0 to FRAMES,
         // Picture Profile (provato sulla A7 IV: 0 spento, n = PPn); fra parentesi quello che c'è di fabbrica
         0xD23F to mapOf(0L to "Spento", 1L to "PP1 (Movie)", 2L to "PP2 (Still)", 3L to "PP3 (ITU709)",
             4L to "PP4 (ITU709 Pro)", 5L to "PP5 (Cine1)", 6L to "PP6 (Cine2)", 7L to "PP7 (S-Log2)",
@@ -307,6 +314,16 @@ object Ptp {
     )
 
     /** Col protocollo 300 modo e scatto hanno altri dati nella parte alta (0x20003 = A): conta quella bassa. */
+    /**
+     * Dove sta il valore attuale fra le scelte (-1 se non c'è). In video con l'S-Log3 la A7 IV dà gli ISO con un
+     * segno in più (0x10000064 = ISO 100): conta il valore.
+     */
+    fun position(p: Prop): Int {
+        val exact = p.choices.indexOf(p.value)
+        if (exact >= 0 || p.code != 0xD21E) return exact
+        return p.choices.indexOfFirst { (it and 0xFFFFFF) == (p.value and 0xFFFFFF) }
+    }
+
     fun name(code: Int, value: Long): String? =
         valueNames[code]?.let { it[value] ?: if (code == 0x500E || code == 0x5013) it[value and 0xFFFF] else null }
 

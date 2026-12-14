@@ -299,11 +299,11 @@ class CameraActivity : Activity() {
     private var recStart = 0L
     private var openDial = -1
 
-    private val shown = listOf(0x500E, 0xD23F, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+    private val shown = listOf(0x500E, 0xD23F, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
     private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&
-        p.value in p.choices && !automatic(s, p.code)
+        Ptp.position(p) >= 0 && !automatic(s, p.code)
 
     /**
      * Diaframma e tempo che decide la fotocamera: in P (e auto) tutti e due, in A il tempo, in S il diaframma.
@@ -323,7 +323,9 @@ class CameraActivity : Activity() {
     private fun renderLive() {
         val card = live ?: return
         val s = sony ?: return
-        val props = shown.mapNotNull { s.prop(it) }.filter { p ->
+        // i fotogrammi sono in due impostazioni (0xD286 e 0xD0D0): si mostra quella che si può cambiare
+        val frames = listOf(0xD286, 0xD0D0).firstOrNull { s.prop(it)?.writable == true } ?: 0xD286
+        val props = shown.flatMap { if (it == 0xD286) listOf(frames) else listOf(it) }.mapNotNull { s.prop(it) }.filter { p ->
             !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
         }
         val key = props.joinToString { "${it.code}:${choosable(s, it)}:${automatic(s, it.code)}:${it.code in s.steps}:${it.choices.size}" }
@@ -341,7 +343,7 @@ class CameraActivity : Activity() {
         for (p in props) {
             val row = rows[p.code] ?: continue
             row.value.text = Ptp.format(p)
-            row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, p.choices.indexOf(p.value))
+            row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
         }
         renderRec(s)
         changes?.text = s.changes.toList().takeLast(8).reversed().joinToString("\n") { c ->
@@ -415,7 +417,7 @@ class CameraActivity : Activity() {
                 val now = sony?.prop(p.code) ?: return@Dial
                 now.choices.getOrNull(i)?.let { v -> change(name) { it.set(now, v) } }
             }
-            d.set(p.choices.map { Ptp.format(p.code, it) }, p.choices.indexOf(p.value))
+            d.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
             d.visibility = if (openDial == p.code) android.view.View.VISIBLE else android.view.View.GONE
             card.addView(d, ui.lp(bottom = 4))
             dial = d
@@ -436,7 +438,7 @@ class CameraActivity : Activity() {
         val p = s.prop(code) ?: return
         val name = Ptp.propNames[code] ?: Ptp.hex(code)
         if (choosable(s, p)) {
-            val next = p.choices.getOrNull(p.choices.indexOf(p.value) + if (up) 1 else -1) ?: return
+            val next = p.choices.getOrNull(Ptp.position(p) + if (up) 1 else -1) ?: return
             rows[code]?.value?.text = Ptp.format(code, next)
             change(name) { it.set(p, next) }
         } else {
