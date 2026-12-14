@@ -291,14 +291,18 @@ class CameraActivity : Activity() {
                 card.addView(ui.button("Cerca la fotocamera col cavo") { wifiMode = false; connect() }, ui.lp(top = 14, bottom = 4))
 
                 val air = ui.card(body, "Senza cavo (Wi-Fi)")
-                air.addView(ui.text("Sulla fotocamera, menu Rete › Trasf./Remoto › Funz. Remoto PC:\n\n" +
-                    "• «Remoto PC» acceso.\n" +
-                    "• Metodo di collegamento: «Punto di accesso Wi-Fi» se la fotocamera è collegata alla stessa rete del " +
-                    "telefono (il Wi-Fi di casa, o fuori l'hotspot del telefono: Rete › Wi-Fi › Imp. punto accesso); la " +
-                    "prima volta scegli «Accoppiamento» e poi qui «Cerca sul Wi-Fi», e conferma sulla fotocamera.\n" +
-                    "• Oppure «Wi-Fi Direct»: la fotocamera mostra nome e password della sua rete DIRECT-…; collega il " +
-                    "telefono a quella rete (nelle impostazioni del Wi-Fi) e torna qui.\n" +
-                    "• Se c'è, l'«Autenticazione accesso» va spenta: Ciak non la sa ancora fare.",
+                air.addView(ui.text("Sulla fotocamera (MENU › Rete, l'icona del globo):\n\n" +
+                    "1. Opzioni di rete › Impostazioni autenticazione accesso › Autenticazione accesso: Off " +
+                    "(Ciak non la sa ancora fare).\n" +
+                    "2. Collegamento/Ripresa remota › Funzione ripresa remota › Ripresa remota: On.\n" +
+                    "3. Più semplice, Wi-Fi Direct: lì stesso «Info Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
+                    "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
+                    "bene) e torna qui.\n" +
+                    "4. Oppure con un punto di accesso (il Wi-Fi di casa o l'hotspot del telefono): Wi-Fi › Connessione " +
+                    "Wi-Fi: On, Wi-Fi › Impostazione punto di accesso, scegli la rete; poi Funzione ripresa remota › " +
+                    "Accoppiamento, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.\n\n" +
+                    "Se l'app Creators' App della Sony è collegata, scollegala: col telefono collegato la fotocamera non " +
+                    "accetta comandi da fuori. I nomi del menu possono essere un po' diversi.",
                     14f, ui.color(R.color.muted)), ui.lp())
                 air.addView(ui.button("Cerca sul Wi-Fi") { wifi() }, ui.lp(top = 14, bottom = 8))
                 air.addView(ui.text("Scrivi l'indirizzo a mano", 14.5f, ui.color(R.color.accent_text), bold = true).apply {

@@ -75,7 +75,9 @@ collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si p
 16 byte sempre uguale (salvato), così l'accoppiamento vale anche le volte dopo. La fotocamera si cerca all'ultimo
 indirizzo, a 192.168.122.1 (Wi-Fi Direct) e poi su tutte le reti del telefono (Wi-Fi o hotspot); una rete Wi-Fi senza
 internet si usa col suo `socketFactory`, se no Android manderebbe tutto sui dati. L'«Autenticazione accesso» della
-Sony non è ancora fatta: va spenta. Da provare sulla A7 IV.
+Sony (SSH, dal firmware 2.00) non è ancora fatta: va spenta, e col punto di accesso serve allora l'«Accoppiamento».
+Sulla A7 IV il menu è Rete › Cnct./Remote Sht. › Remote Shoot Function (Remote Shooting, Pairing, Wi-Fi Direct Info.)
+e Rete › Network Option › Access Authen. Settings. Da provare.
 
 Prossimi passi possibili: la registrazione col «Ciak!», la visione dal vivo.
 
