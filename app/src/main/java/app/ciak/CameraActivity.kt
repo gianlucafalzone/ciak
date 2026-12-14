@@ -301,7 +301,7 @@ class CameraActivity : Activity() {
                     "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
                     "bene) e torna qui.\n" +
                     "4. Oppure con un punto di accesso (il Wi-Fi di casa o l'hotspot del telefono): Wi-Fi › Connessione " +
-                    "Wi-Fi: Attiv., Wi-Fi › Imp. punto accesso, scegli la rete; poi Funz. ripr. remota › " +
+                    "Wi-Fi: Attiv., Wi-Fi › Imp. man. punt. acc., scegli la rete; poi Funz. ripr. remota › " +
                     "Associazione, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.\n\n" +
                     "Se l'app Creators' App della Sony è collegata, scollegala: col telefono collegato la fotocamera non " +
                     "accetta comandi da fuori. I nomi del menu possono essere un po' diversi.",
