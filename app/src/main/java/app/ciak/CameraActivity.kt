@@ -292,16 +292,16 @@ class CameraActivity : Activity() {
 
                 val air = ui.card(body, "Senza cavo (Wi-Fi)")
                 air.addView(ui.text("Sulla fotocamera (MENU › Rete, l'icona del globo):\n\n" +
-                    "1. Opzioni di rete › Impostazioni autenticazione accesso › Autenticazione accesso: Off " +
+                    "1. Opzione rete › Imp. di autentic. acc.: Disattiv. " +
                     "(Ciak non la sa ancora fare).\n" +
-                    "2. Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: On (non «Conn. smartphone», che aspetta la " +
+                    "2. Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: Attiv. (non «Conn. smartphone», che aspetta la " +
                     "Creators' App).\n" +
-                    "3. Più semplice, Wi-Fi Direct: lì stesso «Info Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
+                    "3. Più semplice, Wi-Fi Direct: lì stesso «Info. Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
                     "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
                     "bene) e torna qui.\n" +
                     "4. Oppure con un punto di accesso (il Wi-Fi di casa o l'hotspot del telefono): Wi-Fi › Connessione " +
-                    "Wi-Fi: On, Wi-Fi › Imp. punto accesso, scegli la rete; poi Funz. ripr. remota › " +
-                    "Accoppiamento, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.\n\n" +
+                    "Wi-Fi: Attiv., Wi-Fi › Imp. punto accesso, scegli la rete; poi Funz. ripr. remota › " +
+                    "Associazione, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.\n\n" +
                     "Se l'app Creators' App della Sony è collegata, scollegala: col telefono collegato la fotocamera non " +
                     "accetta comandi da fuori. I nomi del menu possono essere un po' diversi.",
                     14f, ui.color(R.color.muted)), ui.lp())

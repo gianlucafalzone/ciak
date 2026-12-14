@@ -86,9 +86,9 @@ object PtpIp {
     fun refusal(body: ByteArray): String {
         val reason = if (body.size >= 4) Ptp.Reader(body).u32() else -1L
         return when (reason) {
-            1L -> "La fotocamera ha rifiutato il collegamento: rifai l'accoppiamento (sulla fotocamera «Accoppiamento», poi qui «Cerca sul Wi-Fi»)."
+            1L -> "La fotocamera ha rifiutato il collegamento: rifai l'associazione (sulla fotocamera Funz. ripr. remota › Associazione, poi qui «Cerca sul Wi-Fi»)."
             2L -> "La fotocamera è già collegata a un altro telefono o computer."
-            else -> "La fotocamera non accetta il collegamento (motivo $reason): fai l'accoppiamento o spegni l'autenticazione d'accesso."
+            else -> "La fotocamera non accetta il collegamento (motivo $reason): fai l'associazione o metti «Imp. di autentic. acc.» su Disattiv."
         }
     }
 }
