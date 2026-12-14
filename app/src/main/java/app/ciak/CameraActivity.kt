@@ -294,7 +294,8 @@ class CameraActivity : Activity() {
                 air.addView(ui.text("Sulla fotocamera (MENU › Rete, l'icona del globo):\n\n" +
                     "1. Opzione rete › Imp. di autentic. acc.: Disattiv. " +
                     "(Ciak non la sa ancora fare).\n" +
-                    "2. Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: Attiv. (non «Conn. smartphone», che aspetta la " +
+                    "2. Wi-Fi › Collegamento Wi-Fi: Attiv. (senza, la ripresa remota non si accende); poi " +
+                    "Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: Attiv. (non «Conn. smartphone», che aspetta la " +
                     "Creators' App).\n" +
                     "3. Più semplice, Wi-Fi Direct: lì stesso «Info. Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
                     "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
