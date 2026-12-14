@@ -267,6 +267,9 @@ object Ptp {
         0xD213 to "Messa a fuoco trovata",
         0xD215 to "Foto in memoria",
         0xD218 to "Batteria",
+        0xD197 to "Registrazione",
+        0xD249 to "Foto ancora sulla scheda",
+        0xD24A to "Video ancora sulla scheda (secondi)",
         0xD222 to "Dove salvare le foto",
         0xD21E to "ISO",
     )
@@ -297,7 +300,9 @@ object Ptp {
         0xD222 to mapOf(1L to "Solo telefono", 0x10L to "Solo fotocamera", 0x11L to "Telefono e fotocamera"),
     )
 
-    fun name(code: Int, value: Long): String? = valueNames[code]?.get(value)
+    /** Col protocollo 300 modo e scatto hanno altri dati nella parte alta (0x20003 = A): conta quella bassa. */
+    fun name(code: Int, value: Long): String? =
+        valueNames[code]?.let { it[value] ?: if (code == 0x500E || code == 0x5013) it[value and 0xFFFF] else null }
 
     fun format(p: Prop): String = when {
         p.type == 0xFFFF -> p.text

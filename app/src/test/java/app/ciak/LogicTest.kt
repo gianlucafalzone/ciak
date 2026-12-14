@@ -244,6 +244,12 @@ class LogicTest {
         assertEquals("25″", Ptp.shutter(0x00FA000A).replace(",0", ""))
         assertEquals("ISO 5000", Ptp.iso(0x1388))
         assertEquals("Ombra", Ptp.format(0x5005, 0x8011))
+        // col protocollo 300 il modo ha altri dati nella parte alta
+        assertEquals("A", Ptp.format(Ptp.Prop(0x500E, 6, true, true, 0x20003)))
+        assertEquals("Video P", Ptp.format(0x500E, 0x78050))
+        assertEquals("30″", Ptp.format(0xD20D, 0x12C000A))
+        assertEquals("+5,0 EV", Ptp.format(0x5010, 0x1388))
+        assertEquals("−", Ptp.format(0x5010, 0xEC78).take(1).replace("-", "−"))
         assertEquals("f/5,6", Ptp.format(0x5007, 560))
         // i valori da mandare, della misura del tipo
         assertEquals(listOf(0x11, 0x80), Ptp.value(4, 0x8011).map { it.toInt() and 0xFF })

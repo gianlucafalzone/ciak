@@ -204,6 +204,7 @@ class CameraActivity : Activity() {
         val body = page.body
         body.removeAllViews()
         live = null
+        liveKey = ""
         val s = sony
 
         if (s == null) {
@@ -271,50 +272,136 @@ class CameraActivity : Activity() {
         report(body)
     }
 
-    /** Le impostazioni lette, aggiornate senza ridisegnare tutto. */
+    /** Una riga di «Adesso»: il valore, − e +, e sotto la ghiera (aperta toccando il valore). */
+    private class LiveRow(val value: android.widget.TextView, val dial: Dial?, val dialBox: android.view.View?)
+
+    private val rows = LinkedHashMap<Int, LiveRow>()
+    private var liveKey = ""
+    private var rec: android.widget.TextView? = null
+    private var recStart = 0L
+    private var openDial = -1
+
+    private val shown = listOf(0x500E, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+
+    /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
+    private fun choosable(p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 && p.value in p.choices
+
+    /** Le impostazioni lette: la prima volta si costruiscono le righe, poi si aggiornano i valori. */
     private fun renderLive() {
         val card = live ?: return
         val s = sony ?: return
-        card.removeViews(1, (card.childCount - 1).coerceAtLeast(0))
-        val known = listOf(0x500E, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
-        var shown = 0
-        for (code in known) {
-            val p = s.prop(code) ?: continue
-            if (code == 0x5001 && s.prop(0xD218) != null) continue
-            if (code == 0xD20F && !p.enabled) continue
-            liveRow(card, s, p, divider = shown > 0)
-            shown++
+        val props = shown.mapNotNull { s.prop(it) }.filter { p ->
+            !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
         }
-        if (shown == 0) card.addView(ui.text("Nessuna impostazione riconosciuta (${s.props.size} lette).", 14f,
-            ui.color(R.color.muted)), ui.lp())
-        ui.menuRow(card, "Tutte le impostazioni", "${s.props.size} lette dalla fotocamera, coi codici", R.drawable.ic_info,
-            divider = true) { all(s) }
+        val key = props.joinToString { "${it.code}:${choosable(it)}:${it.code in s.steps}:${it.choices.size}" }
+        if (key != liveKey || card.childCount <= 1) {
+            liveKey = key
+            rows.clear()
+            card.removeViews(1, (card.childCount - 1).coerceAtLeast(0))
+            rec = ui.text("", 15f, bold = true).also { card.addView(it, ui.lp(bottom = 4)) }
+            props.forEachIndexed { i, p -> liveRow(card, s, p, divider = i > 0) }
+            if (props.isEmpty()) card.addView(ui.text("Nessuna impostazione riconosciuta (${s.props.size} lette).", 14f,
+                ui.color(R.color.muted)), ui.lp())
+            ui.menuRow(card, "Tutte le impostazioni", "${s.props.size} lette dalla fotocamera, coi codici", R.drawable.ic_info,
+                divider = true) { all(s) }
+        }
+        for (p in props) {
+            val row = rows[p.code] ?: continue
+            row.value.text = Ptp.format(p)
+            row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, p.choices.indexOf(p.value))
+        }
+        renderRec(s)
     }
 
-    /** Una riga di «Adesso»: con − e + se si cambia a scatti, toccabile se si sceglie da un elenco. */
+    /**
+     * Video o foto, e se sta registrando. Dalle prove sulla A7 IV (protocollo 300): 0xD197 passa a 2 mentre
+     * registra, 0xD24A sono i secondi di video che stanno ancora sulla scheda, 0xD249 le foto.
+     */
+    private fun renderRec(s: Sony) {
+        val view = rec ?: return
+        val recording = s.prop(0xD197)?.value == 2L
+        if (recording && recStart == 0L) recStart = System.currentTimeMillis()
+        if (!recording) recStart = 0L
+        val mode = (s.prop(0x500E)?.value ?: 0L) and 0xFFFF
+        val video = mode in 0x8050L..0x8FFFL
+        when {
+            recording -> {
+                view.text = "● REC  ${Dates.clock((System.currentTimeMillis() - recStart) / 1000.0)}"
+                view.setTextColor(ui.color(R.color.rec))
+                main.removeCallbacks(recTick)
+                main.postDelayed(recTick, 1000)
+            }
+            video -> {
+                val left = s.prop(0xD24A)?.value ?: 0L
+                view.text = "Video, pronta" + if (left > 0) " · c'è spazio per ${left / 60} min" else ""
+                view.setTextColor(ui.color(R.color.ok))
+            }
+            else -> {
+                val left = s.prop(0xD249)?.value ?: 0L
+                view.text = "Foto" + if (left > 0) " · ancora $left sulla scheda" else ""
+                view.setTextColor(ui.color(R.color.ok))
+            }
+        }
+        view.visibility = if (s.protocol >= 300) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private val recTick = Runnable { sony?.let { if (resumed && recStart > 0) renderRec(it) } }
+
     private fun liveRow(card: LinearLayout, s: Sony, p: Ptp.Prop, divider: Boolean) {
         if (divider) card.addView(android.view.View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
+        val name = Ptp.propNames[p.code] ?: Ptp.hex(p.code)
         val row = ui.row().apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8)) }
         val texts = ui.column()
-        texts.addView(ui.text(Ptp.propNames[p.code] ?: Ptp.hex(p.code), 12.5f, ui.color(R.color.muted)))
-        texts.addView(ui.text(Ptp.format(p), 18f, bold = true))
+        texts.addView(ui.text(name, 12.5f, ui.color(R.color.muted)))
+        val value = ui.text(Ptp.format(p), 18f, bold = true)
+        texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         val stepped = p.code in s.steps
-        val choosable = p.writable && p.enabled && p.choices.size > 1
-        if (stepped) {
+        val choose = choosable(p)
+        var dial: Dial? = null
+        var box: android.view.View? = null
+        if (stepped || choose) {
             for (up in listOf(false, true)) {
                 row.addView(ui.text(if (up) "+" else "−", 22f, ui.color(R.color.accent_text), bold = true).apply {
                     gravity = Gravity.CENTER
                     background = ui.rounded(ui.color(R.color.selected), 20)
-                    setOnClickListener { change("${Ptp.propNames[p.code] ?: Ptp.hex(p.code)} ${if (up) "+" else "−"}") { it.step(p.code, up) } }
-                }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
+                    setOnClickListener { nudge(p.code, up) }
+                }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(42)).apply { leftMargin = ui.dp(8) })
             }
-        } else if (choosable) {
-            row.addView(ui.text("Cambia", 13.5f, ui.color(R.color.accent_text), bold = true))
-            ui.touchable(row, 12)
-            row.setOnClickListener { choose(s, p) }
         }
         card.addView(row, ui.lp())
+        if (choose) {
+            val d = Dial(this, ui.color(R.color.ink), ui.color(R.color.muted), ui.color(R.color.accent_text), ui.color(R.color.muted)) { i ->
+                val now = sony?.prop(p.code) ?: return@Dial
+                now.choices.getOrNull(i)?.let { v -> change(name) { it.set(now, v) } }
+            }
+            d.set(p.choices.map { Ptp.format(p.code, it) }, p.choices.indexOf(p.value))
+            d.visibility = if (openDial == p.code) android.view.View.VISIBLE else android.view.View.GONE
+            card.addView(d, ui.lp(bottom = 4))
+            dial = d
+            box = d
+            // toccando il nome o il valore si apre (o si chiude) la ghiera
+            ui.touchable(texts, 10)
+            texts.setOnClickListener {
+                openDial = if (openDial == p.code) -1 else p.code
+                rows.forEach { (code, r) -> r.dialBox?.visibility = if (code == openDial) android.view.View.VISIBLE else android.view.View.GONE }
+            }
+        }
+        rows[p.code] = LiveRow(value, dial, box)
+    }
+
+    /** − e +: col 300 il valore vicino nell'elenco della fotocamera, col 200 uno scatto della ghiera. */
+    private fun nudge(code: Int, up: Boolean) {
+        val s = sony ?: return
+        val p = s.prop(code) ?: return
+        val name = Ptp.propNames[code] ?: Ptp.hex(code)
+        if (choosable(p)) {
+            val next = p.choices.getOrNull(p.choices.indexOf(p.value) + if (up) 1 else -1) ?: return
+            rows[code]?.value?.text = Ptp.format(code, next)
+            change(name) { it.set(p, next) }
+        } else {
+            change("$name ${if (up) "+" else "−"}") { it.step(code, up) }
+        }
     }
 
     /** Un cambio sulla fotocamera, poi si rilegge subito. */
@@ -329,14 +416,6 @@ class CameraActivity : Activity() {
                 if (sony === s) renderLive()
             }
         }
-    }
-
-    private fun choose(s: Sony, p: Ptp.Prop) {
-        val labels = p.choices.map { v -> Ptp.format(p.code, v) + if (v == p.value) "  ✓" else "" }
-        AlertDialog.Builder(this)
-            .setTitle(Ptp.propNames[p.code] ?: Ptp.hex(p.code))
-            .setItems(labels.toTypedArray()) { _, i -> change(Ptp.propNames[p.code] ?: Ptp.hex(p.code)) { it.set(p, p.choices[i]) } }
-            .show()
     }
 
     private fun all(s: Sony) {

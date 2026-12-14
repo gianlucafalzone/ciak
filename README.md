@@ -45,8 +45,13 @@ fotocamera» (0xD222), così la Sony non aspetta che il telefono prenda la foto.
 provato lo stesso giorno) le impostazioni sono 333 e il secondo elenco ha solo i pulsanti: ora è il predefinito,
 il 200 resta fra gli «Esperimenti». Il rapporto è corto (passa per WhatsApp): prima le impostazioni note, poi
 quelle cambiate fra due letture con l'ora (per scoprire i codici, es. quello che dice «sta registrando»), gli
-scambi con l'ora e infine tutte le impostazioni come codice=valore. Da confermare: i comandi e lo stato di
-registrazione.
+scambi con l'ora e infine tutte le impostazioni come codice=valore. Provati il 14/12/2026 sulla A7 IV: avvia e
+ferma la registrazione (0xD2C8) e la foto funzionano. Dalle impostazioni cambiate durante la prova: 0xD197 passa
+da 1 a 2 mentre registra (in «Adesso» diventa «● REC» col tempo), 0xD24A sono i secondi di video che stanno ancora
+sulla scheda, 0xD249 le foto (è sceso di 1 allo scatto). Col 300 modo e scatto hanno altri dati nella parte alta
+(0x20003 = A), e diaframma, tempo, ISO e compensazione si scelgono dall'elenco della fotocamera
+(SetControlDeviceA): in «Adesso» con − e + o con la ghiera (`Dial`), che si apre toccando il valore e si gira col
+dito, con uno scatto a ogni valore.
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).
