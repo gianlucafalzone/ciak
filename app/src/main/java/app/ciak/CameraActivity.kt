@@ -247,6 +247,10 @@ class CameraActivity : Activity() {
         if (s.remote) {
             val now = ui.card(body, "Adesso")
             live = now
+            val found = ui.card(body, "Ultimi cambi")
+            found.addView(ui.text("Cambia qualcosa sulla fotocamera (Picture Profile, Creative Look, formato del video): qui " +
+                "compare quale codice è cambiato, e finisce in cima al rapporto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+            changes = ui.text("", 13.5f).also { found.addView(it, ui.lp()) }
             renderLive()
 
             val cmd = ui.card(body, "Comandi (prova)")
@@ -291,13 +295,29 @@ class CameraActivity : Activity() {
     private val rows = LinkedHashMap<Int, LiveRow>()
     private var liveKey = ""
     private var rec: android.widget.TextView? = null
+    private var changes: android.widget.TextView? = null
     private var recStart = 0L
     private var openDial = -1
 
     private val shown = listOf(0x500E, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
-    private fun choosable(p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 && p.value in p.choices
+    private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&
+        p.value in p.choices && !automatic(s, p.code)
+
+    /**
+     * Diaframma e tempo che decide la fotocamera: in P (e auto) tutti e due, in A il tempo, in S il diaframma.
+     * La fotocamera accetta il cambio ma non lo fa (provato in Video P).
+     */
+    private fun automatic(s: Sony, code: Int): Boolean {
+        val m = ((s.prop(0x500E)?.value ?: 0L) and 0xFFFF).toInt()
+        val program = m == 2 || m == 0x8050 || m == 0x8000 || m == 0x8001
+        return when (code) {
+            0x5007 -> program || m == 4 || m == 0x8052
+            0xD20D -> program || m == 3 || m == 0x8051
+            else -> false
+        }
+    }
 
     /** Le impostazioni lette: la prima volta si costruiscono le righe, poi si aggiornano i valori. */
     private fun renderLive() {
@@ -306,7 +326,7 @@ class CameraActivity : Activity() {
         val props = shown.mapNotNull { s.prop(it) }.filter { p ->
             !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
         }
-        val key = props.joinToString { "${it.code}:${choosable(it)}:${it.code in s.steps}:${it.choices.size}" }
+        val key = props.joinToString { "${it.code}:${choosable(s, it)}:${automatic(s, it.code)}:${it.code in s.steps}:${it.choices.size}" }
         if (key != liveKey || card.childCount <= 1) {
             liveKey = key
             rows.clear()
@@ -324,6 +344,9 @@ class CameraActivity : Activity() {
             row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, p.choices.indexOf(p.value))
         }
         renderRec(s)
+        changes?.text = s.changes.toList().takeLast(8).reversed().joinToString("\n") { c ->
+            "${clock(c.time)}  ${Ptp.propNames[c.code] ?: Ptp.hex(c.code)}: ${Ptp.hex(c.from.toInt(), 2)} → ${Ptp.hex(c.to.toInt(), 2)}"
+        }.ifEmpty { "Ancora nessun cambio." }
     }
 
     /**
@@ -369,12 +392,12 @@ class CameraActivity : Activity() {
         val name = Ptp.propNames[p.code] ?: Ptp.hex(p.code)
         val row = ui.row().apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8)) }
         val texts = ui.column()
-        texts.addView(ui.text(name, 12.5f, ui.color(R.color.muted)))
+        texts.addView(ui.text(if (automatic(s, p.code)) "$name · lo decide la fotocamera" else name, 12.5f, ui.color(R.color.muted)))
         val value = ui.text(Ptp.format(p), 18f, bold = true)
         texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        val stepped = p.code in s.steps
-        val choose = choosable(p)
+        val stepped = p.code in s.steps && !automatic(s, p.code)
+        val choose = choosable(s, p)
         var dial: Dial? = null
         var box: android.view.View? = null
         if (stepped || choose) {
@@ -412,7 +435,7 @@ class CameraActivity : Activity() {
         val s = sony ?: return
         val p = s.prop(code) ?: return
         val name = Ptp.propNames[code] ?: Ptp.hex(code)
-        if (choosable(p)) {
+        if (choosable(s, p)) {
             val next = p.choices.getOrNull(p.choices.indexOf(p.value) + if (up) 1 else -1) ?: return
             rows[code]?.value?.text = Ptp.format(code, next)
             change(name) { it.set(p, next) }
