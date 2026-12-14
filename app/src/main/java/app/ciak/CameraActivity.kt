@@ -299,7 +299,7 @@ class CameraActivity : Activity() {
     private var recStart = 0L
     private var openDial = -1
 
-    private val shown = listOf(0x500E, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+    private val shown = listOf(0x500E, 0xD23F, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
     private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&

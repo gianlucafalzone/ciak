@@ -247,6 +247,8 @@ class LogicTest {
         // col protocollo 300 il modo ha altri dati nella parte alta
         assertEquals("A", Ptp.format(Ptp.Prop(0x500E, 6, true, true, 0x20003)))
         assertEquals("Video P", Ptp.format(0x500E, 0x78050))
+        assertEquals("PP11 (S-Cinetone)", Ptp.format(0xD23F, 11))
+        assertEquals("Spento", Ptp.format(Ptp.Prop(0xD23F, 2, true, true, 0)))
         assertEquals("30″", Ptp.format(0xD20D, 0x12C000A))
         assertEquals("+5,0 EV", Ptp.format(0x5010, 0x1388))
         assertEquals("−", Ptp.format(0x5010, 0xEC78).take(1).replace("-", "−"))

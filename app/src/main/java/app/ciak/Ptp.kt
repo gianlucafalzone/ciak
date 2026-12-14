@@ -268,6 +268,7 @@ object Ptp {
         0xD215 to "Foto in memoria",
         0xD218 to "Batteria",
         0xD197 to "Registrazione",
+        0xD23F to "Picture Profile",
         0xD249 to "Foto ancora sulla scheda",
         0xD24A to "Video ancora sulla scheda (secondi)",
         0xD222 to "Dove salvare le foto",
@@ -298,6 +299,11 @@ object Ptp {
         0xD211 to mapOf(1L to "3:2", 2L to "16:9", 3L to "4:3", 4L to "1:1"),
         0xD203 to mapOf(1L to "L", 2L to "M", 3L to "S"),
         0xD222 to mapOf(1L to "Solo telefono", 0x10L to "Solo fotocamera", 0x11L to "Telefono e fotocamera"),
+        // Picture Profile (provato sulla A7 IV: 0 spento, n = PPn); fra parentesi quello che c'è di fabbrica
+        0xD23F to mapOf(0L to "Spento", 1L to "PP1 (Movie)", 2L to "PP2 (Still)", 3L to "PP3 (ITU709)",
+            4L to "PP4 (ITU709 Pro)", 5L to "PP5 (Cine1)", 6L to "PP6 (Cine2)", 7L to "PP7 (S-Log2)",
+            8L to "PP8 (S-Log3, S-Gamut3)", 9L to "PP9 (S-Log3, S-Gamut3.Cine)", 10L to "PP10 (HLG2)",
+            11L to "PP11 (S-Cinetone)"),
     )
 
     /** Col protocollo 300 modo e scatto hanno altri dati nella parte alta (0x20003 = A): conta quella bassa. */
