@@ -41,8 +41,12 @@ riconosce perché dopo il primo elenco non comincia un'impostazione valida. Prov
 solo. Le info estese hanno due elenchi: le impostazioni e quelle che si cambiano «a scatti» come una ghiera
 (diaframma, tempo, ISO, compensazione): queste si cambiano con − e + (SetControlDeviceB, +1 o −1), le altre
 modificabili scegliendo dall'elenco (SetControlDeviceA). Prima di una foto il salvataggio va su «Solo
-fotocamera» (0xD222), così la Sony non aspetta che il telefono prenda la foto. Da confermare col rapporto: i
-comandi, lo stato «sta registrando» (in modo video) e il protocollo 300 (pulsante «Esperimenti»).
+fotocamera» (0xD222), così la Sony non aspetta che il telefono prenda la foto. Col protocollo 300 (0x12C,
+provato lo stesso giorno) le impostazioni sono 333 e il secondo elenco ha solo i pulsanti: ora è il predefinito,
+il 200 resta fra gli «Esperimenti». Il rapporto è corto (passa per WhatsApp): prima le impostazioni note, poi
+quelle cambiate fra due letture con l'ora (per scoprire i codici, es. quello che dice «sta registrando»), gli
+scambi con l'ora e infine tutte le impostazioni come codice=valore. Da confermare: i comandi e lo stato di
+registrazione.
 
 Prossimi passi possibili: cambiare le impostazioni dal telefono (SetControlDeviceA 0x9205), la registrazione col
 «Ciak!», la visione dal vivo, il collegamento senza cavo (Wi-Fi, PTP/IP).

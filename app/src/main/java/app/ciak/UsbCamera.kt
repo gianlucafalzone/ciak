@@ -71,8 +71,13 @@ class UsbCamera private constructor(
     }
 
     private var transaction = 0
+    /** Uno scambio, con l'ora; [count] quante volte di fila (le letture ogni 2 secondi). */
+    class Entry(val time: Long, val text: String, var count: Int = 1)
+
     /** Ogni scambio, per il rapporto. */
-    val log = ArrayList<String>()
+    val log = ArrayList<Entry>()
+
+    fun lines(n: Int): List<String> = log.takeLast(n).map { "${clock(it.time)} ${it.text}${if (it.count > 1) " ×${it.count}" else ""}" }
 
     private fun write(bytes: ByteArray) {
         var offset = 0
@@ -134,11 +139,7 @@ class UsbCamera private constructor(
             "${Ptp.hex(packet.code)}${if (data.isNotEmpty()) " · ${data.size} byte" else ""}"
         // le letture ripetute (ogni 2 secondi) diventano una riga sola: «… ×12»
         val last = log.lastOrNull()
-        if (last != null && last.substringBefore(" ×") == line) {
-            log[log.size - 1] = "$line ×${(last.substringAfter(" ×", "1").toIntOrNull() ?: 1) + 1}"
-        } else {
-            log += line
-        }
+        if (last != null && last.text == line) last.count++ else log += Entry(System.currentTimeMillis(), line)
         if (log.size > 200) log.subList(0, log.size - 200).clear()
         return Answer(packet.code, packet.params(), data)
     }
@@ -148,3 +149,9 @@ class UsbCamera private constructor(
         runCatching { connection.close() }
     }
 }
+
+/** «18:41:03» */
+fun clock(millis: Long): String =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let {
+        "%02d:%02d:%02d".format(it.hour, it.minute, it.second)
+    }

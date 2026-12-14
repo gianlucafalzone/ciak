@@ -5,7 +5,7 @@ package app.ciak
  * estese, 3) e si leggono le impostazioni; in «MTP» si leggono le clip da PRIVATE/M4ROOT/CLIP.
  * Va usata fuori dal thread principale.
  */
-class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
+class Sony(val camera: UsbCamera, private val newer: Boolean = true) {
 
     lateinit var info: Ptp.DeviceInfo
         private set
@@ -20,10 +20,17 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
     /** Le impostazioni che la fotocamera dice di avere (dalle info estese). */
     var declared: List<Int> = emptyList()
         private set
-    /** Quelle che si cambiano «a scatti», come una ghiera (diaframma, tempo, ISO…): il secondo elenco. */
+    /**
+     * Il secondo elenco: i comandi di SetControlDeviceB. Col protocollo 200 ci sono anche diaframma, tempo, ISO e
+     * compensazione, che allora si cambiano «a scatti» come una ghiera; col 300 solo i pulsanti.
+     */
     var steps: List<Int> = emptyList()
         private set
     val notes = ArrayList<String>()
+
+    /** Un'impostazione cambiata fra due letture: serve a scoprire i codici (es. quale dice «sta registrando»). */
+    class Change(val time: Long, val code: Int, val from: Long, val to: Long)
+    val changes = ArrayList<Change>()
 
     fun start() {
         val open = camera.call(Ptp.OPEN_SESSION, 1)
@@ -38,7 +45,7 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
     private fun handshake() {
         val one = camera.call(Ptp.SONY_CONNECT, 1, 0, 0)
         val two = camera.call(Ptp.SONY_CONNECT, 2, 0, 0)
-        // la A7 IV risponde al 200 (0xC8); il 300 (0x12C) è da provare: forse dà più impostazioni
+        // la A7 IV col 300 (0x12C) dà 333 impostazioni, col 200 (0xC8) 25
         val versions = if (newer) listOf(0x12C, 0xC8) else listOf(0xC8, 0x12C)
         var ext = camera.call(Ptp.SONY_EXT_INFO, versions[0])
         if (!ext.ok) ext = camera.call(Ptp.SONY_EXT_INFO, versions[1])
@@ -73,6 +80,13 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
                 val list = Ptp.sonyProps(a.data)
                 if (list.isNotEmpty()) {
                     propsParams = p
+                    val before = props.associate { it.code to it.value }
+                    val now = System.currentTimeMillis()
+                    if (before.isNotEmpty()) for (q in list) {
+                        val old = before[q.code] ?: continue
+                        if (old != q.value) changes += Change(now, q.code, old, q.value)
+                    }
+                    if (changes.size > 100) changes.subList(0, changes.size - 100).clear()
                     props = list
                     return true
                 }
@@ -167,29 +181,46 @@ class Sony(val camera: UsbCamera, private val newer: Boolean = false) {
         camera.close()
     }
 
-    /** Tutto quello che si è visto, da mandare a chi sviluppa l'app (senza il numero di serie). */
+    /**
+     * Tutto quello che si è visto, da mandare a chi sviluppa l'app (senza il numero di serie). Corto, perché passa
+     * per WhatsApp: prima le prove (gli scambi e cosa è cambiato, con l'ora), poi le impostazioni in breve.
+     */
     fun report(): String = buildString {
         append("Fotocamera: ").append(info.manufacturer).append(' ').append(info.model).append(", versione ").append(info.version).append('\n')
-        append("Estensione: ").append(Ptp.hex(info.vendor.toInt(), 8)).append(" v").append(info.vendorVersion)
-            .append(" «").append(info.vendorDesc).append("», modo ").append(Ptp.hex(info.mode)).append('\n')
-        append("Remoto PC: ").append(if (remote) "sì" else "no").append(", protocollo Sony ").append(protocol).append('\n')
-        append("Operazioni: ").append(info.operations.joinToString(" ") { Ptp.hex(it) }).append('\n')
-        append("Eventi: ").append(info.events.joinToString(" ") { Ptp.hex(it) }).append('\n')
-        append("Proprietà: ").append(info.properties.joinToString(" ") { Ptp.hex(it) }).append('\n')
-        if (declared.isNotEmpty()) append("Proprietà Sony: ").append(declared.joinToString(" ") { Ptp.hex(it) }).append('\n')
-        if (steps.isNotEmpty()) append("A scatti: ").append(steps.joinToString(" ") { Ptp.hex(it) }).append('\n')
-        if (props.isNotEmpty()) {
-            append("\nImpostazioni (${props.size}):\n")
-            props.forEach { p ->
-                append(Ptp.hex(p.code)).append(" t").append(Ptp.hex(p.type)).append(if (p.writable) " rw" else " r")
-                    .append(if (p.enabled) "" else " spenta").append(" = ").append(if (p.type == 0xFFFF) p.text else Ptp.hex(p.value.toInt(), 2))
-                Ptp.propNames[p.code]?.let { append(" (").append(it).append(": ").append(Ptp.format(p)).append(')') }
-                if (p.choices.isNotEmpty()) append(" [").append(p.choices.take(12).joinToString(" ") { Ptp.hex(it.toInt(), 2) })
-                    .append(if (p.choices.size > 12) " …]" else "]")
+        append("Remoto PC: ").append(if (remote) "sì" else "no").append(", protocollo Sony ").append(protocol)
+            .append(", ").append(props.size).append(" impostazioni lette, ").append(declared.size).append(" dichiarate\n")
+        if (steps.isNotEmpty()) append("Comandi B: ").append(steps.joinToString(" ") { Ptp.hex(it) }).append('\n')
+        if (notes.isNotEmpty()) append("Note: ").append(notes.joinToString(" · ")).append('\n')
+
+        val known = props.filter { Ptp.propNames.containsKey(it.code) }
+        if (known.isNotEmpty()) {
+            append("\nAdesso:\n")
+            known.forEach { p ->
+                append(Ptp.propNames[p.code]).append(" (").append(Ptp.hex(p.code)).append(if (p.writable) " rw" else " r")
+                    .append(if (p.code in steps) " a scatti" else "").append("): ").append(Ptp.format(p))
+                if (p.choices.isNotEmpty()) append(" [").append(p.choices.take(10).joinToString(" ") { Ptp.hex(it.toInt(), 2) })
+                    .append(if (p.choices.size > 10) " …" else "").append(']')
                 append('\n')
             }
         }
-        if (notes.isNotEmpty()) append("\nNote:\n").append(notes.joinToString("\n")).append('\n')
-        append("\nScambi:\n").append(camera.log.takeLast(60).joinToString("\n"))
+        if (changes.isNotEmpty()) {
+            append("\nCambiate (ora codice: prima → dopo):\n")
+            changes.takeLast(60).forEach { c ->
+                append(clock(c.time)).append(' ').append(Ptp.hex(c.code)).append(": ").append(Ptp.hex(c.from.toInt(), 2))
+                    .append(" → ").append(Ptp.hex(c.to.toInt(), 2)).append('\n')
+            }
+        }
+        append("\nScambi:\n").append(camera.lines(50).joinToString("\n")).append('\n')
+
+        if (props.isNotEmpty()) {
+            append("\nTutte (codice=valore, * = modificabile):\n")
+            props.chunked(6).forEach { line ->
+                append(line.joinToString("  ") { p ->
+                    (p.code and 0xFFFF).toString(16).uppercase() + (if (p.writable) "*" else "") + "=" +
+                        (if (p.type == 0xFFFF) "\"" + p.text.take(16) + "\"" else java.lang.Long.toHexString(p.value).uppercase())
+                }).append('\n')
+            }
+        }
+        append("\nOperazioni: ").append(info.operations.joinToString(" ") { (it and 0xFFFF).toString(16).uppercase() }).append('\n')
     }
 }

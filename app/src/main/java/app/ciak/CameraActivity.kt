@@ -42,8 +42,8 @@ class CameraActivity : Activity() {
     private var busy = false
     private var lastReport = ""
     private var resumed = false
-    /** Provare prima il protocollo Sony 300 (scelto dalla persona, per esperimento). */
-    private var newer = false
+    /** Il protocollo Sony 300 (0x12C): con la A7 IV dà 333 impostazioni invece di 25; il 200 resta da provare. */
+    private var newer = true
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -151,7 +151,7 @@ class CameraActivity : Activity() {
             try {
                 s.start()
             } catch (e: Exception) {
-                lastReport = camera.log.joinToString("\n")
+                lastReport = camera.lines(60).joinToString("\n")
                 camera.close()
                 throw e
             }
@@ -242,8 +242,8 @@ class CameraActivity : Activity() {
 
         if (s.remote) {
             val lab = ui.card(body, "Esperimenti")
-            ui.menuRow(lab, if (newer) "Torna al protocollo Sony 200" else "Prova il protocollo Sony 300",
-                "Ora è il ${s.protocol}. Il 300 forse dà più impostazioni (lo stato della registrazione?)",
+            ui.menuRow(lab, if (newer) "Prova il protocollo Sony 200" else "Torna al protocollo Sony 300",
+                "Ora è il ${s.protocol}: ${s.props.size} impostazioni lette",
                 R.drawable.ic_refresh) {
                 newer = !newer
                 disconnect()
