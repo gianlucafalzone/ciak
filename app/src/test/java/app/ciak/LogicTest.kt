@@ -371,6 +371,23 @@ class LogicTest {
     }
 
     @Test
+    fun sound() {
+        assertEquals(0f, Sound.place(-60f), 0.001f)
+        assertEquals(0f, Sound.place(-45f), 0.001f)
+        assertEquals(0.62f, Sound.place(-10f), 0.001f)
+        assertEquals(0.69f, Sound.place(-8f), 0.001f)
+        assertEquals(1f, Sound.place(0f), 0.001f)
+        // due canali alternati: il primo a metà (−6 dB), il secondo muto; il pieno negativo è 0
+        val half = Sound.peaks(shortArrayOf(100, 0, -16384, 0, 5, 0, 32000, 32000), 6, 2)
+        assertEquals(-6.02f, half[0], 0.01f)
+        assertEquals(Sound.FLOOR, half[1], 0f)
+        assertEquals(0f, Sound.peaks(shortArrayOf(Short.MIN_VALUE), 1, 1)[0], 0.001f)
+        // sale subito, scende piano
+        assertEquals(-5f, Sound.fall(-40f, -5f, 0.04f), 0.001f)
+        assertEquals(-7f, Sound.fall(-5f, -50f, 0.1f), 0.001f)
+    }
+
+    @Test
     fun magnify() {
         // il telefono, poi la fotocamera, poi da capo
         val cams = listOf(59, 117)

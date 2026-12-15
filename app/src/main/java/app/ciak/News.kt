@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-14", "15 dicembre 2026", "Il livello del suono e la ghiera trasparente", listOf(
+            "A schermo intero, con <b>Suono</b> nella striscia in basso, c'è l'indicatore del livello: verde, giallo da −10 e rosso da −3.",
+            "Sente il <b>microfono del telefono</b>, non quello della Sony: la fotocamera col cavo non manda il suono. Ciak ascolta e " +
+                "basta, non registra niente.",
+            "La ghiera e il pannello a sinistra hanno lo sfondo <b>semitrasparente</b>: sotto si continua a vedere il video.",
+        )),
         Entry("2026-12-15-13", "15 dicembre 2026", "Lo zoom per mettere a fuoco a mano", listOf(
             "A schermo intero, con la messa a fuoco manuale, <b>tocca un punto per ingrandirlo</b>; un altro tocco torna all'immagine intera.",
             "Si ingrandisce anche <b>con due dita</b>, fino a 8 volte, o con <b>Zoom</b> nella striscia in basso. Col dito si sposta, e il " +

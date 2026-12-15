@@ -82,7 +82,11 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
     /** Mentre gira (col dito o per slancio) la fotocamera non la sposta. */
     val busy: Boolean get() = touching || animator != null
 
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        // in piedi sta sopra il video: l'ombra stacca i numeri da quello che c'è sotto
+        if (upright) setShadowLayer(4 * density, 0f, 0f, 0xE6000000.toInt())
+    }
     private val ridge = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * density }
     private val drum = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {

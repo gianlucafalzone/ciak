@@ -43,6 +43,7 @@ class CameraActivity : CiakActivity() {
         private const val ZEBRA = -1
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
+        private const val MICROPHONE = 71
     }
 
     private lateinit var ui: Ui
@@ -108,6 +109,7 @@ class CameraActivity : CiakActivity() {
     private fun readPrefs() {
         lens = prefs.getFloat("lens", 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
         touchFocus = prefs.getBoolean("touchFocus", true)
+        sound = prefs.getBoolean("sound", false) && Microphone.allowed(this)
         redFrame = prefs.getBoolean("redFrame", true)
         lines = Lines.entries.getOrElse(prefs.getInt("lines", Lines.HORIZON.ordinal)) { Lines.HORIZON }
         reticle = prefs.getBoolean("reticle", true)
@@ -150,6 +152,7 @@ class CameraActivity : CiakActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        hear()
         // di ritorno dalle Impostazioni
         readPrefs()
         videoView?.squeeze = lens
@@ -186,6 +189,7 @@ class CameraActivity : CiakActivity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        hear()
     }
 
     override fun onDestroy() {
@@ -701,6 +705,8 @@ class CameraActivity : CiakActivity() {
         focusPill = null
         zoomPill = null
         pills = null
+        meter = null
+        hear()
         underBar = null
         under.clear()
         monitorSelector = null
@@ -899,6 +905,50 @@ class CameraActivity : CiakActivity() {
         paintUnder()
     }
 
+    // ---- il livello del suono, dal microfono del telefono
+
+    private var sound = false
+    private var meter: SoundMeter? = null
+    private var microphone: Microphone? = null
+
+    private fun switchSound() {
+        if (!sound && !Microphone.allowed(this)) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MICROPHONE)
+            return
+        }
+        keepSound(!sound)
+    }
+
+    private fun keepSound(on: Boolean) {
+        sound = on
+        prefs.edit().putBoolean("sound", on).apply()
+        hear()
+        paintUnder()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != MICROPHONE) return
+        if (Microphone.allowed(this)) keepSound(true)
+        else Toast.makeText(this, "Per vedere il livello del suono serve il permesso del microfono: si dà nelle impostazioni di Android, alla voce Ciak.",
+            Toast.LENGTH_LONG).show()
+    }
+
+    /** Il microfono è aperto solo mentre l'indicatore si vede. */
+    private fun hear() {
+        val view = meter
+        val on = sound && view != null && resumed && !infoHidden && Microphone.allowed(this)
+        view?.visibility = if (on) View.VISIBLE else View.GONE
+        if (on == (microphone != null)) return
+        microphone?.stop()
+        microphone = if (!on) null else Microphone(this, { meter?.show(it) }, { meter?.title = it }) {
+            microphone?.stop()
+            microphone = null
+            keepSound(false)
+            Toast.makeText(this, "Il microfono non risponde: forse lo sta usando un'altra app.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun paintPill() {
         focusPill?.visibility = if (sony?.focusHeld == true && !infoHidden) View.VISIBLE else View.GONE
     }
@@ -922,7 +972,7 @@ class CameraActivity : CiakActivity() {
     private val infoValues = LinkedHashMap<Int, TextView>()
     /** Il logo in mezzo: apre il menu di lato, e diventa la × per chiuderlo. */
     private var logo: LogoButton? = null
-    /** La striscia in basso, come quella in alto: linee, mirino, zebra, lente e zoom, cioè quello che cambia solo sul telefono. */
+    /** La striscia in basso, come quella in alto: linee, mirino, zebra, lente, zoom e suono, cioè quello che cambia solo sul telefono. */
     private var underBar: View? = null
     private val under = ArrayList<Item>()
     /** A destra: spariscono anche loro quando si nasconde tutto (restano il pulsante rosso e l'occhio). */
@@ -998,6 +1048,7 @@ class CameraActivity : CiakActivity() {
             setLens(Anamorphic.LENSES[(Anamorphic.LENSES.indexOf(lens) + 1) % Anamorphic.LENSES.size])
         }
         under += stripItem(below, "ZOOM", 1f) { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
+        under += stripItem(below, "SUONO", 1f) { switchSound() }
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
@@ -1011,6 +1062,9 @@ class CameraActivity : CiakActivity() {
             setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
             visibility = View.GONE
         }
+        meter = SoundMeter(this).apply { visibility = View.GONE }.also {
+            stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = ui.dp(10); bottomMargin = strip + ui.dp(10) }) }
         pills = ui.row().apply {
             for (pill in listOf(zoomPill, focusPill)) addView(pill, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
                 leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
@@ -1022,7 +1076,7 @@ class CameraActivity : CiakActivity() {
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
-            setBackgroundColor(0xF2101014.toInt())
+            setBackgroundColor(0xB3060A10.toInt())
             isVerticalScrollBarEnabled = false
             isClickable = true
             visibility = View.GONE
@@ -1049,6 +1103,7 @@ class CameraActivity : CiakActivity() {
         margins(panel, above, below)
         margins(monitorSelector?.root, above, below)
         margins(pills, 0, below + ui.dp(10))
+        margins(meter, 0, below + ui.dp(10))
         monitorView?.covered = if (infoHidden) 0 else above
         monitorView?.coveredBelow = if (infoHidden) 0 else below
     }
@@ -1082,6 +1137,7 @@ class CameraActivity : CiakActivity() {
         monitorView?.coveredBelow = if (infoHidden) 0 else underBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
         paintPill()
         paintZoom()
+        hear()
         if (infoHidden) {
             showPanel(false)
             selecting = 0
@@ -1126,7 +1182,7 @@ class CameraActivity : CiakActivity() {
 
     /** La striscia in basso: azzurra l'icona di quello che è acceso, spento tutto grigio. */
     private fun paintUnder() {
-        if (under.size < 5) return
+        if (under.size < 6) return
         fun paint(item: Item, icon: Int, text: String, on: Boolean) {
             lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
             item.value.text = text
@@ -1138,6 +1194,7 @@ class CameraActivity : CiakActivity() {
         paint(under[2], R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "No", zebra)
         paint(under[3], R.drawable.ic_lens, Anamorphic.label(lens), lens != 1f)
         paint(under[4], R.drawable.ic_zoom, Magnify.label(zoom), zoom != Magnify.OFF)
+        paint(under[5], R.drawable.ic_mic, if (sound) "Sì" else "No", sound)
     }
 
     /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
@@ -1627,8 +1684,7 @@ class CameraActivity : CiakActivity() {
         val quiet = ui.color(if (dark) R.color.on_header_chip else R.color.selected)
         val root = ui.column().apply {
             if (dark) setPadding(ui.dp(12), ui.dp(8), ui.dp(10), ui.dp(12)) else setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14))
-            if (dark) background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xF2060A10.toInt(), 0xC7060A10.toInt()))
+            if (dark) setBackgroundColor(0x80060A10.toInt()) // si vede il video sotto
             else {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(ui.color(R.color.card))

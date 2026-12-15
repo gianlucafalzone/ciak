@@ -313,7 +313,10 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return "\nFuoco e zoom:\n" + lines.joinToString("") { it + "\n" } +
             state(listOf(0xD047, 0xD283, 0xE083, Ptp.TOUCH_READY, Ptp.TOUCH_ACTIVE, Ptp.FOCUS_AREA, Ptp.FOCUS_FOUND)) +
             // l'ingranditore: stato, quanto, dove, quanto dura; e la qualità dell'immagine dal vivo
-            state(listOf(Ptp.MAGNIFIER, 0xD22D, 0xD22F, 0xD230, 0xD17B, 0xD26A))
+            state(listOf(Ptp.MAGNIFIER, 0xD22D, 0xD22F, 0xD230, 0xD17B, 0xD26A)) +
+            // il suono: registrazione, indicatore sullo schermo, livelli; 0x9238 è l'immagine delle scritte sullo schermo
+            "Suono, 0x9238 ${if (this::info.isInitialized && 0x9238 in info.operations) "sì" else "no"}:\n" +
+            state(listOf(0xD0D2, 0xD172, 0xE050, 0xE04C, 0xE04D, 0xD207))
     }
 
     // ---- l'immagine dal vivo

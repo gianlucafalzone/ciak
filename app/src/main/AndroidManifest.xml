@@ -7,12 +7,15 @@
     <!-- «Dove sono adesso» per segnare un posto: Android chiede il permesso la prima volta -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- l'indicatore del suono: ascolta e basta, non registra; Android chiede il permesso la prima volta -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- l'aggiornamento dall'app (Updater): Android chiede comunque il permesso la prima volta -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- la Sony col cavo USB-C: il telefono fa da «computer» (USB host) -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
         <intent>
