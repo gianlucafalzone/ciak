@@ -128,10 +128,6 @@ class LiveView(context: Context) : View(context) {
     var reticle = false
         set(value) { if (field != value) { field = value; invalidate() } }
 
-    /** Solo l'immagine, senza niente sopra. */
-    var plain = false
-        set(value) { if (field != value) { field = value; invalidate() } }
-
     private var touchX = 0f
     private var touchY = 0f
     /** Il punto messo a fuoco, in parti dell'immagine. */
@@ -188,8 +184,11 @@ class LiveView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */
+    /** Quanto è coperto in alto e in basso dalle due strisce: le linee e gli angoli del mirino restano fuori da lì. */
     var covered = 0
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var coveredBelow = 0
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     /** A sinistra, quanto ne copre la ghiera aperta: lì linee e mirino non si disegnano, se no passano dietro i numeri. */
     var dialWidth = 0
@@ -232,7 +231,7 @@ class LiveView(context: Context) : View(context) {
         val top = (height - h) / 2
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
-        if (!plain) drawGuides(canvas, w, h)
+        drawGuides(canvas, w, h)
         drawFocus(canvas)
     }
 
@@ -244,7 +243,7 @@ class LiveView(context: Context) : View(context) {
             canvas.restoreToCount(layer)
         }
         val before = canvas.save()
-        canvas.clipRect(dialWidth.toFloat(), covered.toFloat(), width.toFloat(), height.toFloat())
+        canvas.clipRect(dialWidth.toFloat(), covered.toFloat(), width.toFloat(), (height - coveredBelow).toFloat())
         if (lines != Lines.NONE) {
             path.rewind()
             for (part in lines.at) {
@@ -258,7 +257,7 @@ class LiveView(context: Context) : View(context) {
             val cx = target.centerX()
             val cy = target.centerY()
             val edge = 12 * density
-            val halfHeight = minOf(h / 2, height / 2f - covered) - edge
+            val halfHeight = minOf(h / 2, height / 2f - maxOf(covered, coveredBelow)) - edge
             corners(cx, cy, w / 2 - edge, halfHeight, h * 0.07f)
             corners(cx, cy, h * 0.2f, h * 0.13f, h * 0.045f)
             corners(cx, cy, h * 0.075f, h * 0.05f, h * 0.02f)

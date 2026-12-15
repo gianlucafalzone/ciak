@@ -509,18 +509,11 @@ class CameraActivity : CiakActivity() {
     /** Quanto allargare il video: 1 (lente normale), 1,33 o 1,6; si ricorda per la volta dopo. */
     private var lens = 1f
     private val cardLenses = ArrayList<TextView>()
-    private val monitorLenses = ArrayList<TextView>()
 
     private fun lensChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
         into.clear()
         for (value in Anamorphic.LENSES) {
-            val chip = ui.chip(Anamorphic.label(value), 0, 0) {
-                lens = value
-                prefs.edit().putFloat("lens", value).apply()
-                videoView?.squeeze = value
-                monitorView?.squeeze = value
-                paintLenses()
-            }.apply {
+            val chip = ui.chip(Anamorphic.label(value), 0, 0) { setLens(value) }.apply {
                 textSize = size
                 gravity = Gravity.CENTER
                 setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
@@ -530,17 +523,21 @@ class CameraActivity : CiakActivity() {
         }
     }
 
+    private fun setLens(value: Float) {
+        lens = value
+        prefs.edit().putFloat("lens", value).apply()
+        videoView?.squeeze = value
+        monitorView?.squeeze = value
+        paintLenses()
+    }
+
     private fun paintLenses() {
-        val full = ui.color(R.color.primary)
-        val white = ui.color(R.color.on_header)
-        for ((chips, fg, bg) in listOf(Triple(cardLenses, ui.color(R.color.ink), ui.color(R.color.selected)),
-                Triple(monitorLenses, white, ui.color(R.color.on_header_chip)))) {
-            chips.forEachIndexed { i, chip ->
-                val on = Anamorphic.LENSES[i] == lens
-                chip.setTextColor(if (on) ui.color(R.color.on_primary) else fg)
-                chip.background = ui.rounded(if (on) full else bg, 16)
-            }
+        cardLenses.forEachIndexed { i, chip ->
+            val on = Anamorphic.LENSES[i] == lens
+            chip.setTextColor(ui.color(if (on) R.color.on_primary else R.color.ink))
+            chip.background = ui.rounded(ui.color(if (on) R.color.primary else R.color.selected), 16)
         }
+        paintUnder()
     }
 
     // ---- sopra l'immagine: le linee, il mirino e la zebra (solo sul telefono, si ricordano per la volta dopo)
@@ -551,23 +548,28 @@ class CameraActivity : CiakActivity() {
     @Volatile private var zebra = false
     @Volatile private var zebraLevel = Zebra.DEFAULT
     private val cardGuides = ArrayList<TextView>()
-    private val monitorGuides = ArrayList<TextView>()
     private var cardZebra: TextView? = null
     private var cardZebraRow: View? = null
     private var panelZebra: TextView? = null
 
+    private val nextLines = { lines = lines.next(); saveGuides() }
+    private val switchReticle = { reticle = !reticle; saveGuides() }
+    /** Accendendo la zebra si apre subito la ghiera della soglia, spegnendola si chiude. */
+    private val switchZebra = {
+        zebra = !zebra
+        if (zebra != (selecting == ZEBRA)) select(ZEBRA)
+        saveGuides()
+    }
+
+    private fun linesIcon() = if (lines == Lines.THIRDS) R.drawable.ic_thirds else R.drawable.ic_lines
+
     private fun guideChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
         into.clear()
-        // accendendo la zebra si apre subito la ghiera della soglia, spegnendola si chiude
-        val taps = listOf<() -> Unit>({ lines = lines.next() }, { reticle = !reticle }, {
-            zebra = !zebra
-            if (zebra != (selecting == ZEBRA)) select(ZEBRA)
-        })
-        for (tap in taps) {
-            val chip = ui.chip("", 0, 0) { tap(); saveGuides() }.apply {
+        for (tap in listOf(nextLines, switchReticle, switchZebra)) {
+            val chip = ui.chip("", 0, 0) { tap() }.apply {
                 textSize = size
                 gravity = Gravity.CENTER
-                setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+                setPadding(ui.dp(9), ui.dp(8), ui.dp(9), ui.dp(8))
             }
             into += chip
             add(chip)
@@ -584,14 +586,15 @@ class CameraActivity : CiakActivity() {
     private fun paintGuides() {
         val labels = listOf(lines.label, "Mirino", if (zebra) "Zebra $zebraLevel%" else "Zebra")
         val on = listOf(lines != Lines.NONE, reticle, zebra)
-        for ((chips, fg, bg) in listOf(Triple(cardGuides, ui.color(R.color.ink), ui.color(R.color.selected)),
-                Triple(monitorGuides, ui.color(R.color.on_header), 0x99000000.toInt()))) {
-            chips.forEachIndexed { i, chip ->
-                chip.text = labels[i]
-                chip.setTextColor(if (on[i]) ui.color(R.color.on_primary) else fg)
-                chip.background = ui.rounded(if (on[i]) ui.color(R.color.primary) else bg, 16)
-            }
+        val icons = listOf(linesIcon(), R.drawable.ic_reticle, R.drawable.ic_zebra)
+        cardGuides.forEachIndexed { i, chip ->
+            val color = ui.color(if (on[i]) R.color.on_primary else R.color.ink)
+            chip.text = labels[i]
+            chip.setTextColor(color)
+            lead(chip, icons[i], color, 15, 5)
+            chip.background = ui.rounded(ui.color(if (on[i]) R.color.primary else R.color.selected), 16)
         }
+        paintUnder()
         cardZebra?.text = "$zebraLevel%"
         cardZebraRow?.visibility = if (zebra) View.VISIBLE else View.GONE
         panelZebra?.text = if (zebra) "$zebraLevel%" else "Spenta"
@@ -637,16 +640,17 @@ class CameraActivity : CiakActivity() {
         }
         fun space() = side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         val top = ui.row()
-        top.addView(ui.iconButton(R.drawable.ic_close, white, glass, 36) { closeMonitor() }.apply { contentDescription = "Esci dallo schermo intero" })
+        val exit = ui.iconButton(R.drawable.ic_close, white, glass, 36) { closeMonitor() }.apply { contentDescription = "Esci dallo schermo intero" }
+        top.addView(exit)
         infoEye = ui.iconButton(R.drawable.ic_eye_off, white, glass, 36) { infoHidden = !infoHidden; renderInfoVisibility() }
         top.addView(infoEye, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { leftMargin = ui.dp(4) })
         side.addView(top, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
         space()
-        side.addView(ui.iconButton(R.drawable.ic_power, white, glass) { switchVideo(!videoOn) }.apply { contentDescription = "Accendi o spegni il video" })
-        space()
         monitorRec = recButton(white).also { side.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68))) }
         space()
-        lensChips(monitorLenses, 12.5f) { chip -> side.addView(chip, ui.lp(top = 4)) }
+        val power = ui.iconButton(R.drawable.ic_power, white, glass) { switchVideo(!videoOn) }.apply { contentDescription = "Accendi o spegni il video" }
+        side.addView(power)
+        sideExtras = listOf(exit, power)
         root.addView(side, LinearLayout.LayoutParams(ui.dp(92), ui.match))
 
         // i comandi non finiscono sotto il foro della fotocamera del telefono
@@ -678,16 +682,16 @@ class CameraActivity : CiakActivity() {
         monitorText = null
         monitorStatus = null
         monitorRec = null
-        monitorLenses.clear()
+        sideExtras = emptyList()
         infoBar = null
         infoLeft = null
         infoRight = null
         infoValues.clear()
         logo = null
         focusPill = null
-        infoGuides = null
+        underBar = null
+        under.clear()
         monitorSelector = null
-        monitorGuides.clear()
         panelZebra = null
         infoEye = null
         panel = null
@@ -787,7 +791,7 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun paintPill() {
-        focusPill?.visibility = if (sony?.focusHeld == true) View.VISIBLE else View.GONE
+        focusPill?.visibility = if (sony?.focusHeld == true && !infoHidden) View.VISIBLE else View.GONE
     }
 
     private fun freeFocus() {
@@ -809,10 +813,13 @@ class CameraActivity : CiakActivity() {
     private val infoValues = LinkedHashMap<Int, TextView>()
     /** Il logo in mezzo: apre il menu di lato, e diventa la × per chiuderlo. */
     private var logo: LogoButton? = null
-    /** In colonna a sinistra: linee, mirino e zebra. */
-    private var infoGuides: View? = null
+    /** La striscia in basso, come quella in alto: linee, mirino, zebra e lente, cioè quello che cambia solo sul telefono. */
+    private var underBar: View? = null
+    private val under = ArrayList<Item>()
+    /** A destra: spariscono anche loro quando si nasconde tutto (restano il pulsante rosso e l'occhio). */
+    private var sideExtras: List<View> = emptyList()
     private var infoEye: android.widget.ImageView? = null
-    /** Tutto nascosto, resta l'immagine (coi comandi a destra, che non la coprono). */
+    /** Tutto nascosto: resta l'immagine con le linee, il mirino e la zebra. */
     private var infoHidden = false
 
     private class PanelRow(val view: View, val value: TextView)
@@ -870,24 +877,30 @@ class CameraActivity : CiakActivity() {
         infoRight = right
         infoBar = bar
         stage.addView(bar, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.TOP))
-        // a sinistra in colonna: linee, mirino e zebra; al loro posto si apre la ghiera
-        val guides = ui.column()
-        guideChips(monitorGuides, 12.5f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(ui.dp(92), ui.wrap).apply {
-            topMargin = ui.dp(4); bottomMargin = ui.dp(4) }) }
-        infoGuides = guides
+        val below = ui.row().apply {
+            setBackgroundColor(0xA6060A10.toInt())
+            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
+        }
+        under.clear()
+        under += stripItem(below, "LINEE", 1f, nextLines)
+        under += stripItem(below, "MIRINO", 1f, switchReticle)
+        under += stripItem(below, "ZEBRA", 1f, switchZebra)
+        under += stripItem(below, "LENTE", 1f) {
+            setLens(Anamorphic.LENSES[(Anamorphic.LENSES.indexOf(lens) + 1) % Anamorphic.LENSES.size])
+        }
+        underBar = below
+        stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
-        stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL).apply {
-            leftMargin = ui.dp(12); topMargin = strip / 2 })
         // dopo un tocco: il fuoco resta lì finché non si tocca questo
         focusPill = ui.chip("Fuoco sul punto  ×", ui.color(R.color.on_header), 0xB3060A10.toInt()) { freeFocus() }.apply {
             setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
             contentDescription = "Togli il fuoco dal punto toccato"
             visibility = View.GONE
         }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = ui.dp(12) }) }
+            bottomMargin = strip + ui.dp(10) }) }
         paintPill()
         monitorSelector = selector(dark = true).also { stage.addView(it.root,
-            FrameLayout.LayoutParams(ui.dp(DIAL_WIDTH), ui.match, Gravity.START).apply { topMargin = strip }) }
+            FrameLayout.LayoutParams(ui.dp(DIAL_WIDTH), ui.match, Gravity.START).apply { topMargin = strip; bottomMargin = strip }) }
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
@@ -896,19 +909,30 @@ class CameraActivity : CiakActivity() {
             isClickable = true
             visibility = View.GONE
             addView(list)
-        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(290), ui.match, Gravity.START).apply { topMargin = strip }) }
-        // il menu e la ghiera cominciano sotto la striscia, così il logo resta da toccare; coi caratteri grandi è più alta
-        bar.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            val height = bottom - top
-            for (view in listOfNotNull(panel, monitorSelector?.root)) {
-                val params = view.layoutParams as FrameLayout.LayoutParams
-                if (height > 0 && params.topMargin != height) view.post {
-                    params.topMargin = height
-                    view.layoutParams = params
-                }
-            }
-            if (height > 0) monitorView?.covered = height
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(290), ui.match, Gravity.START).apply { topMargin = strip; bottomMargin = strip }) }
+        // il menu e la ghiera stanno fra le due strisce, che restano da toccare; coi caratteri grandi sono più alte
+        val fit = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> stage.post { fitStrips() } }
+        bar.addOnLayoutChangeListener(fit)
+        below.addOnLayoutChangeListener(fit)
+    }
+
+    /** Il menu, la ghiera, il pulsante del fuoco e il mirino stanno fra le due strisce; nascoste, tutto lo spazio è libero. */
+    private fun fitStrips() {
+        val above = infoBar?.height ?: return
+        val below = underBar?.height ?: return
+        if (above == 0 || below == 0) return
+        fun margins(view: View?, top: Int, bottom: Int) {
+            val params = view?.layoutParams as? FrameLayout.LayoutParams ?: return
+            if (params.topMargin == top && params.bottomMargin == bottom) return
+            params.topMargin = top
+            params.bottomMargin = bottom
+            view.layoutParams = params
         }
+        margins(panel, above, below)
+        margins(monitorSelector?.root, above, below)
+        margins(focusPill, 0, below + ui.dp(10))
+        monitorView?.covered = if (infoHidden) 0 else above
+        monitorView?.coveredBelow = if (infoHidden) 0 else below
     }
 
     /** Il pannello entra da sinistra; [code]: l'impostazione da far vedere. */
@@ -934,31 +958,33 @@ class CameraActivity : CiakActivity() {
     private fun renderInfoVisibility() {
         val shown = if (infoHidden) View.GONE else View.VISIBLE
         infoBar?.visibility = shown
-        monitorView?.plain = infoHidden
+        underBar?.visibility = shown
+        for (view in sideExtras) view.visibility = if (infoHidden) View.INVISIBLE else View.VISIBLE
+        monitorView?.covered = if (infoHidden) 0 else infoBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
+        monitorView?.coveredBelow = if (infoHidden) 0 else underBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
+        paintPill()
         if (infoHidden) {
             showPanel(false)
             selecting = 0
         }
         renderSelector()
         infoEye?.setImageResource(if (infoHidden) R.drawable.ic_eye else R.drawable.ic_eye_off)
-        infoEye?.contentDescription = if (infoHidden) "Mostra le informazioni" else "Nascondi le informazioni"
+        infoEye?.contentDescription = if (infoHidden) "Mostra i comandi" else "Nascondi i comandi"
     }
 
-    /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
-    private fun infoItem(into: LinearLayout, info: Info) {
+    /** Una voce di una striscia: sopra l'icona e l'etichetta, sotto il valore. */
+    private class Item(val view: View, val label: TextView, val value: TextView)
+
+    private fun stripItem(into: LinearLayout, label: String, weight: Float, tap: () -> Unit): Item {
         val item = ui.column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            setOnClickListener { if (source(info.code) != null) select(info.code) else showPanel(true, info.code) }
+            setOnClickListener { tap() }
         }
-        item.addView(ui.text(info.label, 10.5f, ui.color(R.color.on_header_muted), bold = true).apply {
+        val name = ui.text(label, 10.5f, ui.color(R.color.on_header_muted), bold = true).apply {
             maxLines = 1
             gravity = Gravity.CENTER
-            val icon = getDrawable(infoIcon(info.code))?.mutate()
-            icon?.setTint(ui.color(R.color.accent))
-            icon?.setBounds(0, 0, ui.dp(11), ui.dp(11))
-            setCompoundDrawablesRelative(icon, null, null, null)
-            compoundDrawablePadding = ui.dp(3)
-        }, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+        }
+        item.addView(name, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
         // se lo spazio è poco la scritta si stringe, non si taglia
         val value = ui.text("", 15f, ui.color(R.color.on_header), bold = true).apply {
             gravity = Gravity.CENTER
@@ -966,8 +992,41 @@ class CameraActivity : CiakActivity() {
             setAutoSizeTextTypeUniformWithConfiguration(8, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
         item.addView(value, LinearLayout.LayoutParams(ui.match, ui.dp(22)))
-        into.addView(item, LinearLayout.LayoutParams(0, ui.wrap, info.weight).apply { leftMargin = ui.dp(2); rightMargin = ui.dp(2) })
-        infoValues[info.code] = value
+        into.addView(item, LinearLayout.LayoutParams(0, ui.wrap, weight).apply { leftMargin = ui.dp(2); rightMargin = ui.dp(2) })
+        return Item(item, name, value)
+    }
+
+    /** L'icona davanti a una scritta. */
+    private fun lead(view: TextView, icon: Int, tint: Int, size: Int, gap: Int) {
+        val image = getDrawable(icon)?.mutate() ?: return
+        image.setTint(tint)
+        image.setBounds(0, 0, ui.dp(size), ui.dp(size))
+        view.setCompoundDrawablesRelative(image, null, null, null)
+        view.compoundDrawablePadding = ui.dp(gap)
+    }
+
+    /** La striscia in basso: azzurra l'icona di quello che è acceso, spento tutto grigio. */
+    private fun paintUnder() {
+        if (under.isEmpty()) return
+        fun paint(item: Item, icon: Int, text: String, on: Boolean) {
+            lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
+            item.value.text = text
+            item.value.setTextColor(ui.color(if (on) R.color.on_header else R.color.on_header_muted))
+            item.view.contentDescription = "${item.label.text}: $text"
+        }
+        paint(under[0], linesIcon(), if (lines == Lines.NONE) "No" else lines.label, lines != Lines.NONE)
+        paint(under[1], R.drawable.ic_reticle, if (reticle) "Sì" else "No", reticle)
+        paint(under[2], R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "No", zebra)
+        paint(under[3], R.drawable.ic_lens, Anamorphic.label(lens), lens != 1f)
+    }
+
+    /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
+    private fun infoItem(into: LinearLayout, info: Info) {
+        val item = stripItem(into, info.label, info.weight) {
+            if (source(info.code) != null) select(info.code) else showPanel(true, info.code)
+        }
+        lead(item.label, infoIcon(info.code), ui.color(R.color.accent), 11, 3)
+        infoValues[info.code] = item.value
     }
 
     /** I valori della striscia e del pannello; si ricostruiscono solo se cambia quali ci sono o quali si possono cambiare. */
@@ -987,7 +1046,7 @@ class CameraActivity : CiakActivity() {
             for (info in onRight) if (props.any { it.code == info.code }) infoItem(right, info)
             panelRows.clear()
             list.removeAllViews()
-            panelZebra = panelLine(list, R.drawable.ic_contrast, "Zebra, solo sul telefono") { select(ZEBRA) }.value
+            panelZebra = panelLine(list, R.drawable.ic_zebra, "Zebra, solo sul telefono") { select(ZEBRA) }.value
             for (p in props) panelRow(list, p, changeable(p), automatic(s, p.code))
             paintGuides()
         }
@@ -1422,7 +1481,7 @@ class CameraActivity : CiakActivity() {
     private class Source(val name: String, val icon: Int, val short: List<String>?, val index: Int, val value: String)
 
     private fun source(code: Int): Source? {
-        if (code == ZEBRA) return Source("Zebra, solo sul telefono", R.drawable.ic_contrast, Zebra.LEVELS.map { "$it%" },
+        if (code == ZEBRA) return Source("Zebra, solo sul telefono", R.drawable.ic_zebra, Zebra.LEVELS.map { "$it%" },
             Zebra.LEVELS.indexOf(zebraLevel).coerceAtLeast(0), zebraText())
         val s = sony ?: return null
         val p = liveProps(s).find { it.code == code } ?: return null
@@ -1529,7 +1588,6 @@ class CameraActivity : CiakActivity() {
         }
         // la pagina si può scorrere fino in fondo anche con la ghiera aperta
         (page.body.parent as? View)?.setPadding(0, 0, 0, if (source != null && !wide) ui.dp(160) else 0)
-        infoGuides?.visibility = if (infoHidden || selecting != 0) View.GONE else View.VISIBLE
         monitorView?.dialWidth = if (selecting != 0) ui.dp(DIAL_WIDTH) else 0
         rows.forEach { (code, row) -> row.value.setTextColor(ui.color(if (code == selecting) R.color.accent_text else R.color.ink)) }
         infoValues.forEach { (code, view) -> view.setTextColor(ui.color(if (code == selecting) R.color.accent else R.color.on_header)) }

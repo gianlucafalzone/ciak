@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-12", "15 dicembre 2026", "I comandi del video in basso", listOf(
+            "A schermo intero linee, mirino, zebra e lente stanno in una <b>striscia in basso</b>, fatta come quella dei valori in " +
+                "alto: si toccano per cambiarli.",
+            "Linee, mirino e zebra hanno la loro <b>icona</b>, anche nella pagina della Sony.",
+            "L'<b>occhio barrato</b> in alto a destra toglie tutto dal video tranne le linee, il mirino e la zebra. A lato restano solo il " +
+                "pulsante rosso e l'occhio, che rimette tutto.",
+        )),
         Entry("2026-12-15-11", "15 dicembre 2026", "Il fuoco col tocco, corretto", listOf(
             "Prima compariva il riquadro ma la Sony non metteva a fuoco. Ora in foto Ciak fa anche la <b>mezza pressione</b>, e " +
                 "se la fotocamera ignora il tocco sposta il suo riquadro della messa a fuoco.",

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- icona «lente anamorfica», bianca: il colore lo dà il codice -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,5C16,5 18.5,8 18.5,12S16,19 12,19S5.5,16 5.5,12S8,5 12,5Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,12H15M1.5,12H2.5M21.5,12H22.5M9,12L10.6,10.4M9,12L10.6,13.6M15,12L13.4,10.4M15,12L13.4,13.6" />
+</vector>
