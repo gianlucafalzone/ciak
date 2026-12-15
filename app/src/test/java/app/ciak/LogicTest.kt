@@ -308,6 +308,21 @@ class LogicTest {
     }
 
     @Test
+    fun briefValues() {
+        fun b(code: Int, value: Long) = Ptp.brief(Ptp.Prop(code, 6, true, true, value))
+        assertEquals("PP8 S-Log3", b(0xD23F, 8))
+        assertEquals("PP1 Movie", b(0xD23F, 1))
+        assertEquals("Spento", b(0xD23F, 0))
+        assertEquals("Auto", b(0xD21E, 0xFFFFFF))
+        assertEquals("1250", b(0xD21E, 1250))
+        assertEquals("+0,3", b(0x5010, 300))
+        assertEquals("00:04:12", timecode(252))
+        assertEquals("01:00:05", timecode(3605))
+        assertEquals("69 min", b(0xD24A, 4153))
+        assertEquals("XAVC S 4K", b(0xD241, 8))
+    }
+
+    @Test
     fun news() {
         // dalla più recente, senza doppioni
         assertTrue(News.ENTRIES.map { it.id }.zipWithNext().all { (a, b) -> News.newer(a, b) })

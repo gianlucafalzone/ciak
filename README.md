@@ -76,7 +76,8 @@ non c'è, poi GetObject) dà ogni volta un JPEG, l'inquadratura di adesso, con d
 byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora, 0x200F che lo si è chiesto troppo
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
-orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono.
+orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
+swipe verso destra apre il pannello con tutte (e − e +), l'occhio nasconde tutto.
 
 Senza cavo: con «Remoto PC» col collegamento Wi-Fi la Sony parla PTP/IP (CIPA DC-005) sulla porta 15740, due
 collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si presenta col nome «Ciak» e un codice di

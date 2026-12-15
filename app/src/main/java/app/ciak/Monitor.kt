@@ -5,7 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import kotlin.math.abs
 
 /**
  * Le lenti anamorfiche schiacciano l'immagine in orizzontale: per vederla giusta la si allarga dello stesso numero
@@ -24,6 +28,9 @@ object Anamorphic {
     fun fit(maxWidth: Float, maxHeight: Float, aspect: Float): Pair<Float, Float> =
         if (maxWidth / aspect <= maxHeight) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight
 }
+
+/** Il tempo di registrazione come su una fotocamera: «00:04:12». */
+fun timecode(seconds: Long): String = "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
 
 /** Il video dal vivo: il fotogramma intero, in mezzo, allargato di [squeeze] se la lente è anamorfica. */
 class LiveView(context: Context) : View(context) {
@@ -111,5 +118,40 @@ class RecButton(context: Context, private val red: Int, private val ring: Int) :
         } else {
             canvas.drawCircle(cx, cy, r * 0.74f, paint)
         }
+    }
+}
+
+/**
+ * Sente lo swipe di lato ovunque cominci, anche sopra un pulsante o un elenco che scorre in su e in giù.
+ */
+class SwipeLayout(context: Context, private val onSwipe: (right: Boolean) -> Unit) : FrameLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop * 2
+    private var downX = 0f
+    private var downY = 0f
+    private var done = false
+
+    private fun follow(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x
+                downY = e.y
+                done = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.x - downX
+                if (!done && abs(dx) > slop && abs(dx) > abs(e.y - downY) * 1.5f) {
+                    done = true
+                    onSwipe(dx > 0)
+                }
+            }
+        }
+        return done
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = follow(e)
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        follow(e)
+        return true
     }
 }

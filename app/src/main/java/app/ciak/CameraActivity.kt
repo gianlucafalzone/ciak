@@ -129,7 +129,7 @@ class CameraActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (monitor != null) closeMonitor() else super.onBackPressed()
+        if (panelOpen) showPanel(false) else if (monitor != null) closeMonitor() else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -464,18 +464,14 @@ class CameraActivity : Activity() {
             setBackgroundColor(0xFF000000.toInt())
             isClickable = true // i tocchi non passano alla pagina sotto
         }
-        val stage = FrameLayout(this)
+        val stage = SwipeLayout(this) { right -> showPanel(right) }
         monitorView = LiveView(this).apply { squeeze = lens }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
         monitorText = ui.text("", 15f, white).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
             setBackgroundColor(0x99000000.toInt())
         }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.CENTER)) }
-        monitorStatus = ui.text("", 14f, white, bold = true).apply {
-            setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4))
-            background = ui.rounded(0x99000000.toInt(), 12)
-        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply {
-            leftMargin = ui.dp(12); topMargin = ui.dp(12) }) }
+        infoOverlay(stage)
         root.addView(stage, LinearLayout.LayoutParams(0, ui.match, 1f))
 
         val side = ui.column().apply {
@@ -483,7 +479,11 @@ class CameraActivity : Activity() {
             setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(12))
         }
         fun space() = side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        side.addView(ui.iconButton(R.drawable.ic_close, white, glass) { closeMonitor() }.apply { contentDescription = "Esci dallo schermo intero" })
+        val top = ui.row()
+        top.addView(ui.iconButton(R.drawable.ic_close, white, glass, 36) { closeMonitor() }.apply { contentDescription = "Esci dallo schermo intero" })
+        infoEye = ui.iconButton(R.drawable.ic_eye_off, white, glass, 36) { infoHidden = !infoHidden; renderInfoVisibility() }
+        top.addView(infoEye, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { leftMargin = ui.dp(4) })
+        side.addView(top, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
         space()
         side.addView(ui.iconButton(R.drawable.ic_power, white, glass) { switchVideo(!videoOn) }.apply { contentDescription = "Accendi o spegni il video" })
         space()
@@ -497,6 +497,10 @@ class CameraActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 28) insets.displayCutout.let { v.setPadding(it?.safeInsetLeft ?: 0, 0, it?.safeInsetRight ?: 0, 0) }
             insets
         }
+        // lo swipe dal bordo sinistro apre il pannello, non torna indietro
+        if (Build.VERSION.SDK_INT >= 29) root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, v.paddingLeft + ui.dp(48), v.height))
+        }
         monitor = root
         addContentView(root, ViewGroup.LayoutParams(ui.match, ui.match))
         root.requestApplyInsets()
@@ -504,7 +508,8 @@ class CameraActivity : Activity() {
         if (turn) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         paintLenses()
         renderVideo()
-        sony?.let { renderRec(it) }
+        renderInfoVisibility()
+        sony?.let { renderRec(it); renderInfo(it) }
     }
 
     private fun closeMonitor() {
@@ -515,10 +520,212 @@ class CameraActivity : Activity() {
         monitorStatus = null
         monitorRec = null
         monitorLenses.clear()
+        infoBar = null
+        infoLeft = null
+        infoRight = null
+        infoValues.clear()
+        infoHandle = null
+        infoEye = null
+        panel = null
+        panelList = null
+        panelRows.clear()
+        panelKey = ""
+        panelOpen = false
         (root.parent as? ViewGroup)?.removeView(root)
         bars(true)
         if (monitorTurned) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         monitorTurned = false
+    }
+
+    // ---- le informazioni a schermo intero: la striscia in alto con le icone e il pannello a sinistra
+
+    /** La striscia in alto: a sinistra e a destra del tempo, l'etichetta piccola con l'icona e sotto il valore. */
+    private var infoBar: View? = null
+    private var infoLeft: LinearLayout? = null
+    private var infoRight: LinearLayout? = null
+    private val infoValues = LinkedHashMap<Int, TextView>()
+    /** La linguetta a sinistra, per chi non sa dello swipe. */
+    private var infoHandle: View? = null
+    private var infoEye: android.widget.ImageView? = null
+    /** Tutto nascosto, resta l'immagine (coi comandi a destra, che non la coprono). */
+    private var infoHidden = false
+
+    private class PanelRow(val view: View, val value: TextView)
+    private var panel: android.widget.ScrollView? = null
+    private var panelList: LinearLayout? = null
+    private val panelRows = LinkedHashMap<Int, PanelRow>()
+    private var panelKey = ""
+    private var panelOpen = false
+
+    /** Un valore della striscia: l'etichetta e quanto spazio prende. Le altre impostazioni stanno nel pannello. */
+    private class Info(val code: Int, val label: String, val weight: Float)
+
+    private val onLeft = listOf(Info(0xD23F, "PROFILO", 1.9f), Info(0xD286, "FPS", 1f), Info(0xD0D0, "FPS", 1f),
+        Info(0xD20D, "TEMPO", 1.2f), Info(0x5007, "DIAFR.", 1.1f))
+    private val onRight = listOf(Info(0xD21E, "ISO", 1.1f), Info(0x5010, "EV", 1.1f), Info(0x5005, "WB", 1.4f),
+        Info(0xD241, "FORMATO", 1.8f), Info(0xD218, "BATT.", 1f), Info(0x5001, "BATT.", 1f))
+
+    private fun infoIcon(code: Int): Int = when (code) {
+        0x500E -> R.drawable.ic_videocam
+        0xD23F -> R.drawable.ic_palette
+        0xD241 -> R.drawable.ic_movie
+        0xD286, 0xD0D0 -> R.drawable.ic_frames
+        0xD20D -> R.drawable.ic_shutter
+        0x5007 -> R.drawable.ic_aperture
+        0xD21E -> R.drawable.ic_iso
+        0x5010 -> R.drawable.ic_exposure
+        0x5005, 0xD20F -> R.drawable.ic_sun
+        0x500A -> R.drawable.ic_focus
+        0x500B -> R.drawable.ic_metering
+        0xD201 -> R.drawable.ic_contrast
+        0xD218, 0x5001 -> R.drawable.ic_battery
+        0xD219 -> R.drawable.ic_crop
+        0xD249 -> R.drawable.ic_camera
+        0xD24A -> R.drawable.ic_sd
+        else -> R.drawable.ic_info
+    }
+
+    private fun infoOverlay(stage: SwipeLayout) {
+        val bar = ui.row().apply {
+            setBackgroundColor(0x80000000.toInt())
+            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
+        }
+        val left = ui.row()
+        val right = ui.row()
+        bar.addView(left, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        monitorStatus = ui.text("", 22f, ui.color(R.color.on_header), bold = true).apply {
+            gravity = Gravity.CENTER
+            fontFeatureSettings = "tnum" // le cifre larghe uguali: il tempo non balla
+            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+        }.also { bar.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
+        bar.addView(right, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        infoLeft = left
+        infoRight = right
+        infoBar = bar
+        stage.addView(bar, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.TOP))
+        infoHandle = ui.iconButton(R.drawable.ic_more, ui.color(R.color.on_header), 0x80000000.toInt(), 36) { showPanel(true) }
+            .apply { contentDescription = "Apri le altre informazioni" }
+            .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                leftMargin = ui.dp(6) }) }
+        val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
+        panelList = list
+        panel = android.widget.ScrollView(this).apply {
+            setBackgroundColor(0xE6141216.toInt())
+            isVerticalScrollBarEnabled = false
+            isClickable = true
+            visibility = View.GONE
+            addView(list)
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(290), ui.match, Gravity.START)) }
+    }
+
+    /** Il pannello entra da sinistra; [code]: l'impostazione da far vedere. */
+    private fun showPanel(open: Boolean, code: Int? = null) {
+        val view = panel ?: return
+        if (open != panelOpen) {
+            panelOpen = open
+            val away = -ui.dp(290).toFloat()
+            view.animate().cancel()
+            if (open) {
+                view.translationX = away
+                view.visibility = View.VISIBLE
+                view.animate().translationX(0f).setDuration(180).withEndAction(null).start()
+            } else {
+                view.animate().translationX(away).setDuration(150).withEndAction { view.visibility = View.GONE }.start()
+            }
+        }
+        if (open && code != null) view.post { panelRows[code]?.let { view.smoothScrollTo(0, it.view.top) } }
+    }
+
+    private fun renderInfoVisibility() {
+        val shown = if (infoHidden) View.GONE else View.VISIBLE
+        infoBar?.visibility = shown
+        infoHandle?.visibility = shown
+        if (infoHidden) showPanel(false)
+        infoEye?.setImageResource(if (infoHidden) R.drawable.ic_eye else R.drawable.ic_eye_off)
+        infoEye?.contentDescription = if (infoHidden) "Mostra le informazioni" else "Nascondi le informazioni"
+    }
+
+    /** Un valore della striscia; toccandolo si apre il pannello lì, per cambiarlo. */
+    private fun infoItem(into: LinearLayout, info: Info) {
+        val item = ui.column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setOnClickListener { showPanel(true, info.code) }
+        }
+        item.addView(ui.text(info.label, 9.5f, ui.color(R.color.on_header_muted), bold = true).apply {
+            maxLines = 1
+            gravity = Gravity.CENTER
+            val icon = getDrawable(infoIcon(info.code))?.mutate()
+            icon?.setTint(ui.color(R.color.accent))
+            icon?.setBounds(0, 0, ui.dp(11), ui.dp(11))
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = ui.dp(3)
+        }, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+        // se lo spazio è poco la scritta si stringe, non si taglia
+        val value = ui.text("", 15f, ui.color(R.color.on_header), bold = true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(8, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        item.addView(value, LinearLayout.LayoutParams(ui.match, ui.dp(22)))
+        into.addView(item, LinearLayout.LayoutParams(0, ui.wrap, info.weight).apply { leftMargin = ui.dp(2); rightMargin = ui.dp(2) })
+        infoValues[info.code] = value
+    }
+
+    /** I valori della striscia e del pannello; si ricostruiscono solo se cambia quali ci sono o quali si possono cambiare. */
+    private fun renderInfo(s: Sony) {
+        val left = infoLeft ?: return
+        val right = infoRight ?: return
+        val list = panelList ?: return
+        val props = liveProps(s) + listOf(0xD219, 0xD24A, 0xD249).mapNotNull { s.prop(it) }
+        fun changeable(p: Ptp.Prop) = choosable(s, p) || (p.code in s.steps && !automatic(s, p.code))
+        val key = props.joinToString { "${it.code}:${changeable(it)}:${automatic(s, it.code)}" }
+        if (key != panelKey) {
+            panelKey = key
+            infoValues.clear()
+            left.removeAllViews()
+            right.removeAllViews()
+            for (info in onLeft) if (props.any { it.code == info.code }) infoItem(left, info)
+            for (info in onRight) if (props.any { it.code == info.code }) infoItem(right, info)
+            panelRows.clear()
+            list.removeAllViews()
+            for (p in props) panelRow(list, p, changeable(p), automatic(s, p.code))
+        }
+        for (p in props) {
+            infoValues[p.code]?.let { value ->
+                val text = Ptp.brief(p)
+                if (value.text.toString() != text) value.text = text
+            }
+            panelRows[p.code]?.value?.text = if (p.code == 0xD24A || p.code == 0xD249) Ptp.brief(p) else Ptp.format(p)
+        }
+    }
+
+    private fun panelRow(list: LinearLayout, p: Ptp.Prop, changeable: Boolean, automatic: Boolean) {
+        val white = ui.color(R.color.on_header)
+        val row = ui.row().apply { setPadding(0, ui.dp(6), 0, ui.dp(6)) }
+        row.addView(android.widget.ImageView(this).apply {
+            setImageResource(infoIcon(p.code))
+            imageTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.accent))
+        }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { rightMargin = ui.dp(10) })
+        val texts = ui.column()
+        val name = when (p.code) {
+            0xD24A -> "Spazio per i video"
+            0xD249 -> "Spazio per le foto"
+            else -> Ptp.propNames[p.code] ?: Ptp.hex(p.code)
+        }
+        texts.addView(ui.text(if (automatic) "$name · automatico" else name, 11.5f, ui.color(R.color.on_header_muted)))
+        val value = ui.text("", 15f, white, bold = true)
+        texts.addView(value)
+        row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        if (changeable) for (up in listOf(false, true)) {
+            row.addView(ui.text(if (up) "+" else "−", 20f, ui.color(R.color.accent), bold = true).apply {
+                gravity = Gravity.CENTER
+                background = ui.rounded(ui.color(R.color.on_header_chip), 18)
+                contentDescription = "$name ${if (up) "avanti" else "indietro"}"
+                setOnClickListener { nudge(p.code, up) }
+            }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(36)).apply { leftMargin = ui.dp(6) })
+        }
+        list.addView(row, ui.lp())
+        panelRows[p.code] = PanelRow(row, value)
     }
 
     /** Le barre di Android: a schermo intero spariscono (tornano un momento strisciando dal bordo). */
@@ -744,6 +951,8 @@ class CameraActivity : Activity() {
     private var rec: android.widget.TextView? = null
     private var changes: android.widget.TextView? = null
     private var recStart = 0L
+    /** L'ultimo conto letto dalla fotocamera (0xD261). */
+    private var recCounted = 0L
     private var openDial = -1
 
     private val shown = listOf(0x500E, 0xD23F, 0xD241, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
@@ -766,15 +975,20 @@ class CameraActivity : Activity() {
         }
     }
 
+    /** Le impostazioni da mostrare, nell'ordine di [shown]. */
+    private fun liveProps(s: Sony): List<Ptp.Prop> {
+        // i fotogrammi sono in due impostazioni (0xD286 e 0xD0D0): si mostra quella che si può cambiare
+        val frames = listOf(0xD286, 0xD0D0).firstOrNull { s.prop(it)?.writable == true } ?: 0xD286
+        return shown.flatMap { if (it == 0xD286) listOf(frames) else listOf(it) }.mapNotNull { s.prop(it) }.filter { p ->
+            !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
+        }
+    }
+
     /** Le impostazioni lette: la prima volta si costruiscono le righe, poi si aggiornano i valori. */
     private fun renderLive() {
         val card = live ?: return
         val s = sony ?: return
-        // i fotogrammi sono in due impostazioni (0xD286 e 0xD0D0): si mostra quella che si può cambiare
-        val frames = listOf(0xD286, 0xD0D0).firstOrNull { s.prop(it)?.writable == true } ?: 0xD286
-        val props = shown.flatMap { if (it == 0xD286) listOf(frames) else listOf(it) }.mapNotNull { s.prop(it) }.filter { p ->
-            !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
-        }
+        val props = liveProps(s)
         val key = props.joinToString { "${it.code}:${choosable(s, it)}:${automatic(s, it.code)}:${it.code in s.steps}:${it.choices.size}" }
         if (key != liveKey || card.childCount <= 1) {
             liveKey = key
@@ -793,6 +1007,7 @@ class CameraActivity : Activity() {
             row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
         }
         renderRec(s)
+        renderInfo(s)
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
             .ifEmpty { "Ancora nessun cambio." }
     }
@@ -805,19 +1020,22 @@ class CameraActivity : Activity() {
         val recording = recording(s)
         videoRec?.recording = recording
         monitorRec?.recording = recording
-        if (recording && recStart == 0L) recStart = System.currentTimeMillis()
+        // 0xD261: i secondi contati dalla fotocamera; arrivano ogni 2 secondi, in mezzo conta il telefono
+        val counted = s.prop(0xD261)?.value ?: 0L
+        val now = System.currentTimeMillis()
         if (!recording) recStart = 0L
+        else if (counted > 0 && counted != recCounted) recStart = now - counted * 1000
+        else if (recStart == 0L) recStart = now
+        recCounted = if (recording) counted else 0L
+        val elapsed = if (recording) (now - recStart) / 1000 else 0L
         val mode = (s.prop(0x500E)?.value ?: 0L) and 0xFFFF
         val video = mode in 0x8050L..0x8FFFL
         val text = when {
             recording -> {
-                // 0xD261: i secondi di registrazione contati dalla fotocamera
-                val seconds = s.prop(0xD261)?.value?.takeIf { it > 0 }?.toDouble()
-                    ?: ((System.currentTimeMillis() - recStart) / 1000.0)
                 val left = s.prop(0xD24A)?.value ?: 0L
                 main.removeCallbacks(recTick)
                 main.postDelayed(recTick, 1000)
-                "● REC  ${Dates.clock(seconds)}" + if (left > 0) "   · restano ${left / 60} min" else ""
+                "● REC  ${Dates.clock(elapsed.toDouble())}" + if (left > 0) "   · restano ${left / 60} min" else ""
             }
             video -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
@@ -828,10 +1046,15 @@ class CameraActivity : Activity() {
                 "Foto" + if (left > 0) " · ancora $left sulla scheda" else ""
             }
         }
-        for (view in listOfNotNull(rec, monitorStatus)) {
+        rec?.let { view ->
             view.text = text
             view.setTextColor(ui.color(if (recording) R.color.rec else R.color.ok))
             view.visibility = if (s.protocol >= 300) View.VISIBLE else View.GONE
+        }
+        // a schermo intero il tempo grande in mezzo, rosso mentre registra
+        monitorStatus?.let { view ->
+            view.text = if (recording || video || s.protocol < 300) timecode(elapsed) else "FOTO"
+            view.setTextColor(ui.color(if (recording) R.color.rec else R.color.on_header))
         }
     }
 
@@ -888,6 +1111,7 @@ class CameraActivity : Activity() {
         if (choosable(s, p)) {
             val next = p.choices.getOrNull(Ptp.position(p) + if (up) 1 else -1) ?: return
             rows[code]?.value?.text = Ptp.format(code, next)
+            panelRows[code]?.value?.text = Ptp.format(code, next)
             change(name) { it.set(p, next) }
         } else {
             change("$name ${if (up) "+" else "−"}") { it.step(code, up) }

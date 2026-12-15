@@ -364,6 +364,16 @@ object Ptp {
         else -> "${p.value} (${hex(p.value.toInt(), 2)})"
     }
 
+    /** Il valore in breve, sotto la sua etichetta a schermo intero: «PP8 S-Log3», «1250», «+0,3», «45 min». */
+    fun brief(p: Prop): String = when (p.code) {
+        0xD23F -> format(p).replace(" (", " ").substringBefore(",").removeSuffix(")")
+        0xD21E -> format(p).removePrefix("ISO ")
+        0x5010 -> format(p).removeSuffix(" EV")
+        0xD24A -> "${p.value / 60} min"
+        0xD249 -> "${p.value}"
+        else -> format(p)
+    }
+
     /** Il valore di una scelta, col nome se c'è. */
     fun format(code: Int, value: Long): String = name(code, value) ?: when (code) {
         0x5007, 0xD20D, 0xD21E, 0xD218, 0x5001, 0xD20F, 0x5010 -> format(Prop(code, 0, false, true, value))
