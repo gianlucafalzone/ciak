@@ -245,10 +245,16 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
 object DemoScene {
     private const val W = 1024
     private const val H = 576
-    private val slate = RectF(600f, 250f, 940f, 530f)
+    /** Dove sta il ciak. Senza le classi di Android, che nei test di Gradle sono vuote. */
+    private object Slate {
+        const val left = 600f
+        const val top = 250f
+        const val right = 940f
+        const val bottom = 530f
+    }
 
     /** Quel punto (da 0 a 1) è sul ciak, che è vicino, o sullo sfondo. */
-    fun near(x: Float, y: Float) = slate.contains(x * W, y * H)
+    fun near(x: Float, y: Float) = x * W in Slate.left..Slate.right && y * H in Slate.top..Slate.bottom
 
     fun jpeg(look: DemoCamera.Look): ByteArray {
         val picture = draw(look)
@@ -383,24 +389,24 @@ object DemoScene {
         c.drawRect(540f, 524f, W.toFloat(), H.toFloat(), fill(0xFF6B5647))
         c.drawRect(540f, 524f, W.toFloat(), 531f, fill(0xFF8F7562))
         c.drawRoundRect(606f, 528f, 946f, 538f, 4f, 4f, fill(0x55000000))
-        val body = RectF(slate.left, slate.top + 62, slate.right, slate.bottom)
+        val body = RectF(Slate.left, Slate.top + 62, Slate.right, Slate.bottom)
         c.drawRoundRect(body, 8f, 8f, fill(0xFF1B1F26))
         // l'asta, che ogni tanto batte
         fun stripes(top: Float) {
             c.save()
-            c.clipRect(slate.left, top, slate.right, top + 28)
-            c.drawRect(slate.left, top, slate.right, top + 28, fill(0xFFF4F1EA))
+            c.clipRect(Slate.left, top, Slate.right, top + 28)
+            c.drawRect(Slate.left, top, Slate.right, top + 28, fill(0xFFF4F1EA))
             for (i in -1..7) c.drawPath(Path().apply {
-                val x = slate.left + i * 52
+                val x = Slate.left + i * 52
                 moveTo(x, top + 28); lineTo(x + 26, top + 28); lineTo(x + 50, top); lineTo(x + 24, top); close()
             }, fill(0xFF15181D))
             c.restore()
         }
-        stripes(slate.top + 34)
+        stripes(Slate.top + 34)
         val beat = t % 8
         c.save()
-        c.rotate(if (beat < 0.25f) -14 * (1 - beat * 4) else if (beat > 7) -14 * (beat - 7) else 0f, slate.left + 6, slate.top + 34)
-        stripes(slate.top + 5)
+        c.rotate(if (beat < 0.25f) -14 * (1 - beat * 4) else if (beat > 7) -14 * (beat - 7) else 0f, Slate.left + 6, Slate.top + 34)
+        stripes(Slate.top + 5)
         c.restore()
 
         val line = fill(0x66FFFFFF)
@@ -413,19 +419,19 @@ object DemoScene {
             write.alpha = 255
             c.drawText(value, x, y + size + 1, write)
         }
-        val x = slate.left + 16
-        field("PRODUZIONE", "CIAK · prova senza fotocamera", x, slate.top + 82, 19f)
-        c.drawRect(slate.left + 10, slate.top + 112, slate.right - 10, slate.top + 113.5f, line)
-        field("SCENA", "12", x, slate.top + 130, 46f)
-        field("RIPRESA", "3", x + 120, slate.top + 130, 46f)
-        field("RULLO", "A001", x + 200, slate.top + 130, 46f)
-        c.drawRect(slate.left + 10, slate.top + 190, slate.right - 10, slate.top + 191.5f, line)
-        field("REGIA", "Tu", x, slate.top + 206, 18f)
-        field("FOTOCAMERA", "A7 IV finta", x + 120, slate.top + 206, 18f)
+        val x = Slate.left + 16
+        field("PRODUZIONE", "CIAK · prova senza fotocamera", x, Slate.top + 82, 19f)
+        c.drawRect(Slate.left + 10, Slate.top + 112, Slate.right - 10, Slate.top + 113.5f, line)
+        field("SCENA", "12", x, Slate.top + 130, 46f)
+        field("RIPRESA", "3", x + 120, Slate.top + 130, 46f)
+        field("RULLO", "A001", x + 200, Slate.top + 130, 46f)
+        c.drawRect(Slate.left + 10, Slate.top + 190, Slate.right - 10, Slate.top + 191.5f, line)
+        field("REGIA", "Tu", x, Slate.top + 206, 18f)
+        field("FOTOCAMERA", "A7 IV finta", x + 120, Slate.top + 206, 18f)
         // la mira per il fuoco
-        c.drawRect(slate.left + 10, slate.top + 236, slate.right - 10, slate.top + 237.5f, line)
-        for (i in 0 until 60) c.drawRect(x + i * 2.6f, slate.top + 246, x + i * 2.6f + 1.2f, slate.top + 266, write)
+        c.drawRect(Slate.left + 10, Slate.top + 236, Slate.right - 10, Slate.top + 237.5f, line)
+        for (i in 0 until 60) c.drawRect(x + i * 2.6f, Slate.top + 246, x + i * 2.6f + 1.2f, Slate.top + 266, write)
         write.textSize = 7f
-        c.drawText("Se leggi questa riga il fuoco è sul ciak", x + 170, slate.top + 259, write)
+        c.drawText("Se leggi questa riga il fuoco è sul ciak", x + 170, Slate.top + 259, write)
     }
 }
