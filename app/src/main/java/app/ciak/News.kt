@@ -1,0 +1,90 @@
+package app.ciak
+
+import android.content.Context
+
+/**
+ * Le Novità: cosa porta ogni aggiornamento, dalla più recente (come in Effemeridi). Stanno nell'app: a ogni modifica
+ * se ne aggiunge una in cima, con un id più grande («AAAA-MM-GG-n»). Il pallino rosso sull'omino resta finché non si
+ * aprono.
+ */
+object News {
+    data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
+
+    val ENTRIES = listOf(
+        Entry("2026-12-15-3", "15 dicembre 2026", "Video a schermo intero e lenti anamorfiche", listOf(
+            "Tocca il video, o gira il telefono, per vederlo a <b>schermo intero in orizzontale</b>.",
+            "I comandi sono come sulla fotocamera: il <b>tondo rosso</b> avvia la registrazione e, diventato quadrato, la " +
+                "ferma; l'altro pulsante accende e spegne il video.",
+            "Con le lenti anamorfiche scegli <b>1,33×</b> o <b>1,6×</b> e il video si allarga subito alle proporzioni " +
+                "giuste. Cambia solo quello che vedi sul telefono: la registrazione resta com'è.",
+        )),
+        Entry("2026-12-15-2", "15 dicembre 2026", "Le novità di ogni aggiornamento", listOf(
+            "Nel menu dell'omino c'è <b>Novità</b>: cosa è cambiato in ogni aggiornamento, dal più recente. Quando ce n'è " +
+                "una da leggere, sull'omino compare il pallino rosso.",
+        )),
+        Entry("2026-12-15-1", "15 dicembre 2026", "Il video dal vivo", listOf(
+            "Con la Sony collegata col cavo in «Remoto PC» c'è la scheda <b>Dal vivo</b>: con <b>Accendi il video</b> vedi " +
+                "sul telefono quello che la fotocamera inquadra, anche mentre registra; con <b>Spegni il video</b> si " +
+                "chiude. È una prima versione: se l'immagine non arriva, manda il rapporto.",
+            "Nella pagina della Sony puoi girare il telefono in orizzontale senza perdere il collegamento.",
+        )),
+        Entry("2026-12-14-11", "14 dicembre 2026", "Istruzioni del Wi-Fi", listOf(
+            "Le istruzioni per collegare la Sony senza cavo usano i nomi del menu italiano della A7 IV, nell'ordine giusto.",
+        )),
+        Entry("2026-12-14-10", "14 dicembre 2026", "La Sony senza cavo", listOf(
+            "La fotocamera si può collegare anche col Wi-Fi: <b>Cerca sul Wi-Fi</b> la trova da sola, oppure scrivi tu " +
+                "l'indirizzo. È una prima versione.",
+        )),
+        Entry("2026-12-14-9", "14 dicembre 2026", "Formato file", listOf(
+            "Dal telefono si cambia anche il formato del video: XAVC HS 4K, S 4K, S HD, S-I 4K e S-I HD.",
+        )),
+        Entry("2026-12-14-8", "14 dicembre 2026", "Aggiornamenti più sicuri", listOf(
+            "L'app trova la versione nuova anche quando GitHub limita le richieste.",
+        )),
+        Entry("2026-12-14-7", "14 dicembre 2026", "Fotogrammi e ISO", listOf(
+            "I fotogrammi (da 24p a 120p) si cambiano dal telefono.",
+            "In video con l'S-Log3 gli ISO si possono di nuovo cambiare.",
+        )),
+        Entry("2026-12-14-6", "14 dicembre 2026", "Picture Profile", listOf(
+            "Il Picture Profile si vede e si cambia dal telefono, da PP1 a PP11 o spento.",
+        )),
+        Entry("2026-12-14-5", "14 dicembre 2026", "Ultimi cambi", listOf(
+            "La scheda <b>Ultimi cambi</b> mostra cosa cambia quando tocchi un'impostazione sulla fotocamera; con " +
+                "<b>Segna cosa stai cambiando</b> ci metti accanto una nota.",
+            "Quando tempo o diaframma li decide la fotocamera (modi P, A e S) lo si legge, e − e + non ci sono.",
+        )),
+        Entry("2026-12-14-4", "14 dicembre 2026", "La ghiera e il REC", listOf(
+            "Le impostazioni si cambiano con − e +, o con una ghiera da girare col dito: tocca il valore per aprirla.",
+            "Mentre la fotocamera registra si vede «● REC» col tempo e i minuti che restano sulla scheda.",
+        )),
+        Entry("2026-12-14-3", "14 dicembre 2026", "Più impostazioni dalla Sony", listOf(
+            "Ciak legge oltre 300 impostazioni della A7 IV, invece di 25.",
+        )),
+        Entry("2026-12-14-2", "14 dicembre 2026", "Le impostazioni coi loro nomi", listOf(
+            "Bilanciamento del bianco, messa a fuoco, modo ed esposimetro si leggono coi loro nomi.",
+            "Diaframma, tempo, ISO e compensazione si cambiano dal telefono. Le foto restano sulla scheda della fotocamera.",
+        )),
+        Entry("2026-12-14-1", "14 dicembre 2026", "Prima versione", listOf(
+            "Progetti coi posti dove girare e la luce di ogni giorno: ora blu, ora d'oro, alba e tramonto, senza internet.",
+            "Le riprese da fare, col pulsante <b>Ciak!</b>, e le clip lette dalla Sony che si abbinano da sole.",
+            "La Sony A7 IV col cavo USB-C: impostazioni, registrazione e foto dal telefono.",
+        )),
+    )
+
+    val latest: String get() = ENTRIES.first().id
+
+    private fun prefs(context: Context) = context.getSharedPreferences("novita", Context.MODE_PRIVATE)
+
+    fun seen(context: Context): String = prefs(context).getString("seen", "") ?: ""
+
+    fun unseen(context: Context): Boolean = newer(latest, seen(context))
+
+    /** Se l'id [a] è più recente di [b]: la data, poi il numero come numero («-10» viene dopo «-9»). */
+    fun newer(a: String, b: String): Boolean {
+        val (da, na) = a.substringBeforeLast('-') to (a.substringAfterLast('-').toIntOrNull() ?: 0)
+        val (db, nb) = b.substringBeforeLast('-') to (b.substringAfterLast('-').toIntOrNull() ?: 0)
+        return if (da != db) da > db else na > nb
+    }
+
+    fun markSeen(context: Context) = prefs(context).edit().putString("seen", latest).apply()
+}

@@ -78,7 +78,8 @@ class MainActivity : Activity() {
         val (menu, dot) = ui.menuButton(ui.color(R.color.on_header), ui.color(R.color.on_header_chip)) {
             startActivity(Intent(this, MenuActivity::class.java))
         }
-        dot.visibility = if (offer != null) android.view.View.VISIBLE else android.view.View.GONE
+        // il pallino: un aggiornamento da installare o una novità da leggere
+        dot.visibility = if (offer != null || News.unseen(this)) android.view.View.VISIBLE else android.view.View.GONE
         val projects = store.projects().sortedWith(compareByDescending<Project> { it.start ?: LocalDate.MIN }.thenByDescending { it.created })
         val page = ui.page("Le tue riprese", if (projects.isEmpty()) "Pianifica, gira, ritrova le clip"
             else if (projects.size == 1) "1 progetto" else "${projects.size} progetti", back = false, label = "CIAK", trail = menu)

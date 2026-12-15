@@ -265,7 +265,7 @@ class Ui(val activity: Activity) {
         setOnClickListener { onClick() }
     }
 
-    /** L'omino del menu, col pallino rosso (da mostrare quando c'è un aggiornamento). */
+    /** L'omino del menu, col pallino rosso (da mostrare quando c'è un aggiornamento o una novità). */
     fun menuButton(fg: Int, bg: Int?, onClick: () -> Unit): Pair<View, View> {
         val box = FrameLayout(activity)
         box.addView(iconButton(R.drawable.ic_person, fg, bg, onClick = onClick), FrameLayout.LayoutParams(dp(40), dp(40)))

@@ -28,7 +28,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   vivo quello che la fotocamera inquadra (solo col cavo). In «MTP» legge le clip. Il
   «Rapporto per Claude» dice cosa ha risposto la fotocamera (senza il numero di serie): va mandato per far
   funzionare meglio il collegamento. Quando si collega la Sony, Android propone di aprire Ciak.
-- **Menu dell'omino**: aggiornamento dell'app, idee e richieste da mandare su WhatsApp, link per un altro telefono.
+- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare su WhatsApp, link per un altro telefono.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
 
@@ -75,7 +75,8 @@ Il video dal vivo (da provare sulla A7 IV) è fatto come in libgphoto2: l'oggett
 non c'è, poi GetObject) dà ogni volta un JPEG, l'inquadratura di adesso, con davanti un'intestazione che nei primi 4
 byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora, 0x200F che lo si è chiesto troppo
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
-rapporto dice quanti ne sono arrivati, quanti no e perché.
+rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
+orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono.
 
 Senza cavo: con «Remoto PC» col collegamento Wi-Fi la Sony parla PTP/IP (CIPA DC-005) sulla porta 15740, due
 collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si presenta col nome «Ciak» e un codice di
@@ -99,9 +100,11 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Ptp.kt` | i pacchetti PTP e le impostazioni Sony (senza Android, nei test) |
 | `Link.kt`, `UsbCamera.kt`, `WifiCamera.kt` | il filo con la fotocamera: cavo USB o Wi-Fi (PTP/IP) |
 | `Sony.kt` | la sessione con la Sony |
+| `Monitor.kt` | il video dal vivo con la lente anamorfica, il pulsante rosso |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
 | `Updater.kt` | l'aggiornamento dalle release di GitHub |
+| `News.kt` | le Novità, cosa porta ogni aggiornamento |
 
 ## Costruzione e aggiornamenti
 
@@ -109,6 +112,10 @@ GitHub Actions (`.github/workflows/android.yml`) prova e costruisce l'app e su `
 `ciak-N` («Ciak 1.N», `ciak.apk`). L'app si aggiorna da lì (il repository deve essere pubblico). Segreti del
 repository: `ANDROID_KEYSTORE` (la chiave `ciak.p12` in base64) e `ANDROID_KEYSTORE_PASSWORD`. Senza, l'app si
 costruisce lo stesso (scaricabile dagli artifact del giro) ma non si pubblica.
+
+Le **Novità** stanno nell'app (`News.kt`): **a ogni modifica se ne aggiunge una in cima**, con id più grande
+(`AAAA-MM-GG-n`), scritta per chi usa l'app; quelle non lette accendono il pallino sull'omino finché non si apre
+Menu › Novità.
 
 ## Crediti
 

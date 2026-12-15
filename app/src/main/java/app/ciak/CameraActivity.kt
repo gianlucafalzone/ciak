@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,7 +20,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -79,6 +83,7 @@ class CameraActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         manager = getSystemService(Context.USB_SERVICE) as UsbManager
+        lens = prefs.getFloat("lens", 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
         page = ui.page("La Sony", "Col cavo USB-C o col Wi-Fi")
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
@@ -103,10 +108,22 @@ class CameraActivity : Activity() {
         nextFrame()
     }
 
-    /** Girando il telefono la schermata resta la stessa (il collegamento non cade): cambia solo l'altezza del video. */
+    /**
+     * Girando il telefono la schermata resta la stessa (il collegamento non cade). Col video acceso, in orizzontale
+     * va a schermo intero e in verticale torna nella scheda.
+     */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         videoView?.maxHeight = videoHeight()
+        val wide = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (wide && videoOn && monitor == null) openMonitor(turn = false)
+        else if (!wide && monitor != null && !monitorTurned) closeMonitor()
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (monitor != null) closeMonitor() else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -253,6 +270,8 @@ class CameraActivity : Activity() {
         videoOn = false
         frame = null
         videoError = ""
+        recGuess = false
+        closeMonitor()
         val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
         earlier = (earlier + before).takeLast(6000)
         worker.execute { s.close() }
@@ -288,7 +307,11 @@ class CameraActivity : Activity() {
     // ---- il video dal vivo (col cavo)
 
     private var videoOn = false
-    private var videoView: ImageView? = null
+    private var videoView: LiveView? = null
+    private var videoBox: LinearLayout? = null
+    /** I comandi sotto il video: ci sono quando è acceso. */
+    private var videoControls: View? = null
+    private var videoRec: RecButton? = null
     private var videoText: TextView? = null
     private var videoButton: TextView? = null
     private var videoError = ""
@@ -306,16 +329,35 @@ class CameraActivity : Activity() {
 
     private fun videoCard(body: LinearLayout) {
         val card = ui.card(body, "Dal vivo")
-        videoView = ImageView(this).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
+        videoBox = card
+        videoView = LiveView(this).apply {
             maxHeight = videoHeight()
-            setBackgroundColor(0xFF000000.toInt())
-            contentDescription = "Quello che vede la fotocamera"
+            squeeze = lens
+            setOnClickListener { openMonitor(turn = true) }
         }.also { card.addView(it, ui.lp(bottom = 8)) }
         videoText = ui.text("", 13.5f, ui.color(R.color.muted)).also { card.addView(it, ui.lp(bottom = 8)) }
-        videoButton = ui.button("") { switchVideo(!videoOn) }.also { card.addView(it, ui.lp(bottom = 4)) }
+        val controls = ui.column()
+        val row = ui.row().apply { gravity = Gravity.CENTER }
+        val ink = ui.color(R.color.ink)
+        row.addView(ui.iconButton(R.drawable.ic_power, ink, ui.color(R.color.selected), 48) { switchVideo(false) }
+            .apply { contentDescription = "Spegni il video" })
+        videoRec = recButton(ink).also {
+            row.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68)).apply { leftMargin = ui.dp(32); rightMargin = ui.dp(32) })
+        }
+        row.addView(ui.iconButton(R.drawable.ic_fullscreen, ink, ui.color(R.color.selected), 48) { openMonitor(turn = true) }
+            .apply { contentDescription = "Schermo intero" })
+        controls.addView(row, ui.lp(top = 4, bottom = 8))
+        ui.label(controls, "Lente anamorfica (cambia solo quello che vedi qui, non la registrazione)")
+        val lenses = ui.row()
+        lensChips(cardLenses, 14f) { chip -> lenses.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
+            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
+        controls.addView(lenses, ui.lp(bottom = 6))
+        card.addView(controls, ui.lp())
+        videoControls = controls
+        videoButton = ui.button("Accendi il video") { switchVideo(true) }.also { card.addView(it, ui.lp(bottom = 4)) }
+        paintLenses()
         renderVideo()
+        sony?.let { renderRec(it) }
     }
 
     private fun switchVideo(on: Boolean) {
@@ -329,26 +371,210 @@ class CameraActivity : Activity() {
     }
 
     private fun renderVideo() {
-        val view = videoView ?: return
         val picture = frame
-        view.setImageBitmap(picture)
-        view.visibility = if (picture != null) View.VISIBLE else View.GONE
-        // mentre si guarda lo schermo non si spegne
-        videoButton?.keepScreenOn = videoOn
-        val label = if (videoOn) "Spegni il video" else "Accendi il video"
-        videoButton?.let { if (it.text.toString() != label) it.text = label }
         val late = SystemClock.elapsedRealtime() - frameTime > 3000
         val message = when {
             videoError.isNotEmpty() -> videoError
-            !videoOn -> "Quello che la fotocamera sta inquadrando, anche mentre registra."
+            !videoOn -> ""
             late -> "La fotocamera non manda l'immagine (${sony?.liveProblem.orEmpty().ifEmpty { "nessuna risposta" }}). " +
-                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto qui sotto."
+                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto."
             picture == null -> "Aspetto l'immagine…"
             else -> ""
         }
-        videoText?.let {
-            if (it.text.toString() != message) it.text = message
-            it.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        videoView?.show(picture)
+        videoView?.visibility = if (picture != null) View.VISIBLE else View.GONE
+        // mentre si guarda lo schermo non si spegne
+        videoBox?.keepScreenOn = videoOn
+        videoControls?.visibility = if (videoOn) View.VISIBLE else View.GONE
+        videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
+        put(videoText, message.ifEmpty { if (videoOn) "" else "Quello che la fotocamera sta inquadrando, anche mentre registra." })
+        monitorView?.show(picture)
+        put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
+    }
+
+    /** Cambia la scritta solo se è diversa (si passa di qui a ogni fotogramma); vuota, sparisce. */
+    private fun put(view: TextView?, message: String) {
+        if (view == null) return
+        if (view.text.toString() != message) view.text = message
+        view.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    // ---- la lente anamorfica
+
+    /** Quanto allargare il video: 1 (lente normale), 1,33 o 1,6; si ricorda per la volta dopo. */
+    private var lens = 1f
+    private val cardLenses = ArrayList<TextView>()
+    private val monitorLenses = ArrayList<TextView>()
+
+    private fun lensChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
+        into.clear()
+        for (value in Anamorphic.LENSES) {
+            val chip = ui.chip(Anamorphic.label(value), 0, 0) {
+                lens = value
+                prefs.edit().putFloat("lens", value).apply()
+                videoView?.squeeze = value
+                monitorView?.squeeze = value
+                paintLenses()
+            }.apply {
+                textSize = size
+                gravity = Gravity.CENTER
+                setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
+            }
+            into += chip
+            add(chip)
+        }
+    }
+
+    private fun paintLenses() {
+        val full = ui.color(R.color.header_end)
+        val white = ui.color(R.color.on_header)
+        for ((chips, fg, bg) in listOf(Triple(cardLenses, ui.color(R.color.ink), ui.color(R.color.selected)),
+                Triple(monitorLenses, white, ui.color(R.color.on_header_chip)))) {
+            chips.forEachIndexed { i, chip ->
+                val on = Anamorphic.LENSES[i] == lens
+                chip.setTextColor(if (on) white else fg)
+                chip.background = ui.rounded(if (on) full else bg, 16)
+            }
+        }
+    }
+
+    // ---- a schermo intero
+
+    private var monitor: View? = null
+    private var monitorView: LiveView? = null
+    private var monitorText: TextView? = null
+    private var monitorStatus: TextView? = null
+    private var monitorRec: RecButton? = null
+    /** In orizzontale l'ha messo Ciak (toccando il video), non chi gira il telefono. */
+    private var monitorTurned = false
+
+    /** Il video a schermo intero coi comandi a destra, come su una fotocamera; [turn]: mette lui in orizzontale. */
+    private fun openMonitor(turn: Boolean) {
+        if (monitor != null || sony == null) return
+        monitorTurned = turn
+        val white = ui.color(R.color.on_header)
+        val glass = ui.color(R.color.on_header_chip)
+        val root = ui.row().apply {
+            setBackgroundColor(0xFF000000.toInt())
+            isClickable = true // i tocchi non passano alla pagina sotto
+        }
+        val stage = FrameLayout(this)
+        monitorView = LiveView(this).apply { squeeze = lens }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        monitorText = ui.text("", 15f, white).apply {
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
+            setBackgroundColor(0x99000000.toInt())
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.CENTER)) }
+        monitorStatus = ui.text("", 14f, white, bold = true).apply {
+            setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4))
+            background = ui.rounded(0x99000000.toInt(), 12)
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply {
+            leftMargin = ui.dp(12); topMargin = ui.dp(12) }) }
+        root.addView(stage, LinearLayout.LayoutParams(0, ui.match, 1f))
+
+        val side = ui.column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(12))
+        }
+        fun space() = side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        side.addView(ui.iconButton(R.drawable.ic_close, white, glass) { closeMonitor() }.apply { contentDescription = "Esci dallo schermo intero" })
+        space()
+        side.addView(ui.iconButton(R.drawable.ic_power, white, glass) { switchVideo(!videoOn) }.apply { contentDescription = "Accendi o spegni il video" })
+        space()
+        monitorRec = recButton(white).also { side.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68))) }
+        space()
+        lensChips(monitorLenses, 12.5f) { chip -> side.addView(chip, ui.lp(top = 4)) }
+        root.addView(side, LinearLayout.LayoutParams(ui.dp(92), ui.match))
+
+        // i comandi non finiscono sotto il foro della fotocamera del telefono
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 28) insets.displayCutout.let { v.setPadding(it?.safeInsetLeft ?: 0, 0, it?.safeInsetRight ?: 0, 0) }
+            insets
+        }
+        monitor = root
+        addContentView(root, ViewGroup.LayoutParams(ui.match, ui.match))
+        root.requestApplyInsets()
+        bars(false)
+        if (turn) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        paintLenses()
+        renderVideo()
+        sony?.let { renderRec(it) }
+    }
+
+    private fun closeMonitor() {
+        val root = monitor ?: return
+        monitor = null
+        monitorView = null
+        monitorText = null
+        monitorStatus = null
+        monitorRec = null
+        monitorLenses.clear()
+        (root.parent as? ViewGroup)?.removeView(root)
+        bars(true)
+        if (monitorTurned) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        monitorTurned = false
+    }
+
+    /** Le barre di Android: a schermo intero spariscono (tornano un momento strisciando dal bordo). */
+    @Suppress("DEPRECATION")
+    private fun bars(visible: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val controller = window.insetsController ?: return
+            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (visible) controller.show(WindowInsets.Type.systemBars()) else controller.hide(WindowInsets.Type.systemBars())
+        } else {
+            val hidden = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            val decor = window.decorView
+            decor.systemUiVisibility = if (visible) decor.systemUiVisibility and hidden.inv() else decor.systemUiVisibility or hidden
+        }
+    }
+
+    // ---- il pulsante rosso
+
+    private var recBusy = false
+    /** Col protocollo 200 la fotocamera non dice se registra: vale l'ultimo comando. */
+    private var recGuess = false
+
+    private fun recording(s: Sony) = if (s.protocol >= 300) s.prop(0xD197)?.value == 2L else recGuess
+
+    private fun recButton(ring: Int) = RecButton(this, ui.color(R.color.rec), ring).apply { setOnClickListener { toggleRec() } }
+
+    /** Avvia la registrazione, o la ferma se sta registrando; poi si rilegge per vedere se l'ha fatto davvero. */
+    private fun toggleRec() {
+        val s = sony ?: return
+        if (recBusy) return
+        recBusy = true
+        val start = !recording(s)
+        work {
+            try {
+                val code = s.movie(start)
+                main.post {
+                    if (code != Ptp.OK) Toast.makeText(this, "La fotocamera risponde ${Ptp.hex(code)}", Toast.LENGTH_SHORT).show()
+                    else recGuess = start
+                    main.postDelayed({ reread(s) {} }, 400)
+                    main.postDelayed({
+                        reread(s) {
+                            if (code == Ptp.OK && start && !recording(s)) Toast.makeText(this,
+                                "La registrazione non è partita: sulla fotocamera metti il modo Video.", Toast.LENGTH_LONG).show()
+                        }
+                    }, 1500)
+                }
+            } finally {
+                main.postDelayed({ recBusy = false }, 600)
+            }
+        }
+    }
+
+    private fun reread(s: Sony, then: () -> Unit) {
+        if (sony !== s) return
+        worker.execute {
+            val ok = runCatching { s.readProps() }.getOrDefault(false)
+            main.post {
+                if (ok && sony === s) {
+                    renderLive()
+                    then()
+                }
+            }
         }
     }
 
@@ -397,6 +623,10 @@ class CameraActivity : Activity() {
         live = null
         liveKey = ""
         videoView = null
+        videoBox = null
+        videoControls = null
+        videoRec = null
+        cardLenses.clear()
         videoText = null
         videoButton = null
         val s = sony
@@ -561,35 +791,37 @@ class CameraActivity : Activity() {
      * registra, 0xD24A sono i secondi di video che stanno ancora sulla scheda, 0xD249 le foto.
      */
     private fun renderRec(s: Sony) {
-        val view = rec ?: return
-        val recording = s.prop(0xD197)?.value == 2L
+        val recording = recording(s)
+        videoRec?.recording = recording
+        monitorRec?.recording = recording
         if (recording && recStart == 0L) recStart = System.currentTimeMillis()
         if (!recording) recStart = 0L
         val mode = (s.prop(0x500E)?.value ?: 0L) and 0xFFFF
         val video = mode in 0x8050L..0x8FFFL
-        when {
+        val text = when {
             recording -> {
                 // 0xD261: i secondi di registrazione contati dalla fotocamera
                 val seconds = s.prop(0xD261)?.value?.takeIf { it > 0 }?.toDouble()
                     ?: ((System.currentTimeMillis() - recStart) / 1000.0)
                 val left = s.prop(0xD24A)?.value ?: 0L
-                view.text = "● REC  ${Dates.clock(seconds)}" + if (left > 0) "   · restano ${left / 60} min" else ""
-                view.setTextColor(ui.color(R.color.rec))
                 main.removeCallbacks(recTick)
                 main.postDelayed(recTick, 1000)
+                "● REC  ${Dates.clock(seconds)}" + if (left > 0) "   · restano ${left / 60} min" else ""
             }
             video -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
-                view.text = "Video, pronta" + if (left > 0) " · c'è spazio per ${left / 60} min" else ""
-                view.setTextColor(ui.color(R.color.ok))
+                "Video, pronta" + if (left > 0) " · c'è spazio per ${left / 60} min" else ""
             }
             else -> {
                 val left = s.prop(0xD249)?.value ?: 0L
-                view.text = "Foto" + if (left > 0) " · ancora $left sulla scheda" else ""
-                view.setTextColor(ui.color(R.color.ok))
+                "Foto" + if (left > 0) " · ancora $left sulla scheda" else ""
             }
         }
-        view.visibility = if (s.protocol >= 300) android.view.View.VISIBLE else android.view.View.GONE
+        for (view in listOfNotNull(rec, monitorStatus)) {
+            view.text = text
+            view.setTextColor(ui.color(if (recording) R.color.rec else R.color.ok))
+            view.visibility = if (s.protocol >= 300) View.VISIBLE else View.GONE
+        }
     }
 
     private val recTick = Runnable { sony?.let { if (resumed && recStart > 0) renderRec(it) } }

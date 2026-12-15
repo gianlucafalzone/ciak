@@ -4,8 +4,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.widget.LinearLayout
 
-/** Il menu dell'omino: l'aggiornamento, le idee da mandare, il link per un altro telefono, le informazioni. */
+/** Il menu dell'omino: l'aggiornamento, le novità, le idee da mandare, il link per un altro telefono, le informazioni. */
 class MenuActivity : Activity() {
 
     private lateinit var ui: Ui
@@ -48,11 +49,17 @@ class MenuActivity : Activity() {
         }
 
         val app = ui.card(body, "L'app")
+        val unseen = News.unseen(this)
+        ui.menuRow(app, "Novità", if (unseen) "Da leggere" else "Cosa ha portato ogni aggiornamento", R.drawable.ic_sparkles,
+            subtitleColor = ui.color(if (unseen) R.color.badge else R.color.muted),
+            trail = if (unseen) ui.pill("Nuova", ui.color(R.color.badge), ui.color(R.color.on_header)) else null) {
+            startActivity(Intent(this, NewsActivity::class.java))
+        }
         ui.menuRow(app, "Versione $installed", when {
             checking && offer == null -> "Controllo se ce n'è una nuova…"
             offer != null -> "C'è la ${offer.version}: tocca per aggiornare"
             else -> "È la più recente"
-        }, R.drawable.ic_refresh, subtitleColor = ui.color(if (offer != null) R.color.badge else R.color.muted)) {
+        }, R.drawable.ic_refresh, divider = true, subtitleColor = ui.color(if (offer != null) R.color.badge else R.color.muted)) {
             if (offer != null) {
                 Updater.start(this, offer)
             } else {
@@ -91,5 +98,29 @@ class MenuActivity : Activity() {
             .setPositiveButton("OK", null)
             .setNeutralButton("Pagina dell'app") { _, _ -> Updater.browser(this) }
             .show()
+    }
+}
+
+/** Le Novità, dalla più recente. Aperte, sono viste: il pallino sull'omino sparisce. */
+class NewsActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val ui = Ui(this)
+        val page = ui.page("Novità", "Cosa ha portato ogni aggiornamento di Ciak")
+        val seen = News.seen(this)
+        for (entry in News.ENTRIES) {
+            val card = ui.card(page.body)
+            val head = ui.row()
+            head.addView(ui.text(entry.date, 13f, ui.color(R.color.muted)), LinearLayout.LayoutParams(0, ui.wrap, 1f))
+            if (News.newer(entry.id, seen)) head.addView(ui.pill("Nuova", ui.color(R.color.badge), ui.color(R.color.on_header)))
+            card.addView(head, ui.lp())
+            card.addView(ui.text(entry.title, 17f, bold = true), ui.lp(top = 4))
+            for (item in entry.items) {
+                card.addView(ui.text(android.text.Html.fromHtml("•&nbsp;&nbsp;$item", android.text.Html.FROM_HTML_MODE_COMPACT),
+                    14.5f), ui.lp(top = 8, bottom = 2))
+            }
+        }
+        // le «Nuova» restano finché la pagina è aperta
+        News.markSeen(this)
     }
 }

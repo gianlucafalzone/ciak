@@ -296,6 +296,27 @@ class LogicTest {
     }
 
     @Test
+    fun anamorphic() {
+        assertEquals(listOf("Normale", "1,33×", "1,6×"), Anamorphic.LENSES.map { Anamorphic.label(it) })
+        assertEquals(2.364f, Anamorphic.aspect(1920, 1080, 1.33f), 0.001f)
+        assertEquals(2.844f, Anamorphic.aspect(1920, 1080, 1.6f), 0.001f)
+        // più largo dello spazio: bande sopra e sotto; più stretto: ai lati
+        val wide = Anamorphic.fit(2000f, 1000f, 2.5f)
+        assertEquals(2000f, wide.first, 0.01f); assertEquals(800f, wide.second, 0.01f)
+        val narrow = Anamorphic.fit(2000f, 1000f, 1.5f)
+        assertEquals(1500f, narrow.first, 0.01f); assertEquals(1000f, narrow.second, 0.01f)
+    }
+
+    @Test
+    fun news() {
+        // dalla più recente, senza doppioni
+        assertTrue(News.ENTRIES.map { it.id }.zipWithNext().all { (a, b) -> News.newer(a, b) })
+        assertTrue(News.newer("2026-12-14-10", "2026-12-14-9") && !News.newer("2026-12-14-9", "2026-12-14-10"))
+        assertTrue(News.newer(News.latest, ""))
+        assertTrue(News.ENTRIES.all { it.title.isNotBlank() && it.items.isNotEmpty() })
+    }
+
+    @Test
     fun releases() {
         val json = """[{"tag_name":"ciak-3","assets":[{"name":"ciak.apk","browser_download_url":"u3"}]},
             {"tag_name":"ciak-12","assets":[{"name":"ciak.apk","browser_download_url":"u12"}]},
