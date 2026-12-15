@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-4", "15 dicembre 2026", "Più spazio nella pagina della Sony", listOf(
+            "Modello, versione e collegamento della fotocamera stanno nell'intestazione, al posto del riquadro: il video " +
+                "è subito sotto.",
+        )),
         Entry("2026-12-15-3", "15 dicembre 2026", "Video a schermo intero e lenti anamorfiche", listOf(
             "Tocca il video, o gira il telefono, per vederlo a <b>schermo intero in orizzontale</b>.",
             "I comandi sono come sulla fotocamera: il <b>tondo rosso</b> avvia la registrazione e, diventato quadrato, la " +

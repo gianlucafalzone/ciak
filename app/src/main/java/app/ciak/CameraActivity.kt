@@ -43,6 +43,8 @@ class CameraActivity : Activity() {
 
     private lateinit var ui: Ui
     private lateinit var page: Ui.Page
+    /** Nell'intestazione, accanto alla freccia: com'è collegata la fotocamera. */
+    private lateinit var headerStatus: TextView
     private lateinit var manager: UsbManager
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -84,7 +86,11 @@ class CameraActivity : Activity() {
         ui = Ui(this)
         manager = getSystemService(Context.USB_SERVICE) as UsbManager
         lens = prefs.getFloat("lens", 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
-        page = ui.page("La Sony", "Col cavo USB-C o col Wi-Fi")
+        headerStatus = ui.text("", 14f).apply {
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) }
+        }
+        page = ui.page("La Sony", "", trail = headerStatus)
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -617,6 +623,14 @@ class CameraActivity : Activity() {
 
     private var live: android.widget.LinearLayout? = null
 
+    /** La fotocamera collegata sta tutta nell'intestazione, senza allungarla: modello, versione e collegamento. */
+    private fun renderHeader(s: Sony?) {
+        page.title?.text = s?.let { "${it.info.manufacturer.removeSuffix(" Corporation")} ${it.info.model}".trim() } ?: "La Sony"
+        page.subtitle?.text = s?.let { "Versione ${it.info.version}" } ?: ""
+        headerStatus.text = if (s != null) status else ""
+        headerStatus.setTextColor(ui.color(if (s != null && (s.remote || s.info.files)) R.color.header_ok else R.color.accent))
+    }
+
     private fun render() {
         val body = page.body
         body.removeAllViews()
@@ -630,6 +644,7 @@ class CameraActivity : Activity() {
         videoText = null
         videoButton = null
         val s = sony
+        renderHeader(s)
 
         if (s == null) {
             val card = ui.card(body, "Collegamento")
@@ -672,11 +687,7 @@ class CameraActivity : Activity() {
             return
         }
 
-        val info = ui.card(body, "La fotocamera")
-        info.addView(ui.text("${s.info.manufacturer} ${s.info.model}".trim(), 20f, bold = true), ui.lp())
-        info.addView(ui.text("Versione ${s.info.version}", 14f, ui.color(R.color.muted)), ui.lp(top = 2))
-        info.addView(ui.text(status, 14.5f, ui.color(if (s.remote || s.info.files) R.color.ok else R.color.warn)), ui.lp(top = 8, bottom = 4))
-        if (error.isNotEmpty()) info.addView(ui.text(error, 14f, ui.color(R.color.error)), ui.lp(bottom = 4))
+        if (error.isNotEmpty()) ui.card(body).addView(ui.text(error, 14f, ui.color(R.color.error)), ui.lp(bottom = 4))
 
         if (s.remote) {
             if (s.camera is UsbCamera) videoCard(body)

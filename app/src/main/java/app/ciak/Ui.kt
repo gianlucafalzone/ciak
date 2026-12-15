@@ -169,7 +169,8 @@ class Ui(val activity: Activity) {
             Pair(insets.systemWindowInsetTop, insets.systemWindowInsetBottom)
         }
 
-    class Page(val header: LinearLayout, val body: LinearLayout)
+    /** [title] e [subtitle] per cambiare le scritte dell'intestazione dopo (solo da [page]). */
+    class Page(val header: LinearLayout, val body: LinearLayout, val title: TextView? = null, val subtitle: TextView? = null)
 
     /**
      * Una schermata a schede: intestazione sfumata con la freccia per tornare, titolo e sottotitolo, poi
@@ -187,8 +188,10 @@ class Ui(val activity: Activity) {
         else top.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
         if (trail != null) top.addView(trail)
         header.addView(top, lp())
-        header.addView(text(title, 26f, color(R.color.on_header), bold = true), lp(top = 8).apply { leftMargin = dp(4) })
-        header.addView(text(subtitle, 14f, color(R.color.on_header_muted)), lp(top = 2).apply { leftMargin = dp(4) })
+        val titleView = text(title, 26f, color(R.color.on_header), bold = true)
+        header.addView(titleView, lp(top = 8).apply { leftMargin = dp(4) })
+        val subtitleView = text(subtitle, 14f, color(R.color.on_header_muted))
+        header.addView(subtitleView, lp(top = 2).apply { leftMargin = dp(4) })
         val body = column()
         val scroll = android.widget.ScrollView(activity).apply {
             isFillViewport = true
@@ -208,7 +211,7 @@ class Ui(val activity: Activity) {
         }
         header.setPadding(dp(12), dp(8), dp(16), dp(22))
         body.setPadding(dp(16), dp(16), dp(16), dp(24))
-        return Page(header, body)
+        return Page(header, body, titleView, subtitleView)
     }
 
     /** Una riga del menu: icona tonda colorata, titolo, spiegazione e, a destra, un'etichetta o la freccetta. */

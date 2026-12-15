@@ -20,6 +20,8 @@
     <color name="header_end">#8E2A36</color>
     <color name="on_header">#FFFFFF</color>
     <color name="on_header_muted">#E0CDD0</color>
+    <!-- «collegata»: l'intestazione è scura anche col tema chiaro -->
+    <color name="header_ok">#4ADE80</color>
     <color name="on_header_chip">#2EFFFFFF</color>
     <!-- la luce del giorno -->
     <color name="light_blue">#3B5BDB</color>
