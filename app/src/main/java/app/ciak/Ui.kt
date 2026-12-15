@@ -139,7 +139,7 @@ class Ui(val activity: Activity) {
         setOnClickListener { onClick() }
     }
 
-    /** Il fondo della pagina: un bagliore d'oro nell'angolo in alto a destra, che sfuma dietro le prime schede. */
+    /** Il fondo della pagina: un bagliore azzurro nell'angolo in alto a destra, che sfuma dietro le prime schede. */
     private fun glow(): GradientDrawable = GradientDrawable().apply {
         val glow = color(R.color.glow)
         gradientType = GradientDrawable.RADIAL_GRADIENT

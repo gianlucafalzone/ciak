@@ -78,7 +78,8 @@ byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora,
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
-swipe verso destra apre il pannello con tutte (toccandole si apre la ghiera), l'occhio nasconde tutto. Sopra l'immagine ci sono le linee
+swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
+Toccando un valore si apre la ghiera, in piedi a sinistra. L'occhio nasconde tutto. Sopra l'immagine ci sono le linee
 (`Lines`: orizzonte o terzi), il mirino e la zebra (`Zebra`, calcolata su ogni JPEG: 255 = 100%), solo sul telefono;
 mentre registra tutta la pagina ha il bordo rosso (`RecFrame`).
 

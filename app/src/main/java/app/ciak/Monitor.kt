@@ -1,5 +1,6 @@
 package app.ciak
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -132,8 +133,8 @@ class LiveView(context: Context) : View(context) {
     /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */
     var covered = 0
 
-    /** In basso, quanto ne copre la ghiera aperta: lì linee e mirino non si disegnano, se no passano dietro i numeri. */
-    var dialHeight = 0
+    /** A sinistra, quanto ne copre la ghiera aperta: lì linee e mirino non si disegnano, se no passano dietro i numeri. */
+    var dialWidth = 0
         set(value) { if (field != value) { field = value; invalidate() } }
 
     /** Quanto può essere alto quando l'altezza la decide lui (nella scheda). */
@@ -181,7 +182,7 @@ class LiveView(context: Context) : View(context) {
             canvas.restoreToCount(layer)
         }
         val before = canvas.save()
-        canvas.clipRect(0f, covered.toFloat(), width.toFloat(), (height - dialHeight).toFloat())
+        canvas.clipRect(dialWidth.toFloat(), covered.toFloat(), width.toFloat(), height.toFloat())
         if (lines != Lines.NONE) {
             path.rewind()
             for (part in lines.at) {
@@ -276,6 +277,89 @@ class RecFrame(context: Context, red: Int) : View(context) {
         val half = stroke / 2
         val r = (radius - half).coerceAtLeast(0f)
         canvas.drawRoundRect(half, half, width - half, height - half, r, r, paint)
+    }
+}
+
+/**
+ * Il logo in mezzo ai valori: una videocamera. Toccandola si apre il menu di lato e lei si trasforma in una ×, che lo
+ * chiude: il corpo e l'obiettivo sono due quadrilateri, e ognuno diventa una delle due barre.
+ */
+class LogoButton(context: Context, private val tint: Int, private val back: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val path = Path()
+    /** 0 = la videocamera, 1 = la ×. */
+    private var shape = 0f
+    private var animator: ValueAnimator? = null
+
+    var open = false
+        set(value) {
+            if (field == value) return
+            field = value
+            describe()
+            animator?.cancel()
+            animator = ValueAnimator.ofFloat(shape, if (value) 1f else 0f).apply {
+                duration = 260
+                addUpdateListener {
+                    shape = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+    init {
+        isClickable = true
+        isFocusable = true
+        describe()
+    }
+
+    private fun describe() {
+        contentDescription = if (open) "Chiudi il menu" else "Apri il menu con tutte le impostazioni"
+    }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        alpha = if (isPressed) 0.6f else 1f
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val side = minOf(width, height).toFloat()
+        paint.style = Paint.Style.FILL
+        paint.color = back
+        canvas.drawCircle(width / 2f, height / 2f, side / 2, paint)
+        // il disegno è in una griglia di 24, grande sei decimi del tondo
+        val unit = side * 0.62f / 24
+        canvas.save()
+        canvas.translate(width / 2f, height / 2f)
+        canvas.rotate(90 * shape)
+        canvas.scale(unit, unit)
+        canvas.translate(-12f, -12f)
+        paint.style = Paint.Style.FILL_AND_STROKE
+        paint.color = tint
+        paint.strokeWidth = 2.4f + 0.4f * shape
+        for ((from, to) in listOf(BODY to BAR, LENS to OTHER_BAR)) {
+            path.rewind()
+            for (i in 0 until 4) {
+                val x = from[i * 2] + (to[i * 2] - from[i * 2]) * shape
+                val y = from[i * 2 + 1] + (to[i * 2 + 1] - from[i * 2 + 1]) * shape
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+        canvas.restore()
+    }
+
+    private companion object {
+        // i quattro angoli, in senso orario da in alto a sinistra
+        val BODY = floatArrayOf(2.5f, 7f, 14f, 7f, 14f, 17f, 2.5f, 17f)
+        val LENS = floatArrayOf(18f, 11f, 21.8f, 8f, 21.8f, 16f, 18f, 13f)
+        val BAR = floatArrayOf(5f, 5f, 19f, 19f, 19f, 19f, 5f, 5f)
+        val OTHER_BAR = floatArrayOf(5f, 19f, 19f, 5f, 19f, 5f, 5f, 19f)
     }
 }
 

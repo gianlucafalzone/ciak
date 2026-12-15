@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- i colori di Ciak: l'oro per quello che si tocca, il rosso solo per la registrazione; il tema scuro in values-night -->
+<!-- i colori di Ciak: il blu azzurro per quello che si tocca, il rosso solo per la registrazione; il tema scuro in values-night -->
 <resources>
-    <color name="bg">#F4F3F6</color>
+    <color name="bg">#F1F5FA</color>
     <color name="card">#FFFFFF</color>
-    <color name="ink">#17151A</color>
-    <color name="muted">#6E6974</color>
-    <color name="line">#E5E2E9</color>
-    <color name="ripple">#2E9A6A00</color>
-    <color name="accent">#F2B441</color>
-    <color name="accent_text">#8F5A00</color>
-    <color name="selected">#EEECF1</color>
+    <color name="ink">#0F1722</color>
+    <color name="muted">#5D697A</color>
+    <color name="line">#DDE5EF</color>
+    <color name="ripple">#2E0A66C2</color>
+    <color name="accent">#4DB5FF</color>
+    <color name="accent_text">#0A66C2</color>
+    <color name="selected">#E6EDF6</color>
     <color name="warn">#B45309</color>
     <color name="error">#C2410C</color>
     <color name="ok">#15803D</color>
     <color name="badge">#E5484D</color>
     <color name="rec">#E5484D</color>
     <!-- i pulsanti pieni e le scelte accese -->
-    <color name="primary">#F2B441</color>
-    <color name="on_primary">#1B1405</color>
+    <color name="primary">#3DA9FF</color>
+    <color name="on_primary">#03121F</color>
     <!-- il bagliore in alto a destra dell'intestazione -->
-    <color name="glow">#40F2B441</color>
+    <color name="glow">#403DA9FF</color>
     <!-- sopra il video e le schede scure, uguali nei due temi -->
     <color name="on_header">#FFFFFF</color>
-    <color name="on_header_muted">#C9C4CF</color>
+    <color name="on_header_muted">#BCC7D6</color>
     <color name="on_header_chip">#2EFFFFFF</color>
-    <color name="stage_start">#1C1A24</color>
-    <color name="stage_end">#4A3112</color>
+    <color name="stage_start">#141C2B</color>
+    <color name="stage_end">#0E447A</color>
     <!-- la luce del giorno -->
     <color name="light_blue">#3B5BDB</color>
     <color name="light_gold">#D97706</color>
@@ -35,5 +35,5 @@
     <color name="sky_blue">#4263EB</color>
     <color name="sky_gold">#FFA94D</color>
     <color name="sky_day">#A5D8FF</color>
-    <color name="icon_bg">#17141A</color>
+    <color name="icon_bg">#0B1726</color>
 </resources>

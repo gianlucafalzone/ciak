@@ -41,6 +41,8 @@ class CameraActivity : Activity() {
         private const val PERMISSION = "app.ciak.USB_PERMISSION"
         /** Nella ghiera, al posto del codice di un'impostazione: la soglia della zebra. */
         private const val ZEBRA = -1
+        /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
+        private const val DIAL_WIDTH = 184
     }
 
     private lateinit var ui: Ui
@@ -649,7 +651,7 @@ class CameraActivity : Activity() {
         infoLeft = null
         infoRight = null
         infoValues.clear()
-        infoHandle = null
+        logo = null
         infoGuides = null
         monitorSelector = null
         monitorGuides.clear()
@@ -674,9 +676,9 @@ class CameraActivity : Activity() {
     private var infoLeft: LinearLayout? = null
     private var infoRight: LinearLayout? = null
     private val infoValues = LinkedHashMap<Int, TextView>()
-    /** La linguetta a sinistra, per chi non sa dello swipe. */
-    private var infoHandle: View? = null
-    /** In basso: linee, mirino e zebra. */
+    /** Il logo in mezzo: apre il menu di lato, e diventa la × per chiuderlo. */
+    private var logo: LogoButton? = null
+    /** In colonna a sinistra: linee, mirino e zebra. */
     private var infoGuides: View? = null
     private var infoEye: android.widget.ImageView? = null
     /** Tutto nascosto, resta l'immagine (coi comandi a destra, che non la coprono). */
@@ -719,33 +721,34 @@ class CameraActivity : Activity() {
 
     private fun infoOverlay(stage: SwipeLayout) {
         val bar = ui.row().apply {
-            setBackgroundColor(0x80000000.toInt())
+            setBackgroundColor(0xA6060A10.toInt())
             setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
         }
         val left = ui.row()
         val right = ui.row()
         bar.addView(left, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        monitorStatus = ui.text("", 22f, ui.color(R.color.on_header), bold = true).apply {
+        logo = LogoButton(this, ui.color(R.color.on_primary), ui.color(R.color.primary)).apply { setOnClickListener { showPanel(!panelOpen) } }
+            .also { bar.addView(it, LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)).apply { leftMargin = ui.dp(6); rightMargin = ui.dp(6) }) }
+        monitorStatus = ui.text("", 18f, ui.color(R.color.on_header), bold = true).apply {
             gravity = Gravity.CENTER
             fontFeatureSettings = "tnum" // le cifre larghe uguali: il tempo non balla
-            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+            setPadding(0, 0, ui.dp(6), 0)
         }.also { bar.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
         bar.addView(right, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         infoLeft = left
         infoRight = right
         infoBar = bar
         stage.addView(bar, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.TOP))
-        infoHandle = ui.iconButton(R.drawable.ic_more, ui.color(R.color.on_header), 0x80000000.toInt(), 36) { showPanel(true) }
-            .apply { contentDescription = "Apri le altre informazioni" }
-            .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.START or Gravity.CENTER_VERTICAL).apply {
-                leftMargin = ui.dp(6) }) }
-        val guides = ui.row()
-        guideChips(monitorGuides, 12.5f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
-            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
+        // a sinistra in colonna: linee, mirino e zebra; al loro posto si apre la ghiera
+        val guides = ui.column()
+        guideChips(monitorGuides, 12.5f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(ui.dp(92), ui.wrap).apply {
+            topMargin = ui.dp(4); bottomMargin = ui.dp(4) }) }
         infoGuides = guides
-        stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = ui.dp(10) })
-        monitorSelector = selector(dark = true).also { stage.addView(it.root, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM)) }
+        val strip = ui.dp(48)
+        stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            leftMargin = ui.dp(12); topMargin = strip / 2 })
+        monitorSelector = selector(dark = true).also { stage.addView(it.root,
+            FrameLayout.LayoutParams(ui.dp(DIAL_WIDTH), ui.match, Gravity.START).apply { topMargin = strip }) }
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
@@ -754,12 +757,26 @@ class CameraActivity : Activity() {
             isClickable = true
             visibility = View.GONE
             addView(list)
-        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(290), ui.match, Gravity.START)) }
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(290), ui.match, Gravity.START).apply { topMargin = strip }) }
+        // il menu e la ghiera cominciano sotto la striscia, così il logo resta da toccare; coi caratteri grandi è più alta
+        bar.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val height = bottom - top
+            for (view in listOfNotNull(panel, monitorSelector?.root)) {
+                val params = view.layoutParams as FrameLayout.LayoutParams
+                if (height > 0 && params.topMargin != height) view.post {
+                    params.topMargin = height
+                    view.layoutParams = params
+                }
+            }
+            if (height > 0) monitorView?.covered = height
+        }
     }
 
     /** Il pannello entra da sinistra; [code]: l'impostazione da far vedere. */
     private fun showPanel(open: Boolean, code: Int? = null) {
         val view = panel ?: return
+        if (open && selecting != 0) select(0)
+        logo?.open = open
         if (open != panelOpen) {
             panelOpen = open
             val away = -ui.dp(290).toFloat()
@@ -778,7 +795,6 @@ class CameraActivity : Activity() {
     private fun renderInfoVisibility() {
         val shown = if (infoHidden) View.GONE else View.VISIBLE
         infoBar?.visibility = shown
-        infoHandle?.visibility = shown
         monitorView?.plain = infoHidden
         if (infoHidden) {
             showPanel(false)
@@ -1224,7 +1240,7 @@ class CameraActivity : Activity() {
         }
         // a schermo intero il tempo grande in mezzo, rosso mentre registra
         monitorStatus?.let { view ->
-            view.text = if (recording || video || s.protocol < 300) timecode(elapsed) else "FOTO"
+            put(view, if (recording || video || s.protocol < 300) timecode(elapsed) else "") // in foto resta solo il logo
             view.setTextColor(ui.color(if (recording) R.color.rec else R.color.on_header))
         }
     }
@@ -1285,14 +1301,16 @@ class CameraActivity : Activity() {
 
     private fun zebraText() = "righe dal $zebraLevel%"
 
+    /** In verticale sta in basso, con la ghiera distesa; a schermo intero ([dark]) a sinistra, con la ghiera in piedi. */
     private fun selector(dark: Boolean): Selector {
         val ink = ui.color(if (dark) R.color.on_header else R.color.ink)
         val muted = ui.color(if (dark) R.color.on_header_muted else R.color.muted)
         val gold = ui.color(if (dark) R.color.accent else R.color.accent_text)
         val quiet = ui.color(if (dark) R.color.on_header_chip else R.color.selected)
         val root = ui.column().apply {
-            setPadding(ui.dp(16), ui.dp(if (dark) 6 else 10), ui.dp(16), ui.dp(if (dark) 8 else 14))
-            if (dark) setBackgroundColor(0xB3000000.toInt())
+            if (dark) setPadding(ui.dp(12), ui.dp(8), ui.dp(10), ui.dp(12)) else setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14))
+            if (dark) background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xF2060A10.toInt(), 0xC7060A10.toInt()))
             else {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(ui.color(R.color.card))
@@ -1308,22 +1326,24 @@ class CameraActivity : Activity() {
         val top = ui.row()
         val icon = android.widget.ImageView(this).apply { imageTintList = android.content.res.ColorStateList.valueOf(gold) }
         top.addView(icon, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { rightMargin = ui.dp(8) })
-        val name = ui.text("", 13f, muted).apply { maxLines = 1 }
-        top.addView(name, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(8) })
+        val name = ui.text("", 13f, muted).apply { maxLines = if (dark) 2 else 1 }
+        top.addView(name, (if (dark) LinearLayout.LayoutParams(0, ui.wrap, 1f) else LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+            .apply { rightMargin = ui.dp(8) })
         val value = ui.text("", 14f, ink, bold = true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        top.addView(value, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        // in piedi non c'è posto per il valore intero: lo dice la ghiera, in grande
+        if (!dark) top.addView(value, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         top.addView(ui.iconButton(R.drawable.ic_close, ink, quiet, 32) { select(0) }.apply { contentDescription = "Chiudi la ghiera" },
             LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)))
-        root.addView(top, ui.lp(bottom = if (dark) 0 else 8))
+        root.addView(top, ui.lp(bottom = 8))
         val sel = Selector(root, icon, name, value)
-        sel.dial = Dial(this, ink, gold, quiet,
+        sel.dial = Dial(this, ink, gold, quiet, upright = dark,
             onTurn = { turned(sel.code, it, stopped = false) },
             onSettle = { turned(sel.code, it, stopped = true) },
             onStep = { up -> stepped(sel.code, up) })
-        root.addView(sel.dial, ui.lp())
+        root.addView(sel.dial, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp())
         return sel
     }
 
@@ -1371,7 +1391,7 @@ class CameraActivity : Activity() {
         // la pagina si può scorrere fino in fondo anche con la ghiera aperta
         (page.body.parent as? View)?.setPadding(0, 0, 0, if (source != null && !wide) ui.dp(160) else 0)
         infoGuides?.visibility = if (infoHidden || selecting != 0) View.GONE else View.VISIBLE
-        monitorView?.dialHeight = if (selecting != 0) ui.dp(124) else 0
+        monitorView?.dialWidth = if (selecting != 0) ui.dp(DIAL_WIDTH) else 0
         rows.forEach { (code, row) -> row.value.setTextColor(ui.color(if (code == selecting) R.color.accent_text else R.color.ink)) }
         infoValues.forEach { (code, view) -> view.setTextColor(ui.color(if (code == selecting) R.color.accent else R.color.on_header)) }
     }

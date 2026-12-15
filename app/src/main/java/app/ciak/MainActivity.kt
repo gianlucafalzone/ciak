@@ -122,7 +122,7 @@ class MainActivity : Activity() {
         box.clipToOutline = true
         box.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_aperture)
-            imageTintList = ColorStateList.valueOf(0x2EF2B441)
+            imageTintList = ColorStateList.valueOf(0x334DB5FF)
         }, FrameLayout.LayoutParams(ui.dp(190), ui.dp(190), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -ui.dp(44) })
         val texts = ui.column().apply { setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20)) }
         texts.addView(ui.text("La tua Sony", 22f, white, bold = true))

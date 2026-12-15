@@ -47,15 +47,17 @@ object Wheel {
  * scorrere col dito come quella della fotocamera. Si può lanciare, o toccare un valore per portarlo al centro. A ogni
  * valore un piccolo scatto e [onTurn]; quando si ferma, [onSettle].
  *
+ * [upright]: in piedi, la rotella a sinistra e i valori accanto, da girare in su e in giù.
+ *
  * Quando la fotocamera non dice i valori possibili la ghiera gira senza fine ([endless]) e ogni scatto è [onStep].
  */
 @SuppressLint("ViewConstructor")
 class Dial(context: Context, private val ink: Int, private val accent: Int, private val band: Int,
-           private val onTurn: (Int) -> Unit, private val onSettle: (Int) -> Unit,
+           private val upright: Boolean, private val onTurn: (Int) -> Unit, private val onSettle: (Int) -> Unit,
            private val onStep: (up: Boolean) -> Unit) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private val gap = 62 * density
+    private val gap = (if (upright) 44 else 62) * density
     private val notch = 9 * density
     private val bandHeight = 30 * density
 
@@ -66,8 +68,8 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
     private var at = 0f
     private var index = 0
 
-    private var lastX = 0f
-    private var downX = 0f
+    private var last = 0f
+    private var down = 0f
     private var moved = false
     private var touching = false
     private var animator: ValueAnimator? = null
@@ -100,7 +102,7 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
             labels = values
             text.typeface = Typeface.DEFAULT_BOLD
             text.textSize = BIG * density
-            places = Wheel.places(values.map { maxOf(gap, text.measureText(it) + 22 * density) })
+            places = Wheel.places(values.map { if (upright) gap else maxOf(gap, text.measureText(it) + 22 * density) })
         }
         index = current.coerceIn(0, (values.size - 1).coerceAtLeast(0))
         at = places.getOrElse(index) { 0f }
@@ -125,7 +127,8 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (78 * density).roundToInt())
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
+            if (upright) MeasureSpec.getSize(heightMeasureSpec) else (78 * density).roundToInt())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -134,14 +137,20 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
         if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
         // la rotella è tonda: piena al centro, sfuma dove gira via
         val away = band and 0xFFFFFF
-        drum.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(away, band, band, away),
+        drum.shader = LinearGradient(0f, 0f, if (upright) 0f else w.toFloat(), if (upright) h.toFloat() else 0f, intArrayOf(away, band, band, away),
             floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP)
     }
 
-    private fun radius() = width * 0.6f
+    private fun length() = if (upright) height else width
+
+    private fun radius() = length() * 0.6f
 
     override fun onDraw(canvas: Canvas) {
-        if (labels.isEmpty() || width == 0) return
+        if (labels.isEmpty() || length() == 0) return
+        if (upright) {
+            drawUpright(canvas)
+            return
+        }
         val cx = width / 2f
         val r = radius()
         val top = height - bandHeight
@@ -182,13 +191,66 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
         canvas.drawPath(arrow, mark)
     }
 
-    /** [turn]: quanto è di fronte (1) o girato via (0); [near]: 1 al centro (grande e d'oro), 0 lontano. */
-    private fun label(canvas: Canvas, value: String, x: Float, y: Float, turn: Float, near: Float) {
+    private fun drawUpright(canvas: Canvas) {
+        val cy = height / 2f
+        val r = radius()
+        val reach = r * 1.2f
+        box.set(0f, 0f, bandHeight, height.toFloat())
+        canvas.drawRoundRect(box, 10 * density, 10 * density, drum)
+        ridge.color = ink
+        var k = ceil((at - reach) / notch).toInt()
+        while (k * notch <= at + reach) {
+            val angle = (k * notch - at) / r
+            val y = cy + r * sin(angle)
+            val c = cos(angle)
+            ridge.alpha = (110 * c * c).toInt().coerceIn(0, 255)
+            canvas.drawLine(7 * density, y, bandHeight - 7 * density, y, ridge)
+            k++
+        }
+        val x = bandHeight + 16 * density
+        text.textAlign = Paint.Align.LEFT
+        fun write(value: String, u: Float, near: Float) {
+            val turn = cos(u / r)
+            style(value, turn, near, width - x)
+            canvas.save()
+            // verso i bordi la rotella gira via: le scritte si schiacciano
+            canvas.translate(x, cy + r * sin(u / r))
+            canvas.scale(1f, turn.coerceIn(0.4f, 1f))
+            canvas.drawText(value, 0f, text.textSize * 0.36f, text)
+            canvas.restore()
+        }
+        if (endless) {
+            write(labels[0], 0f, 1f)
+            write("▲", -gap, 0f)
+            write("▼", gap, 0f)
+        } else for (i in labels.indices) {
+            val u = places[i] - at
+            if (abs(u) <= reach) write(labels[i], u, (1 - abs(u) / (gap * 0.8f)).coerceIn(0f, 1f))
+        }
+        text.textAlign = Paint.Align.CENTER
+        canvas.drawLine(5 * density, cy, bandHeight - 5 * density, cy, mark)
+        arrow.rewind()
+        arrow.moveTo(bandHeight + 8 * density, cy - 6 * density)
+        arrow.lineTo(bandHeight + 8 * density, cy + 6 * density)
+        arrow.lineTo(bandHeight + density, cy)
+        arrow.close()
+        canvas.drawPath(arrow, mark)
+    }
+
+    /** Come si scrive un valore; se è più lungo di [room] si rimpicciolisce. */
+    private fun style(value: String, turn: Float, near: Float, room: Float) {
         text.typeface = if (near > 0.5f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         text.textSize = (SMALL + (BIG - SMALL) * near) * density
-        text.textScaleX = turn.coerceIn(0.4f, 1f)
         text.color = if (near > 0.5f) accent else ink
         text.alpha = (255 * (turn * turn).coerceIn(0.15f, 1f)).toInt()
+        val wide = text.measureText(value)
+        if (wide > room) text.textSize *= room / wide
+    }
+
+    /** [turn]: quanto è di fronte (1) o girato via (0); [near]: 1 al centro (grande e d'oro), 0 lontano. */
+    private fun label(canvas: Canvas, value: String, x: Float, y: Float, turn: Float, near: Float) {
+        style(value, turn, near, Float.MAX_VALUE)
+        text.textScaleX = turn.coerceIn(0.4f, 1f)
         canvas.drawText(value, x, y, text)
         text.textScaleX = 1f
     }
@@ -231,39 +293,40 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!endless && labels.size < 2) return false
+        val finger = if (upright) event.y else event.x
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 stop()
                 touching = true
                 moved = false
-                downX = event.x
-                lastX = event.x
+                down = finger
+                last = finger
                 tracker = VelocityTracker.obtain().also { it.addMovement(event) }
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
                 tracker?.addMovement(event)
-                if (!moved && abs(event.x - downX) > slop) {
+                if (!moved && abs(finger - down) > slop) {
                     moved = true
-                    lastX = event.x
+                    last = finger
                 }
-                // verso sinistra si va avanti, come girando la rotella
+                // verso sinistra (in piedi: in su) si va avanti, come girando la rotella
                 if (moved) {
-                    turn(at - (event.x - lastX))
-                    lastX = event.x
+                    turn(at - (finger - last))
+                    last = finger
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 touching = false
                 parent?.requestDisallowInterceptTouchEvent(false)
-                val speed = tracker?.run { addMovement(event); computeCurrentVelocity(1000); xVelocity } ?: 0f
+                val speed = tracker?.run { addMovement(event); computeCurrentVelocity(1000); if (upright) yVelocity else xVelocity } ?: 0f
                 tracker?.recycle()
                 tracker = null
                 if (!endless) roll(Wheel.nearest(places, when {
                     event.actionMasked == MotionEvent.ACTION_CANCEL -> at
                     moved -> at - speed * 0.18f
                     // un tocco su un valore lo porta al centro
-                    else -> at + radius() * asin(((event.x - width / 2f) / radius()).coerceIn(-1f, 1f))
+                    else -> at + radius() * asin(((finger - length() / 2f) / radius()).coerceIn(-1f, 1f))
                 }))
             }
         }

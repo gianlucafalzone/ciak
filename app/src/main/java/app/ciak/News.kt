@@ -11,6 +11,14 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-9", "15 dicembre 2026", "Ciak in blu", listOf(
+            "Tutta l'app passa dal giallo al <b>blu azzurro</b>, anche l'icona. Il rosso resta per la registrazione, e " +
+                "l'arancio per la luce del sole.",
+            "A schermo intero, in mezzo ai valori, c'è il <b>logo della videocamera</b>: toccalo per aprire il menu di lato. " +
+                "Mentre è aperto il logo diventa una ×, che lo chiude.",
+            "A schermo intero la <b>ghiera è in verticale</b>, a sinistra: si gira in su e in giù e lascia libero il video.",
+            "Orizzonte, Mirino e Zebra sono in colonna a sinistra, al posto dei tre puntini.",
+        )),
         Entry("2026-12-15-8", "15 dicembre 2026", "La ghiera per cambiare i valori", listOf(
             "Al posto di − e + c'è una <b>ghiera</b>: tocca un'impostazione e si apre in basso, coi valori in fila e quello " +
                 "scelto al centro, in oro.",
