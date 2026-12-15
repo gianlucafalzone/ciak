@@ -52,6 +52,8 @@ object Ptp {
     /** 1 = c'è un tocco da annullare, cioè l'ultimo è stato preso. */
     const val TOUCH_ACTIVE = 0xD285
     const val FOCUS_AREA = 0xD22C
+    /** L'ingranditore per mettere a fuoco a mano: un numero solo con quanto (in decimi) e dove, vedi [magnifier]. */
+    const val MAGNIFIER = 0xD254
     /** 1 = niente; 2 (AF-S) e 6 (AF-C) = a fuoco; 3 e 7 = non a fuoco; 5 = sta cercando. */
     const val FOCUS_FOUND = 0xD213
     /** Le aree che non si spostano: ampia e centro, anche con l'inseguimento. */
@@ -92,6 +94,9 @@ object Ptp {
     /** Un punto dell'inquadratura ([x] e [y] da 0 a 1) come lo vuole la Sony: su una griglia di 640 × 480, x davanti. */
     fun point(x: Float, y: Float): Long =
         ((x * 640).toInt().coerceIn(0, 639).toLong() shl 16) or (y * 480).toInt().coerceIn(0, 479).toLong()
+
+    /** L'ingranditore (come in libgphoto2): i decimi di ingrandimento nei 32 bit alti, sotto il punto. */
+    fun magnifier(tenths: Int, x: Float, y: Float): Long = (tenths.toLong() shl 32) or point(x, y)
 
     fun u16(value: Int): ByteArray = byteArrayOf((value and 0xFF).toByte(), (value ushr 8 and 0xFF).toByte())
 

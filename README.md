@@ -79,8 +79,11 @@ presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e 
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
-Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee, mirino, zebra e
-lente. L'occhio nasconde tutto tranne linee, mirino e zebra (e il pulsante rosso).
+Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee, mirino, zebra,
+lente e zoom. Lo zoom serve a mettere a fuoco a mano (`Magnify`): 2× e 4× li fa il telefono ingrandendo il JPEG (con due
+dita fino a 8×), poi ci sono quelli dell'ingranditore della Sony, 0xD254 con SetControlDeviceA (64 bit: i decimi di
+ingrandimento nei 32 alti, poi il punto su 640 × 480, come in libgphoto2), se li dichiara. Da provare sulla A7 IV: se l'immagine dal
+vivo arriva ingrandita, e se funziona mentre registra. In manuale (0x500A = 1) un tocco ingrandisce invece di mettere a fuoco. L'occhio nasconde tutto tranne linee, mirino e zebra (e il pulsante rosso).
 Un tocco sull'immagine mette a fuoco lì: SetControlDeviceB con 0xD2E4 (il tocco a distanza, che si annulla con 0xD2E5) o
 0xD2DC (la posizione del riquadro AF, come in libgphoto2). Provato sulla A7 IV il 15/12/2026: a 0xD2E4 risponde OK ma in
 foto non fa niente. Quindi (come ha trovato [RawLab](https://github.com/dancancer/RawLab/pull/602) sulla α7C II) si usa solo se 0xD284 vale 1, si

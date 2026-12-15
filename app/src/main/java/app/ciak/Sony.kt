@@ -280,16 +280,40 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return answer
     }
 
+    // ---- l'ingranditore della fotocamera
+
+    /** Quanto può ingrandire la fotocamera, in decimi (59 = 5,9 volte); vuoto se da qui non si può. */
+    val zooms: List<Int> get() = prop(Ptp.MAGNIFIER)?.takeIf { it.writable && it.enabled }?.choices.orEmpty()
+        .map { (it ushr 32).toInt() }.filter { it in 11..500 }.distinct().sorted()
+    /** Quanto sta ingrandendo adesso, in decimi. */
+    val zoomNow: Int get() = ((prop(Ptp.MAGNIFIER)?.value ?: 0L) ushr 32).toInt()
+    /** L'ha ingrandita l'app: chiudendo si rimette com'era. */
+    private var magnified = false
+
+    /** Ingrandisce [tenths] decimi attorno a un punto (da 0 a 1); 0 = torna all'immagine intera. */
+    fun zoom(tenths: Int, x: Float, y: Float): Int {
+        val p = prop(Ptp.MAGNIFIER) ?: return 0
+        val all = p.choices.minOfOrNull { (it ushr 32).toInt() } ?: 10
+        val answer = set(p, Ptp.magnifier(if (tenths == 0) all else tenths, x, y))
+        if (answer == Ptp.OK) magnified = tenths != 0
+        trace("zoom Sony $tenths a %d%% %d%% → %s".format((x * 100).toInt(), (y * 100).toInt(), Ptp.hex(answer)), new = true)
+        return answer
+    }
+
     private fun focusReport(): String {
-        val codes = listOf(0xD047, 0xD283, 0xE083, Ptp.TOUCH_READY, Ptp.TOUCH_ACTIVE, Ptp.FOCUS_AREA, Ptp.FOCUS_FOUND)
         val lines = synchronized(touches) { touches.toList() }
-        if (lines.isEmpty()) return ""
-        return "\nFuoco col tocco:\n" + lines.joinToString("\n") + "\n" + codes.joinToString("\n") { code ->
+        if (lines.isEmpty() && liveCount == 0) return ""
+        fun hex(v: Long) = "0x" + java.lang.Long.toHexString(v).uppercase()
+        fun state(codes: List<Int>) = codes.joinToString("\n") { code ->
             val p = prop(code)
-            Ptp.hex(code) + if (p == null) " manca" else "${if (p.writable) "*" else ""}=${Ptp.hex(p.value.toInt(), 2)}" +
+            Ptp.hex(code) + if (p == null) " manca" else "${if (p.writable) "*" else ""}=${hex(p.value)}" +
                 (if (p.enabled) "" else " spenta") +
-                (if (p.choices.isEmpty()) "" else p.choices.joinToString(" ", " [", "]") { Ptp.hex(it.toInt(), 2) })
+                (if (p.choices.isEmpty()) "" else p.choices.joinToString(" ", " [", "]") { hex(it) })
         } + "\n"
+        return "\nFuoco e zoom:\n" + lines.joinToString("") { it + "\n" } +
+            state(listOf(0xD047, 0xD283, 0xE083, Ptp.TOUCH_READY, Ptp.TOUCH_ACTIVE, Ptp.FOCUS_AREA, Ptp.FOCUS_FOUND)) +
+            // l'ingranditore: stato, quanto, dove, quanto dura; e la qualità dell'immagine dal vivo
+            state(listOf(Ptp.MAGNIFIER, 0xD22D, 0xD22F, 0xD230, 0xD17B, 0xD26A))
     }
 
     // ---- l'immagine dal vivo
@@ -397,6 +421,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
 
     fun close() {
         runCatching { focusStop() }
+        runCatching { if (magnified) zoom(0, 0.5f, 0.5f) }
         runCatching { camera.call(Ptp.CLOSE_SESSION) }
         camera.close()
     }

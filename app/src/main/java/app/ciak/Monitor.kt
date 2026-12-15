@@ -16,6 +16,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.view.MotionEvent
 import android.view.RoundedCorner
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
@@ -100,6 +101,35 @@ enum class Lines(val label: String) {
     }
 }
 
+/** L'ingrandimento per mettere a fuoco a mano. Solo i conti, senza Android, per le prove. */
+object Magnify {
+    /** Quanto ingrandisce il telefono a ogni tocco; con due dita si va da 1 a [MAX]. */
+    val LEVELS = listOf(2f, 4f)
+    const val MAX = 8f
+
+    /** Un ingrandimento: del telefono ([level]), o della fotocamera se [camera] (in decimi) non è 0. */
+    data class Step(val level: Float, val camera: Int = 0)
+    val OFF = Step(1f)
+
+    /** Quello dopo: prima il telefono, poi quelli della fotocamera ([cameras]), poi di nuovo l'immagine intera. */
+    fun next(now: Step, cameras: List<Int>): Step {
+        if (now.camera == 0) LEVELS.firstOrNull { it > now.level + 0.05f }?.let { return Step(it) }
+        return cameras.firstOrNull { it > now.camera }?.let { Step(1f, it) } ?: OFF
+    }
+
+    fun label(step: Step): String = when {
+        step.camera > 0 -> "Sony " + number(step.camera / 10f)
+        step.level > 1f -> number(step.level)
+        else -> "No"
+    }
+
+    private fun number(v: Float) = String.format(java.util.Locale.ITALIAN, "%.1f", v).removeSuffix(",0") + "×"
+
+    /** Dove comincia un'immagine lunga [size] in uno spazio di [room], col punto [centre] (0–1) in mezzo e senza lasciare vuoti. */
+    fun start(room: Float, size: Float, centre: Float): Float =
+        if (size <= room) (room - size) / 2 else (room / 2 - centre * size).coerceIn(room - size, 0f)
+}
+
 /**
  * Il video dal vivo: il fotogramma intero, in mezzo, allargato di [squeeze] se la lente è anamorfica. Sopra, se si
  * vuole, la zebra, le linee e il mirino: stanno sull'immagine, non sui bordi neri.
@@ -137,17 +167,127 @@ class LiveView(context: Context) : View(context) {
     private var focusColor = SEARCHING
     private var focusAnimator: ValueAnimator? = null
 
+    // ---- l'ingrandimento: con due dita, e col dito si sposta
+
+    /** Solo a schermo intero: nella pagina le dita servono a scorrere. */
+    var zoomable = false
+    var zoom = 1f
+        private set
+    private val centre = PointF(0.5f, 0.5f)
+    /** Ingrandisce la fotocamera, di tanto e attorno a questo punto: i fotogrammi arrivano già ingranditi. 0 = no. */
+    var outside = 0f
+        private set
+    private val outsideAt = PointF(0.5f, 0.5f)
+    val zoomed: Boolean get() = zoom > 1f || outside > 0f
+    /** L'ingrandimento è cambiato con le dita. */
+    var onZoom: () -> Unit = {}
+    /** Il dito ha spostato l'immagine ingrandita dalla fotocamera: quanto, in parti dell'immagine intera. */
+    var onDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> }
+
+    fun zoomTo(level: Float, at: PointF? = null) {
+        outside = 0f
+        zoom = level.coerceIn(1f, Magnify.MAX)
+        if (zoom <= 1f) centre.set(0.5f, 0.5f) else if (at != null) centre.set(at)
+        invalidate()
+    }
+
+    fun zoomOutside(level: Float, at: PointF) {
+        zoomTo(1f)
+        outside = level
+        outsideAt.set(at)
+    }
+
+    /** Il punto dell'immagine in mezzo allo schermo. */
+    fun middle(): PointF = when {
+        outside > 0f -> PointF(outsideAt.x, outsideAt.y)
+        target.isEmpty -> PointF(0.5f, 0.5f)
+        else -> PointF((width / 2f - target.left) / target.width(), (height / 2f - target.top) / target.height())
+    }
+
+    private var lastX = Float.NaN
+    private var lastY = 0f
+    private var gesture = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            if (outside > 0f || target.isEmpty) return true
+            val (w, h) = Anamorphic.fit(width.toFloat(), height.toFloat(), aspect())
+            // il punto fra le dita resta fra le dita
+            val px = (d.focusX - target.left) / target.width()
+            val py = (d.focusY - target.top) / target.height()
+            zoom = (zoom * d.scaleFactor).coerceIn(1f, Magnify.MAX)
+            place(d.focusX - px * w * zoom, d.focusY - py * h * zoom, w * zoom, h * zoom)
+            onZoom()
+            return true
+        }
+
+        override fun onScaleEnd(d: ScaleGestureDetector) {
+            if (outside > 0f) return
+            if (zoom < 1.1f) zoomTo(1f)
+            onZoom()
+        }
+    }).apply { isQuickScaleEnabled = false }
+
+    /** Mette l'immagine ingrandita da [left] e [top], senza lasciare vuoti ai bordi. */
+    private fun place(left: Float, top: Float, w: Float, h: Float) {
+        val x = Magnify.start(width.toFloat(), w, (width / 2f - left) / w)
+        val y = Magnify.start(height.toFloat(), h, (height / 2f - top) / h)
+        centre.set((width / 2f - x) / w, (height / 2f - y) / h)
+        target.set(x, y, x + w, y + h)
+        invalidate()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         touchX = event.x
         touchY = event.y
-        return super.onTouchEvent(event)
+        if (!zoomable || image == null) return super.onTouchEvent(event)
+        scaler.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                gesture = false
+                lastX = event.x
+                lastY = event.y
+                // ingrandita, il dito sposta l'immagine e non apre il pannello
+                if (zoomed) parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                gesture = true
+                lastX = Float.NaN
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_POINTER_UP -> lastX = Float.NaN
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && zoomed) {
+                val dx = event.x - lastX
+                val dy = event.y - lastY
+                if (lastX.isNaN()) {
+                    lastX = event.x
+                    lastY = event.y
+                } else if (gesture || abs(dx) > slop || abs(dy) > slop) {
+                    gesture = true
+                    lastX = event.x
+                    lastY = event.y
+                    if (outside > 0f) onDrag(-dx / target.width() / outside, -dy / target.height() / outside)
+                    else place(target.left + dx, target.top + dy, target.width(), target.height())
+                }
+            }
+        }
+        if (!gesture) return super.onTouchEvent(event)
+        // non era un tocco: il clic non parte
+        val cancel = MotionEvent.obtain(event)
+        cancel.action = MotionEvent.ACTION_CANCEL
+        super.onTouchEvent(cancel)
+        cancel.recycle()
+        return true
     }
 
     /** Dove si è toccato, da 0 a 1 dentro l'immagine; null se si è toccato fuori. */
     fun touched(): PointF? {
         if (image == null || !target.contains(touchX, touchY)) return null
-        return PointF((touchX - target.left) / target.width(), (touchY - target.top) / target.height())
+        val x = (touchX - target.left) / target.width()
+        val y = (touchY - target.top) / target.height()
+        return if (outside > 0f) PointF((outsideAt.x + (x - 0.5f) / outside).coerceIn(0f, 1f), (outsideAt.y + (y - 0.5f) / outside).coerceIn(0f, 1f))
+            else PointF(x, y)
     }
 
     /** Il quadratino sul punto messo a fuoco, che si stringe come sulla fotocamera; null lo toglie. */
@@ -170,7 +310,9 @@ class LiveView(context: Context) : View(context) {
         val point = focus ?: return
         val side = 26 * density * focusGrow
         path.rewind()
-        corners(target.left + target.width() * point.x, target.top + target.height() * point.y, side, side, side * 0.45f)
+        val x = if (outside > 0f) (point.x - outsideAt.x) * outside + 0.5f else point.x
+        val y = if (outside > 0f) (point.y - outsideAt.y) * outside + 0.5f else point.y
+        corners(target.left + target.width() * x, target.top + target.height() * y, side, side, side * 0.45f)
         trace(canvas, 2f, focusColor)
     }
 
@@ -226,13 +368,36 @@ class LiveView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bitmap = image ?: return
-        val (w, h) = Anamorphic.fit(width.toFloat(), height.toFloat(), aspect())
-        val left = (width - w) / 2
-        val top = (height - h) / 2
+        val (fitW, fitH) = Anamorphic.fit(width.toFloat(), height.toFloat(), aspect())
+        val w = fitW * zoom
+        val h = fitH * zoom
+        val left = Magnify.start(width.toFloat(), w, centre.x)
+        val top = Magnify.start(height.toFloat(), h, centre.y)
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
         drawGuides(canvas, w, h)
         drawFocus(canvas)
+        if (zoomed) drawMap(canvas, fitW / fitH)
+    }
+
+    /** In alto a destra, in piccolo: quale parte dell'inquadratura si sta guardando. */
+    private fun drawMap(canvas: Canvas, aspect: Float) {
+        val w = 72 * density
+        val h = w / aspect
+        val right = width - 14 * density
+        val top = covered + 14 * density
+        fun part(from: Float, to: Float) = from.coerceIn(0f, 1f) to to.coerceIn(0f, 1f)
+        val half = if (outside > 0f) 0.5f / outside else 0f
+        val (x1, x2) = if (outside > 0f) part(outsideAt.x - half, outsideAt.x + half)
+            else part(-target.left / target.width(), (width - target.left) / target.width())
+        val (y1, y2) = if (outside > 0f) part(outsideAt.y - half, outsideAt.y + half)
+            else part(-target.top / target.height(), (height - target.top) / target.height())
+        path.rewind()
+        path.addRect(right - w, top, right, top + h, Path.Direction.CW)
+        trace(canvas, 1f, 0xCCFFFFFF.toInt())
+        path.rewind()
+        path.addRect(right - w + w * x1, top + h * y1, right - w + w * x2, top + h * y2, Path.Direction.CW)
+        trace(canvas, 1.8f, SEARCHING)
     }
 
     private fun drawGuides(canvas: Canvas, w: Float, h: Float) {
@@ -242,6 +407,8 @@ class LiveView(context: Context) : View(context) {
             canvas.drawRect(target, stripes)
             canvas.restoreToCount(layer)
         }
+        // linee e mirino sono dell'inquadratura intera: su un pezzo ingrandito ingannano
+        if (zoomed) return
         val before = canvas.save()
         canvas.clipRect(dialWidth.toFloat(), covered.toFloat(), width.toFloat(), (height - coveredBelow).toFloat())
         if (lines != Lines.NONE) {

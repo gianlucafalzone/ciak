@@ -356,7 +356,7 @@ class LogicTest {
         assertEquals(listOf("0xD22C 02 01", "0xD2DC DF 01 7F 02", "0xD2C1 02 00"), wide.sent)
         assertEquals(Sony.Focus.FAILED, two.focusCheck())
         assertEquals(true, two.focusHeld)
-        assertEquals(true, "Fuoco col tocco" in two.trial())
+        assertEquals(true, "Fuoco e zoom" in two.trial())
         two.focusFree()
         assertEquals("0xD22C 01 00", wide.sent.last())
         assertEquals(false, two.focusHeld)
@@ -368,6 +368,23 @@ class LogicTest {
         assertEquals(listOf("0xD2DC 00 00 00 00"), video.sent)
         assertEquals(null, three.focusCheck())
         assertEquals(false, three.focusHeld)
+    }
+
+    @Test
+    fun magnify() {
+        // il telefono, poi la fotocamera, poi da capo
+        val cams = listOf(59, 117)
+        val steps = generateSequence(Magnify.OFF) { Magnify.next(it, cams) }.take(6).toList()
+        assertEquals(listOf("No", "2×", "4×", "Sony 5,9×", "Sony 11,7×", "No"), steps.map { Magnify.label(it) })
+        assertEquals(Magnify.OFF, Magnify.next(Magnify.Step(4f), emptyList()))
+        assertEquals(Magnify.Step(4f), Magnify.next(Magnify.Step(3.1f), cams))
+        assertEquals(Magnify.Step(1f, 59), Magnify.next(Magnify.Step(8f), cams))
+        // ingrandita non lascia vuoti ai bordi; più piccola dello spazio sta in mezzo
+        assertEquals(-1500f, Magnify.start(1000f, 4000f, 0.5f), 0.01f)
+        assertEquals(0f, Magnify.start(1000f, 4000f, 0f), 0.01f)
+        assertEquals(-3000f, Magnify.start(1000f, 4000f, 1f), 0.01f)
+        assertEquals(100f, Magnify.start(1000f, 800f, 0.9f), 0.01f)
+        assertEquals((59L shl 32) or (320L shl 16) or 240L, Ptp.magnifier(59, 0.5f, 0.5f))
     }
 
     @Test

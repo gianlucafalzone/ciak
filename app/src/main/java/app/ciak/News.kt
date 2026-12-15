@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-13", "15 dicembre 2026", "Lo zoom per mettere a fuoco a mano", listOf(
+            "A schermo intero, con la messa a fuoco manuale, <b>tocca un punto per ingrandirlo</b>; un altro tocco torna all'immagine intera.",
+            "Si ingrandisce anche <b>con due dita</b>, fino a 8 volte, o con <b>Zoom</b> nella striscia in basso. Col dito si sposta, e il " +
+                "riquadro piccolo in alto a destra dice quale parte stai guardando.",
+            "Dopo 2× e 4×, se la fotocamera lo permette, c'è lo zoom <b>Sony</b>: usa il suo ingranditore, che dovrebbe essere più nitido. È da provare.",
+            "Lo zoom cambia solo quello che vedi, non la registrazione.",
+        )),
         Entry("2026-12-15-12", "15 dicembre 2026", "I comandi del video in basso", listOf(
             "A schermo intero linee, mirino, zebra e lente stanno in una <b>striscia in basso</b>, fatta come quella dei valori in " +
                 "alto: si toccano per cambiarli.",

@@ -179,7 +179,8 @@ class CameraActivity : CiakActivity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else if (monitor != null) closeMonitor() else super.onBackPressed()
+        if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else if (zoom != Magnify.OFF) setZoom(Magnify.OFF)
+        else if (monitor != null) closeMonitor() else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -464,6 +465,7 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun switchVideo(on: Boolean) {
+        setZoom(Magnify.OFF)
         videoOn = on
         videoError = ""
         frame = null
@@ -625,7 +627,14 @@ class CameraActivity : CiakActivity() {
             isClickable = true // i tocchi non passano alla pagina sotto
         }
         val stage = SwipeLayout(this) { right -> showPanel(right) }
-        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48); setOnClickListener { tapped() } }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        monitorView = LiveView(this).apply {
+            squeeze = lens
+            covered = ui.dp(48)
+            zoomable = true
+            setOnClickListener { tapped() }
+            onZoom = { pinched() }
+            onDrag = { dx, dy -> dragZoom(dx, dy) }
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
         monitorText = ui.text("", 15f, white).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
@@ -677,6 +686,7 @@ class CameraActivity : CiakActivity() {
 
     private fun closeMonitor() {
         val root = monitor ?: return
+        setZoom(Magnify.OFF)
         monitor = null
         monitorView = null
         monitorText = null
@@ -689,6 +699,8 @@ class CameraActivity : CiakActivity() {
         infoValues.clear()
         logo = null
         focusPill = null
+        zoomPill = null
+        pills = null
         underBar = null
         under.clear()
         monitorSelector = null
@@ -723,12 +735,15 @@ class CameraActivity : CiakActivity() {
 
     private fun focusHere() {
         val s = sony ?: return
-        if (!touchFocus || !videoOn) return
-        val point = monitorView?.touched() ?: return
+        if (!videoOn) return
+        // a mano: un tocco ingrandisce quel punto, un altro torna all'immagine intera
         if (s.prop(0x500A)?.value == 1L) {
-            Toast.makeText(this, "La fotocamera è in messa a fuoco manuale: per usare il tocco metti AF-C o AF-S.", Toast.LENGTH_LONG).show()
+            if (zoom != Magnify.OFF) setZoom(Magnify.OFF)
+            else monitorView?.touched()?.let { setZoom(favourite(s), it) }
             return
         }
+        if (!touchFocus) return
+        val point = monitorView?.touched() ?: return
         main.removeCallbacks(hideFocus)
         monitorView?.showFocus(point)
         if (focusing) focusNext = point else focusOn(s, point)
@@ -790,6 +805,100 @@ class CameraActivity : CiakActivity() {
         if (sony === s && videoOn && monitor != null) focusOn(s, next)
     }
 
+    // ---- l'ingrandimento per mettere a fuoco a mano
+
+    private var zoom = Magnify.OFF
+    private var zoomPill: TextView? = null
+    private var pills: View? = null
+    /** Dove guarda l'ingranditore della fotocamera, e fin quando non badare a quello che dice (ci mette un attimo). */
+    private val zoomPoint = android.graphics.PointF(0.5f, 0.5f)
+    private var zoomWait = 0L
+    private var zoomSending = false
+
+    /** L'ultimo usato: col tocco si torna a quello. */
+    private fun favourite(s: Sony): Magnify.Step {
+        val camera = prefs.getInt("zoomCamera", 0)
+        return if (camera in s.zooms) Magnify.Step(1f, camera) else Magnify.Step(prefs.getFloat("zoom", 4f))
+    }
+
+    private fun setZoom(step: Magnify.Step, at: android.graphics.PointF? = null) {
+        if (step == zoom) return
+        val view = monitorView
+        val s = sony
+        val point = at ?: view?.middle() ?: android.graphics.PointF(0.5f, 0.5f)
+        val before = zoom
+        zoom = step
+        if (step != Magnify.OFF) prefs.edit().putFloat("zoom", if (step.camera == 0) step.level else 4f).putInt("zoomCamera", step.camera).apply()
+        if (step.camera > 0) {
+            zoomPoint.set(point)
+            view?.zoomOutside(step.camera / 10f, zoomPoint)
+            sendZoom(first = true)
+        } else {
+            view?.zoomTo(step.level, point)
+            if (before.camera > 0 && s != null) work { s.zoom(0, point.x, point.y) }
+        }
+        paintZoom()
+    }
+
+    private fun pinched() {
+        zoom = Magnify.Step(monitorView?.zoom ?: 1f)
+        paintZoom()
+    }
+
+    private fun dragZoom(dx: Float, dy: Float) {
+        if (zoom.camera == 0) return
+        val margin = 5f / zoom.camera // mezza finestra: oltre il bordo non c'è niente
+        zoomPoint.set((zoomPoint.x + dx).coerceIn(margin, 1 - margin), (zoomPoint.y + dy).coerceIn(margin, 1 - margin))
+        monitorView?.zoomOutside(zoom.camera / 10f, zoomPoint)
+        if (!zoomSending) sendZoom(first = false)
+    }
+
+    /** Manda alla fotocamera quanto e dove ingrandire; se intanto il dito si è mosso ancora, manda l'ultimo punto. */
+    private fun sendZoom(first: Boolean) {
+        val s = sony ?: return
+        val step = zoom
+        val x = zoomPoint.x
+        val y = zoomPoint.y
+        zoomSending = true
+        zoomWait = SystemClock.elapsedRealtime() + 1500
+        work {
+            var fine = false
+            try {
+                fine = s.zoom(step.camera, x, y) == Ptp.OK
+                // risponde OK anche a quello che ignora: si rilegge se ingrandisce davvero
+                if (fine && first) {
+                    fine = false
+                    for (attempt in 0 until 5) {
+                        Thread.sleep(120)
+                        s.readProps()
+                        fine = s.zoomNow == step.camera
+                        if (fine) break
+                    }
+                }
+            } finally {
+                main.post {
+                    zoomSending = false
+                    if (sony !== s || zoom != step) return@post
+                    if (!fine && first) {
+                        setZoom(Magnify.Step(Magnify.LEVELS.last()))
+                        Toast.makeText(this, "La Sony adesso non ingrandisce: lo fa il telefono.", Toast.LENGTH_LONG).show()
+                    } else if (zoomPoint.x != x || zoomPoint.y != y) sendZoom(first = false)
+                }
+            }
+        }
+    }
+
+    /** La fotocamera ha smesso da sola (il tempo dell'ingrandimento, o un suo pulsante). */
+    private fun checkZoom(s: Sony) {
+        if (zoom.camera > 0 && !zoomSending && SystemClock.elapsedRealtime() > zoomWait && s.zoomNow <= 10) setZoom(Magnify.OFF)
+    }
+
+    private fun paintZoom() {
+        zoomPill?.text = "Togli lo zoom ${Magnify.label(zoom)}"
+        zoomPill?.visibility = if (zoom != Magnify.OFF && !infoHidden) View.VISIBLE else View.GONE
+        paintUnder()
+    }
+
     private fun paintPill() {
         focusPill?.visibility = if (sony?.focusHeld == true && !infoHidden) View.VISIBLE else View.GONE
     }
@@ -813,7 +922,7 @@ class CameraActivity : CiakActivity() {
     private val infoValues = LinkedHashMap<Int, TextView>()
     /** Il logo in mezzo: apre il menu di lato, e diventa la × per chiuderlo. */
     private var logo: LogoButton? = null
-    /** La striscia in basso, come quella in alto: linee, mirino, zebra e lente, cioè quello che cambia solo sul telefono. */
+    /** La striscia in basso, come quella in alto: linee, mirino, zebra, lente e zoom, cioè quello che cambia solo sul telefono. */
     private var underBar: View? = null
     private val under = ArrayList<Item>()
     /** A destra: spariscono anche loro quando si nasconde tutto (restano il pulsante rosso e l'occhio). */
@@ -888,6 +997,7 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "LENTE", 1f) {
             setLens(Anamorphic.LENSES[(Anamorphic.LENSES.indexOf(lens) + 1) % Anamorphic.LENSES.size])
         }
+        under += stripItem(below, "ZOOM", 1f) { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
@@ -896,6 +1006,14 @@ class CameraActivity : CiakActivity() {
             setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
             contentDescription = "Togli il fuoco dal punto toccato"
             visibility = View.GONE
+        }
+        zoomPill = ui.chip("", ui.color(R.color.on_header), 0xB3060A10.toInt()) { setZoom(Magnify.OFF) }.apply {
+            setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+            visibility = View.GONE
+        }
+        pills = ui.row().apply {
+            for (pill in listOf(zoomPill, focusPill)) addView(pill, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
+                leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
         }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = strip + ui.dp(10) }) }
         paintPill()
@@ -930,7 +1048,7 @@ class CameraActivity : CiakActivity() {
         }
         margins(panel, above, below)
         margins(monitorSelector?.root, above, below)
-        margins(focusPill, 0, below + ui.dp(10))
+        margins(pills, 0, below + ui.dp(10))
         monitorView?.covered = if (infoHidden) 0 else above
         monitorView?.coveredBelow = if (infoHidden) 0 else below
     }
@@ -963,6 +1081,7 @@ class CameraActivity : CiakActivity() {
         monitorView?.covered = if (infoHidden) 0 else infoBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
         monitorView?.coveredBelow = if (infoHidden) 0 else underBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
         paintPill()
+        paintZoom()
         if (infoHidden) {
             showPanel(false)
             selecting = 0
@@ -1007,7 +1126,7 @@ class CameraActivity : CiakActivity() {
 
     /** La striscia in basso: azzurra l'icona di quello che è acceso, spento tutto grigio. */
     private fun paintUnder() {
-        if (under.isEmpty()) return
+        if (under.size < 5) return
         fun paint(item: Item, icon: Int, text: String, on: Boolean) {
             lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
             item.value.text = text
@@ -1018,6 +1137,7 @@ class CameraActivity : CiakActivity() {
         paint(under[1], R.drawable.ic_reticle, if (reticle) "Sì" else "No", reticle)
         paint(under[2], R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "No", zebra)
         paint(under[3], R.drawable.ic_lens, Anamorphic.label(lens), lens != 1f)
+        paint(under[4], R.drawable.ic_zoom, Magnify.label(zoom), zoom != Magnify.OFF)
     }
 
     /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
@@ -1034,6 +1154,7 @@ class CameraActivity : CiakActivity() {
         val left = infoLeft ?: return
         val right = infoRight ?: return
         val list = panelList ?: return
+        checkZoom(s)
         val props = liveProps(s) + listOf(0xD219, 0xD24A, 0xD249).mapNotNull { s.prop(it) }
         fun changeable(p: Ptp.Prop) = choosable(s, p) || (p.code in s.steps && !automatic(s, p.code))
         val key = props.joinToString { "${it.code}:${changeable(it)}:${automatic(s, it.code)}" }
