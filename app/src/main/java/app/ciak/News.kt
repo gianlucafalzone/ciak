@@ -11,6 +11,14 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-2", "16 dicembre 2026", "La fotocamera in verticale, tutta nuova", listOf(
+            "Col telefono dritto la Sony sta <b>tutta in una schermata</b>: il tempo, il video largo quanto lo schermo, il pulsante rosso con " +
+                "l'<b>istogramma</b> e i livelli del suono accanto, i valori, le icone e lo spazio sulla scheda.",
+            "Tocca un valore (ISO, tempo, diaframma…) e giralo sul <b>righello</b>. ISO e bilanciamento del bianco hanno il tasto <b>AUTO</b>.",
+            "Anche qui si tocca il video per mettere a fuoco e si ingrandisce con due dita. A schermo intero si va con «Intero», o girando il telefono.",
+            "In fondo c'è la barra: <b>Camera</b>, <b>Valori</b> (tutte le impostazioni e gli strumenti), <b>Progetti</b> e <b>Impostazioni</b>. " +
+                "Collegata la fotocamera, il video parte da solo; se lo spegni, la volta dopo resta spento.",
+        )),
         Entry("2026-12-16-1", "16 dicembre 2026", "I millesimi nel tempo di ripresa", listOf(
             "Mentre registri il tempo mostra anche i <b>millesimi</b>, a schermo intero e nella pagina della Sony.",
             "La fotocamera manda solo i secondi interi: i millesimi li conta il telefono, restando nel secondo che dice la Sony.",

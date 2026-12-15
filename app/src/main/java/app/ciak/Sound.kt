@@ -113,19 +113,23 @@ class Microphone(private val context: Context, private val onLevels: (FloatArray
         AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "Microfono USB"
         AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Microfono con filo"
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Microfono Bluetooth"
-        else -> "Microfono del telefono"
+        else -> PHONE
     }
 
     companion object {
         private const val RATE = 48000
+        const val PHONE = "Microfono del telefono"
 
         fun allowed(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
 }
 
-/** L'indicatore: una barra a tacche per canale, verde, gialla e rossa, col picco che resta un momento. */
-class SoundMeter(context: Context) : View(context) {
-    var title = "Microfono del telefono"
+/**
+ * L'indicatore: una barra a tacche per canale, verde, gialla e rossa, col picco che resta un momento. [compact]: prende la
+ * misura che gli si dà, con meno numeri sotto.
+ */
+class SoundMeter(context: Context, private val compact: Boolean = false) : View(context) {
+    var title = Microphone.PHONE
         set(value) { if (field != value) { field = value; contentDescription = "Livello del suono, $value"; invalidate() } }
 
     private var shown = floatArrayOf(Sound.FLOOR, Sound.FLOOR)
@@ -141,6 +145,14 @@ class SoundMeter(context: Context) : View(context) {
 
     init {
         contentDescription = "Livello del suono, $title"
+    }
+
+    /** Spento: le barre vuote e [why] al posto del nome del microfono. */
+    fun rest(why: String) {
+        title = why
+        shown.fill(Sound.FLOOR)
+        held.fill(Sound.FLOOR)
+        invalidate()
     }
 
     /** I livelli di adesso, uno per canale, in decibel. */
@@ -163,7 +175,8 @@ class SoundMeter(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension((176 * density).toInt(), (26 * density + 22 * sp).toInt() + (10 * density).toInt())
+        if (compact) setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+        else setMeasuredDimension((176 * density).toInt(), (26 * density + 22 * sp).toInt() + (10 * density).toInt())
 
     private fun color(db: Float) = when {
         db < Sound.LOUD -> 0xFF2ECC40.toInt()
@@ -172,19 +185,21 @@ class SoundMeter(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        fill.color = 0xB3060A10.toInt()
+        fill.color = if (compact) 0xFF141B27.toInt() else 0xB3060A10.toInt()
         box.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRoundRect(box, 8 * density, 8 * density, fill)
 
         text.color = 0xFFF2F5FA.toInt()
         text.textAlign = Paint.Align.LEFT
         text.textSize = 10 * sp
-        canvas.drawText(title, 10 * density, 6 * density + 9 * sp, text)
+        val room = width - 18 * density
+        text.measureText(title).let { if (it > room) text.textSize *= room / it }
+        canvas.drawText(title, 10 * density, (if (compact) 3 else 6) * density + 9 * sp, text)
 
-        val left = 22 * density
-        val right = width - 12 * density
+        val left = (if (compact) 19 else 22) * density
+        val right = width - (if (compact) 8 else 12) * density
         val span = right - left
-        var top = 11 * density + 10 * sp
+        var top = (if (compact) 7 else 11) * density + 10 * sp
         val bar = 7 * density
         val pitch = 3 * density
         text.textSize = 8 * sp
@@ -216,6 +231,11 @@ class SoundMeter(context: Context) : View(context) {
         }
         text.color = 0xFFC3CBD8.toInt()
         text.textAlign = Paint.Align.CENTER
-        for ((db, at) in Sound.TICKS) canvas.drawText(db.toInt().toString(), left + span * at, top + 8 * sp, text)
+        for ((db, at) in Sound.TICKS) if (!compact || db !in CROWDED) canvas.drawText(db.toInt().toString(), left + span * at, top + 8 * sp, text)
+    }
+
+    private companion object {
+        /** I numeri che nello stretto si toccherebbero. */
+        val CROWDED = setOf(-45f, -6f)
     }
 }

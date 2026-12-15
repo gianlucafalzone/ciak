@@ -371,6 +371,19 @@ class LogicTest {
     }
 
     @Test
+    fun histogram() {
+        // metà nera, e il resto: rosso a 128, verde a 64, blu a zero
+        val h = Histogram.of(8, 8, 1) { y, row -> row.fill(if (y < 4) 0xFF000000.toInt() else 0xFF804000.toInt()) }
+        assertEquals(1f, h[0][32], 0f)
+        assertEquals(1f, h[1][16], 0f)
+        assertEquals(0f, h[0][40], 0f)
+        // il nero è di più, ma si ferma in cima
+        assertEquals(1f, h[2][0], 0f)
+        // tutto nero: non divide per zero
+        assertEquals(1f, Histogram.of(4, 4, 2) { _, row -> row.fill(0) }[0][0], 0f)
+    }
+
+    @Test
     fun recClock() {
         val c = RecClock()
         assertEquals(0L, c.millis(5000))

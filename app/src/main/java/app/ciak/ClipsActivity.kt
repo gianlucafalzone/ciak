@@ -54,7 +54,7 @@ class ClipsActivity : CiakActivity() {
         val read = ui.card(body, "Leggi le clip")
         if (reading.isNotEmpty()) read.addView(ui.text(reading, 14.5f, ui.color(R.color.accent_text)), ui.lp(bottom = 6))
         ui.menuRow(read, "Dalla Sony col cavo", "In «MTP»: si leggono senza togliere la scheda", R.drawable.ic_usb) {
-            startActivity(Intent(this, CameraActivity::class.java))
+            startActivity(Intent(this, CameraActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         ui.menuRow(read, "Dalla scheda", "Con un lettore di schede: scegli la scheda (o la cartella CLIP)",
             R.drawable.ic_sd, divider = true) { pick() }

@@ -55,7 +55,7 @@ object Wheel {
 @SuppressLint("ViewConstructor")
 class Dial(context: Context, private val ink: Int, private val accent: Int, private val band: Int,
            private val upright: Boolean, private val onTurn: (Int) -> Unit, private val onSettle: (Int) -> Unit,
-           private val onStep: (up: Boolean) -> Unit) : View(context) {
+           private val onStep: (up: Boolean) -> Unit, private val ruler: Boolean = false) : View(context) {
 
     private val density = resources.displayMetrics.density
     /** Per le scritte: segue la grandezza scelta. */
@@ -135,7 +135,7 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
-            if (upright) MeasureSpec.getSize(heightMeasureSpec) else (78 * density).roundToInt())
+            if (upright) MeasureSpec.getSize(heightMeasureSpec) else ((if (ruler) RULER else 78) * density).roundToInt())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -156,6 +156,10 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
         if (labels.isEmpty() || length() == 0) return
         if (upright) {
             drawUpright(canvas)
+            return
+        }
+        if (ruler) {
+            drawRuler(canvas)
             return
         }
         val cx = width / 2f
@@ -196,6 +200,64 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
         arrow.lineTo(cx, top - density)
         arrow.close()
         canvas.drawPath(arrow, mark)
+    }
+
+    /** Un righello piatto: le tacche, una più lunga a ogni valore, e quello scelto nel riquadro in mezzo. */
+    private fun drawRuler(canvas: Canvas) {
+        val cx = width / 2f
+        val base = height - 8 * density
+        fun far(u: Float) = (1 - abs(u) / cx).coerceIn(0f, 1f)
+        ridge.color = ink
+        fun small(u: Float) {
+            ridge.alpha = (110 * far(u)).toInt()
+            canvas.drawLine(cx + u, base - 7 * density, cx + u, base, ridge)
+        }
+        if (endless) {
+            var k = ceil((at - cx) / notch).toInt()
+            while (k * notch <= at + cx) small(k++ * notch - at)
+        } else for (i in 1 until places.size) {
+            // fra un valore e l'altro le tacche sono divise in parti uguali
+            val wide = places[i] - places[i - 1]
+            val parts = (wide / notch).roundToInt().coerceAtLeast(1)
+            for (k in 1 until parts) (places[i - 1] + wide * k / parts - at).let { if (abs(it) < cx) small(it) }
+        }
+        val value = labels[if (endless) 0 else index]
+        style(value, 1f, 1f, width * 0.6f)
+        val size = text.textSize
+        val half = maxOf(32 * density, text.measureText(value) / 2 + 12 * density)
+        val bottom = height - 25 * density
+        val middle = (3 * density + bottom) / 2
+        fun write(label: String, u: Float) {
+            style(label, 1f, 0f, Float.MAX_VALUE)
+            // vicino al riquadro sparisce, ai bordi sfuma
+            val clear = ((abs(u) - half - text.measureText(label) / 2) / (10 * density)).coerceIn(0f, 1f)
+            text.alpha = (230 * clear * (far(u) * 2.5f).coerceAtMost(1f)).toInt()
+            canvas.drawText(label, cx + u, middle + text.textSize * 0.36f, text)
+        }
+        if (endless) {
+            write("‹", -width * 0.36f)
+            write("›", width * 0.36f)
+        } else for (i in labels.indices) {
+            val u = places[i] - at
+            if (abs(u) > cx + gap) continue
+            ridge.alpha = (230 * far(u)).toInt()
+            canvas.drawLine(cx + u, base - 13 * density, cx + u, base, ridge)
+            if (i != index) write(labels[i], u)
+        }
+        box.set(cx - half, 3 * density, cx + half, bottom)
+        drum.shader = null
+        drum.style = Paint.Style.FILL
+        drum.color = band
+        canvas.drawRoundRect(box, 5 * density, 5 * density, drum)
+        drum.style = Paint.Style.STROKE
+        drum.strokeWidth = density
+        drum.color = (ink and 0xFFFFFF) or 0x59000000
+        canvas.drawRoundRect(box, 5 * density, 5 * density, drum)
+        style(value, 1f, 1f, width * 0.6f)
+        text.textSize = size
+        text.color = ink
+        canvas.drawText(value, cx, middle + size * 0.36f, text)
+        canvas.drawLine(cx, bottom + 4 * density, cx, base, mark)
     }
 
     private fun drawUpright(canvas: Canvas) {
@@ -333,6 +395,7 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
                     event.actionMasked == MotionEvent.ACTION_CANCEL -> at
                     moved -> at - speed * 0.18f
                     // un tocco su un valore lo porta al centro
+                    ruler -> at + finger - length() / 2f
                     else -> at + radius() * asin(((finger - length() / 2f) / radius()).coerceIn(-1f, 1f))
                 }))
             }
@@ -368,8 +431,10 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
         return true
     }
 
-    private companion object {
-        const val BIG = 22f
-        const val SMALL = 15f
+    companion object {
+        /** L'altezza del righello, in dp. */
+        const val RULER = 66
+        private const val BIG = 22f
+        private const val SMALL = 15f
     }
 }

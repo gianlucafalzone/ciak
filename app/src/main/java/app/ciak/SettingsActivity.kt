@@ -103,7 +103,7 @@ class SettingsActivity : CiakActivity() {
         }
         ui.menuGap(video)
         toggle(video, "Mirino", "Gli angoli dell'inquadratura e il centro", R.drawable.ic_reticle, "reticle")
-        toggle(video, "Tocca per mettere a fuoco", "A schermo intero, in autofocus; in manuale il tocco ingrandisce", R.drawable.ic_focus, "touchFocus")
+        toggle(video, "Tocca per mettere a fuoco", "Sul video, in autofocus; in manuale il tocco ingrandisce", R.drawable.ic_focus, "touchFocus")
         toggle(video, "Bordo rosso", "Attorno all'app mentre registra", R.drawable.ic_rec, "redFrame")
         toggle(video, "Scatti della ghiera", "Una piccola vibrazione a ogni valore", R.drawable.ic_tune, "haptic")
     }

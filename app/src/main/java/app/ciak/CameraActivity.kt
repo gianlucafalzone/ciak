@@ -44,6 +44,9 @@ class CameraActivity : CiakActivity() {
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
         private const val MICROPHONE = 71
+        /** L'altezza della barra in fondo (in dp), e lo sfondo della schermata della fotocamera. */
+        private const val NAV = 62
+        private const val DECK = 0xFF070C15.toInt()
         /** Ogni quanto si riscrive il tempo mentre registra, in millesimi: circa 30 volte al secondo. */
         private const val REC_TICK = 33L
         /** Da aprire con la fotocamera finta. */
@@ -119,6 +122,7 @@ class CameraActivity : CiakActivity() {
         reticle = prefs.getBoolean("reticle", true)
         zebra = prefs.getBoolean("zebra", false)
         zebraLevel = prefs.getInt("zebraLevel", Zebra.DEFAULT)
+        deckCode = prefs.getInt("righello", 0xD21E)
     }
 
     /** L'intestazione, la pagina vuota e la ghiera in basso. */
@@ -149,13 +153,17 @@ class CameraActivity : CiakActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // collegata quella vera durante la prova: si passa a lei
-        if (trying && intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+        // dalla pagina iniziale si può tornare qui con la fotocamera ancora collegata
+        val demo = intent.getBooleanExtra(DEMO, false)
+        // collegata quella vera durante la prova, o toccato «Collega»: si passa a lei
+        if (trying && !demo) {
             disconnect()
             status = ""
+            render()
         }
+        if (demo) demo()
         // la fotocamera ricollegata mentre la schermata è aperta
-        if (sony == null && !wifiMode) connect()
+        else if (sony == null && !wifiMode) connect()
     }
 
     override fun onResume() {
@@ -166,7 +174,6 @@ class CameraActivity : CiakActivity() {
         readPrefs()
         videoView?.squeeze = lens
         monitorView?.squeeze = lens
-        paintLenses()
         paintGuides()
         renderVideo()
         sony?.let { if (it.remote) renderRec(it) }
@@ -176,15 +183,15 @@ class CameraActivity : CiakActivity() {
     }
 
     /**
-     * Girando il telefono la schermata resta la stessa (il collegamento non cade). Col video acceso, in orizzontale
-     * va a schermo intero e in verticale torna nella scheda.
+     * Girando il telefono la schermata resta la stessa (il collegamento non cade): in orizzontale il video va a schermo
+     * intero, in verticale si torna alla fotocamera con tutto sotto.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         Look.refresh(this)
-        videoView?.maxHeight = videoHeight()
         val wide = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (wide && videoOn && monitor == null) openMonitor(turn = false)
+        videoView?.maxHeight = videoHeight()
+        if (wide && deckShown) openMonitor(turn = false)
         else if (!wide && monitor != null && !monitorTurned) closeMonitor()
     }
 
@@ -192,7 +199,7 @@ class CameraActivity : CiakActivity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else if (zoom != Magnify.OFF) setZoom(Magnify.OFF)
-        else if (monitor != null) closeMonitor() else super.onBackPressed()
+        else if (monitor != null) closeMonitor() else if (listTab && deck != null) showTab(false) else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -269,7 +276,6 @@ class CameraActivity : CiakActivity() {
         render()
         work {
             begin(DemoCamera())
-            main.post { if (trying && !videoOn) switchVideo(true) }
         }
     }
 
@@ -350,7 +356,12 @@ class CameraActivity : CiakActivity() {
                 s.info.files -> "Collegata ${camera.via} in «MTP»: si leggono le clip."
                 else -> "Collegata ${camera.via}, ma la fotocamera non è né in «Remoto PC» né in «MTP»."
             }
+            listTab = false
             render()
+            if (deck != null) {
+                if (camera is DemoCamera || prefs.getBoolean("video", true)) switchVideo(true)
+                if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) openMonitor(turn = false)
+            }
             poll()
         }
     }
@@ -409,10 +420,6 @@ class CameraActivity : CiakActivity() {
 
     private var videoOn = false
     private var videoView: LiveView? = null
-    private var videoBox: LinearLayout? = null
-    /** I comandi sotto il video: ci sono quando è acceso. */
-    private var videoControls: View? = null
-    private var videoFull: View? = null
     private var videoRec: RecButton? = null
     private var videoText: TextView? = null
     private var videoButton: TextView? = null
@@ -421,6 +428,7 @@ class CameraActivity : CiakActivity() {
     private var frame: Bitmap? = null
     /** Dove va la zebra su quel fotogramma. */
     private var frameZebra: Bitmap? = null
+    private var frameColors: Array<FloatArray>? = null
     private var frameTime = 0L
     private var framePending = false
     /** Fotogrammi di fila finiti con un errore del cavo: dopo tre il video si spegne. */
@@ -428,78 +436,31 @@ class CameraActivity : CiakActivity() {
 
     private val frameTick = Runnable { nextFrame() }
 
-    /** Al massimo quattro quinti dello schermo: col telefono in orizzontale il video si vede intero. */
-    private fun videoHeight() = resources.displayMetrics.heightPixels * 4 / 5
+    /** In verticale al massimo metà dello schermo: sotto ci stanno i comandi. */
+    private fun videoHeight() = resources.displayMetrics.heightPixels / 2
 
-    private fun videoCard(body: LinearLayout) {
-        val card = ui.card(body, "Dal vivo")
-        videoBox = card
-        val white = ui.color(R.color.on_header)
-        val stage = FrameLayout(this).apply {
-            background = ui.rounded(0xFF000000.toInt(), 16)
-            clipToOutline = true
-        }
-        videoView = LiveView(this).apply {
-            maxHeight = videoHeight()
-            squeeze = lens
-            setOnClickListener { if (videoOn) openMonitor(turn = true) else switchVideo(true) }
-        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.wrap)) }
-        val middle = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        videoText = ui.text("", 13.5f, white).apply {
-            gravity = Gravity.CENTER
-            setPadding(ui.dp(20), 0, ui.dp(20), 0)
-        }.also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
-        videoButton = ui.button("Accendi il video") { switchVideo(true) }
-            .also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(12) }) }
-        stage.addView(middle, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER))
-        videoFull = ui.iconButton(R.drawable.ic_fullscreen, white, 0x80000000.toInt(), 40) { openMonitor(turn = true) }
-            .apply { contentDescription = "Schermo intero" }
-            .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.BOTTOM or Gravity.END).apply {
-                rightMargin = ui.dp(20); bottomMargin = ui.dp(20) }) } // dentro l'angolo del mirino
-        card.addView(stage, ui.lp(bottom = 12))
-        shutterRow(card, power = true)
-        val controls = ui.column()
-        ui.label(controls, "Lente anamorfica · cambia solo quello che vedi, non la registrazione")
-        val lenses = ui.row()
-        lensChips(cardLenses, 14f) { chip -> lenses.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
-            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
-        controls.addView(lenses, ui.lp(bottom = 4))
-        ui.label(controls, "Sopra l'immagine")
-        val guides = ui.row()
-        guideChips(cardGuides, 14f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
-            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
-        controls.addView(guides, ui.lp(bottom = 4))
-        val level = ui.row().apply { setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(12)) }
-        level.addView(ui.text("Zebra da", 14f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
-        cardZebra = ui.text("", 17f, bold = true).also { level.addView(it, LinearLayout.LayoutParams(0, ui.wrap, 1f)) }
-        level.addView(opens(R.color.muted), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
-        ui.touchable(level, 12)
-        level.setOnClickListener { select(ZEBRA) }
-        controls.addView(level, ui.lp())
-        cardZebraRow = level
-        card.addView(controls, ui.lp())
-        videoControls = controls
-        paintLenses()
-        paintGuides()
-        renderVideo()
-        sony?.let { renderRec(it) }
-    }
+    /** Il video dove si tocca adesso: a schermo intero o nella schermata verticale. */
+    private val aimed: LiveView? get() = monitorView ?: videoView
 
-    /** I pulsanti come sulla fotocamera: il video (col cavo, [power]), la registrazione e la foto. */
-    private fun shutterRow(card: LinearLayout, power: Boolean) {
+    /** Col Wi-Fi non c'è il video: solo la registrazione e la foto. */
+    private fun shutterRow(card: LinearLayout) {
         val ink = ui.color(R.color.ink)
-        val quiet = ui.color(R.color.selected)
         val row = ui.row().apply { gravity = Gravity.CENTER }
-        fun side(view: View) = row.addView(view, LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
-        if (power) side(ui.iconButton(R.drawable.ic_power, ink, quiet, 52) { switchVideo(!videoOn) }
-            .apply { contentDescription = "Accendi o spegni il video" })
-        else side(View(this))
+        row.addView(View(this), LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
         videoRec = recButton(ink).also {
             row.addView(it, LinearLayout.LayoutParams(ui.dp(76), ui.dp(76)).apply { leftMargin = ui.dp(34); rightMargin = ui.dp(34) })
         }
-        side(ui.iconButton(R.drawable.ic_camera, ink, quiet, 52) { command("Scattata") { it.photo() } }
-            .apply { contentDescription = "Scatta una foto" })
+        row.addView(ui.iconButton(R.drawable.ic_camera, ink, ui.color(R.color.selected), 52) { takePhoto() }
+            .apply { contentDescription = "Scatta una foto" }, LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
         card.addView(row, ui.lp(top = 4, bottom = 8))
+    }
+
+    private fun takePhoto() = command("Scattata") { it.photo() }
+
+    /** Il pulsante del video: la scelta vale anche per la volta dopo. */
+    private fun toggleVideo() {
+        prefs.edit().putBoolean("video", !videoOn).apply()
+        switchVideo(!videoOn)
     }
 
     private fun switchVideo(on: Boolean) {
@@ -508,9 +469,11 @@ class CameraActivity : CiakActivity() {
         videoError = ""
         frame = null
         frameZebra = null
+        frameColors = null
         frameErrors = 0
         frameTime = SystemClock.elapsedRealtime()
         renderVideo()
+        paintUnder()
         nextFrame()
     }
 
@@ -521,20 +484,443 @@ class CameraActivity : CiakActivity() {
             videoError.isNotEmpty() -> videoError
             !videoOn -> ""
             late -> "La fotocamera non manda l'immagine (${sony?.liveProblem.orEmpty().ifEmpty { "nessuna risposta" }}). " +
-                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto (negli Strumenti)."
+                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto (in Valori, Strumenti)."
             picture == null -> "Aspetto l'immagine…"
             else -> ""
         }
         val stripes = if (zebra) frameZebra else null
-        videoView?.show(picture, stripes)
-        videoFull?.visibility = if (picture != null) View.VISIBLE else View.GONE
         // mentre si guarda lo schermo non si spegne
-        videoBox?.keepScreenOn = videoOn
-        videoControls?.visibility = if (videoOn) View.VISIBLE else View.GONE
-        videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
-        put(videoText, message.ifEmpty { if (videoOn) "" else "Quello che la fotocamera sta inquadrando" })
+        deck?.keepScreenOn = videoOn
+        if (monitor == null) {
+            videoView?.show(picture, stripes)
+            histogram?.show(frameColors)
+            videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
+            put(videoText, message.ifEmpty { if (videoOn) "" else "Il video è spento" })
+            return
+        }
         monitorView?.show(picture, stripes)
         put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
+    }
+
+    // ---- in verticale: la fotocamera sta tutta in una schermata, e sotto c'è la barra per passare al resto
+
+    /** La schermata della fotocamera: tempo, video, registrazione, valori, icone e righello. Scura nei due temi. */
+    private var deck: View? = null
+    private var nav: View? = null
+    private val navItems = ArrayList<Pair<android.widget.ImageView, TextView>>()
+    /** È aperta la scheda «Valori» (la pagina con tutte le impostazioni) e non la fotocamera. */
+    private var listTab = false
+    private val deckShown: Boolean get() = deck != null && monitor == null && !listTab
+
+    private var deckTime: TextView? = null
+    private var deckShutter: View? = null
+    private var histogram: HistogramView? = null
+    private var deckMeter: SoundMeter? = null
+    private var deckFocus: View? = null
+    private var deckZoom: TextView? = null
+    private var deckRow: LinearLayout? = null
+    private var deckKey = ""
+    private val deckValues = LinkedHashMap<Int, TextView>()
+    private val deckTools = ArrayList<Pair<android.widget.ImageView, TextView>>()
+    private var deckSelector: Selector? = null
+    /** Al posto del righello, quando quel valore non si può cambiare. */
+    private var deckNote: TextView? = null
+    private var deckAuto: TextView? = null
+    private var deckSpace: TextView? = null
+    private var deckSpaceName: TextView? = null
+    private var deckBattery: TextView? = null
+    private var deckBar: android.widget.ProgressBar? = null
+
+    /** Il valore che sta sul righello; con [deckZebra] c'è la soglia della zebra, e poi si torna a lui. */
+    private var deckCode = 0xD21E
+    private var deckZebra = false
+    /** L'ultimo valore scelto a mano, per quando si toglie AUTO. */
+    private val manual = HashMap<Int, Long>()
+
+    private val onDeck = listOf(Info(0xD286, "FPS", 0.8f), Info(0xD0D0, "FPS", 0.8f), Info(0xD20D, "TEMPO", 1f), Info(0x5007, "DIAFR.", 0.95f),
+        Info(0xD21E, "ISO", 1f), Info(0x5010, "EV", 0.85f), Info(0x5005, "WB", 1.2f), Info(0xD23F, "PROFILO", 1.35f))
+
+    private fun dropDeck() {
+        for (view in listOfNotNull(deck, nav)) (view.parent as? ViewGroup)?.removeView(view)
+        deck = null
+        nav = null
+        navItems.clear()
+        videoView = null
+        videoText = null
+        videoButton = null
+        deckTime = null
+        deckShutter = null
+        histogram = null
+        deckMeter = null
+        deckFocus = null
+        deckZoom = null
+        deckRow = null
+        deckKey = ""
+        deckValues.clear()
+        deckTools.clear()
+        deckSelector = null
+        deckNote = null
+        deckAuto = null
+        deckSpace = null
+        deckSpaceName = null
+        deckBattery = null
+        deckBar = null
+    }
+
+    private fun buildDeck() {
+        val white = ui.color(R.color.on_header)
+        val muted = ui.color(R.color.on_header_muted)
+        val root = ui.column().apply {
+            setBackgroundColor(DECK)
+            isClickable = true
+        }
+        // in alto il tempo
+        val top = FrameLayout(this)
+        deckTime = ui.text("", 24f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+            fontFeatureSettings = "tnum"
+        }.also { top.addView(it, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER_VERTICAL)) }
+        if (trying) top.addView(ui.chip("Prova", ui.color(R.color.on_header), ui.color(R.color.on_header_chip)) { demoMenu() }.apply {
+            contentDescription = "È una prova: foto, video o esci"
+        }, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = ui.dp(12) })
+        root.addView(top, ui.lp(height = ui.dp(52)))
+
+        val content = ui.column()
+        if (error.isNotEmpty()) content.addView(ui.text(error, 13.5f, ui.color(R.color.badge)).apply {
+            setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(8)) }, ui.lp())
+        content.addView(deckStage(white), ui.lp())
+
+        // l'istogramma, il pulsante e il suono
+        val middle = ui.row().apply { setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)) }
+        histogram = HistogramView(this).also { middle.addView(it, LinearLayout.LayoutParams(0, ui.dp(54), 1f)) }
+        val buttons = FrameLayout(this)
+        videoRec = recButton(white).also { buttons.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        deckShutter = ui.iconButton(R.drawable.ic_camera, DECK, white, 64) { takePhoto() }.apply {
+            contentDescription = "Scatta una foto"
+            visibility = View.GONE
+        }.also { buttons.addView(it, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.CENTER)) }
+        middle.addView(buttons, LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { leftMargin = ui.dp(12); rightMargin = ui.dp(12) })
+        deckMeter = SoundMeter(this, compact = true).apply { setOnClickListener { switchSound() } }
+            .also { middle.addView(it, LinearLayout.LayoutParams(0, ui.dp(54), 1f)) }
+        content.addView(middle, ui.lp())
+
+        // i valori: si tocca quello da cambiare, e va sul righello
+        deckRow = ui.row().apply { setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(6)) }.also { content.addView(it, ui.lp()) }
+
+        // le icone: quello che cambia solo sul telefono
+        val tools = ui.row().apply { setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(6)) }
+        val taps: List<() -> Unit> = listOf(nextLines, switchReticle, switchZebra, nextLens, nextZoom, { openMonitor(turn = true) }, { toggleVideo() })
+        for (tap in taps) deckTools += iconItem(tools, 22, 10f, tap)
+        content.addView(tools, ui.lp())
+        content.addView(deckRuler(white, muted), ui.lp())
+
+        content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        content.addView(deckCard(white, muted), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = ui.dp(14)
+            bottomMargin = ui.dp(14)
+        })
+        content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        // con le scritte grandi o un telefono piccolo si scorre
+        root.addView(android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            addView(content, ViewGroup.LayoutParams(ui.match, ui.wrap))
+        }, LinearLayout.LayoutParams(ui.match, 0, 1f))
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val (above, below) = ui.bars(insets)
+            v.setPadding(0, above, 0, below + ui.dp(NAV))
+            insets
+        }
+        root.setPadding(0, 0, 0, ui.dp(NAV))
+
+        // sopra la pagina, sotto la ghiera e lo schermo intero
+        val area = findViewById<View>(android.R.id.content) as ViewGroup
+        area.addView(root, 1, FrameLayout.LayoutParams(ui.match, ui.match))
+        deck = root
+        nav = navBar(muted).also { area.addView(it, 2, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM)) }
+        area.requestApplyInsets()
+        showTab(listTab)
+        paintGuides()
+        renderVideo()
+        paintPill()
+        paintZoom()
+        hear()
+    }
+
+    /** Il video, largo quanto lo schermo: un tocco mette a fuoco, due dita ingrandiscono. */
+    private fun deckStage(white: Int): View {
+        val stage = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        videoView = LiveView(this).apply {
+            maxHeight = videoHeight()
+            squeeze = lens
+            zoomable = true
+            setOnClickListener { tapped() }
+            onZoom = { pinched() }
+            onDrag = { dx, dy -> dragZoom(dx, dy) }
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.wrap)) }
+        val middle = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        videoText = ui.text("", 13.5f, white).apply {
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        }.also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
+        videoButton = ui.button("Accendi il video") { toggleVideo() }
+            .also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(12) }) }
+        stage.addView(middle, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER))
+        deckFocus = focusChip()
+        deckZoom = zoomChip()
+        val pills = ui.row()
+        for (pill in listOf(deckZoom, deckFocus)) pills.addView(pill, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
+            leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
+        stage.addView(pills, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.dp(8) })
+        return stage
+    }
+
+    /** Il righello col valore scelto in mezzo; a sinistra la sua icona, a destra AUTO per quelli che ce l'hanno. */
+    private fun deckRuler(white: Int, muted: Int): View {
+        val row = ui.row().apply { setBackgroundColor(0xFF0F1622.toInt()) }
+        val icon = android.widget.ImageView(this).apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.accent))
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+        }
+        row.addView(icon, LinearLayout.LayoutParams(ui.dp(46), ui.match))
+        fun edge() = row.addView(View(this).apply { setBackgroundColor(DECK) }, LinearLayout.LayoutParams(ui.dp(1), ui.match))
+        edge()
+        val sel = Selector(row, icon, TextView(this), TextView(this))
+        sel.dial = Dial(this, white, ui.color(R.color.accent), DECK, upright = false,
+            onTurn = { turned(sel.code, it, stopped = false) },
+            onSettle = { turned(sel.code, it, stopped = true); renderDial() },
+            onStep = { up -> stepped(sel.code, up) }, ruler = true)
+        val place = FrameLayout(this)
+        place.addView(sel.dial, FrameLayout.LayoutParams(ui.match, ui.wrap))
+        deckNote = ui.text("", 13.5f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(10), 0, ui.dp(10), 0)
+        }.also { place.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        row.addView(place, LinearLayout.LayoutParams(0, ui.dp(Dial.RULER), 1f))
+        deckAuto = ui.text("AUTO", 12f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleAuto() }
+        }.also { row.addView(it, LinearLayout.LayoutParams(ui.dp(54), ui.match)) }
+        deckSelector = sel
+        return row
+    }
+
+    /** Quanto spazio resta sulla scheda e quanta batteria. */
+    private fun deckCard(white: Int, muted: Int): View {
+        val card = ui.row().apply {
+            background = ui.rounded(0xFF141B27.toInt(), 10)
+            setPadding(ui.dp(14), ui.dp(10), ui.dp(16), ui.dp(10))
+        }
+        fun icon(image: Int, left: Int) = card.addView(android.widget.ImageView(this).apply {
+            setImageResource(image)
+            imageTintList = android.content.res.ColorStateList.valueOf(muted)
+        }, LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)).apply { leftMargin = ui.dp(left); rightMargin = ui.dp(10) })
+        icon(R.drawable.ic_sd, 0)
+        val space = ui.column()
+        deckSpace = ui.text("", 15f, white, bold = true).also { space.addView(it) }
+        deckSpaceName = ui.text("", 11f, muted).also { space.addView(it) }
+        card.addView(space, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+        icon(R.drawable.ic_battery, 20)
+        val power = ui.column()
+        deckBattery = ui.text("", 15f, white, bold = true).also { power.addView(it) }
+        deckBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.accent))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x40FFFFFF)
+        }.also { power.addView(it, LinearLayout.LayoutParams(ui.dp(64), ui.dp(12))) }
+        card.addView(power, LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+        return card
+    }
+
+    /** Un'icona con la sua scritta sotto. */
+    private fun iconItem(into: LinearLayout, size: Int, text: Float, tap: () -> Unit): Pair<android.widget.ImageView, TextView> {
+        val item = ui.column().apply {
+            gravity = Gravity.CENTER
+            setPadding(0, ui.dp(7), 0, ui.dp(5))
+            setOnClickListener { tap() }
+        }
+        val icon = android.widget.ImageView(this)
+        item.addView(icon, LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
+        val label = ui.text("", text, bold = true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(7, text.toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        item.addView(label, LinearLayout.LayoutParams(ui.match, ui.dp(17)))
+        into.addView(item, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(2); rightMargin = ui.dp(2) })
+        return icon to label
+    }
+
+    private fun navBar(muted: Int): View {
+        val bar = ui.row().apply {
+            setBackgroundColor(0xFF04070D.toInt())
+            isClickable = true
+        }
+        val row = ui.row().apply { setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4)) }
+        val tabs = listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Camera", R.drawable.ic_videocam) { showTab(false) },
+            Triple("Valori", R.drawable.ic_tune) { showTab(true) },
+            // la fotocamera resta collegata sotto: da lì «Collega» (o la freccia di Android) torna qui
+            Triple("Progetti", R.drawable.ic_movie) {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) },
+            Triple("Impostazioni", R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) },
+        )
+        navItems.clear()
+        for ((name, image, tap) in tabs) navItems += iconItem(row, 24, 11f, tap).also { (icon, label) ->
+            icon.setImageResource(image)
+            icon.imageTintList = android.content.res.ColorStateList.valueOf(muted)
+            label.text = name
+            label.setTextColor(muted)
+        }
+        bar.addView(row, LinearLayout.LayoutParams(0, ui.dp(NAV), 1f))
+        bar.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(0, 0, 0, ui.bars(insets).second)
+            insets
+        }
+        return bar
+    }
+
+    /** Passa dalla fotocamera alla pagina coi valori e ritorno. */
+    private fun showTab(list: Boolean) {
+        val back = listTab && !list
+        listTab = list
+        selecting = 0
+        deck?.visibility = if (list) View.GONE else View.VISIBLE
+        showPage(deck == null || list)
+        navItems.forEachIndexed { i, (icon, label) ->
+            if (i > 1) return@forEachIndexed
+            val on = (i == 1) == list
+            val tint = ui.color(if (on) R.color.accent else R.color.on_header_muted)
+            icon.imageTintList = android.content.res.ColorStateList.valueOf(tint)
+            label.setTextColor(tint)
+            (icon.parent as View).background = if (on) ui.rounded(0x263DA9FF, 10) else null
+        }
+        renderSelector()
+        hear()
+        if (back) {
+            frameTime = SystemClock.elapsedRealtime()
+            nextFrame()
+        }
+    }
+
+    /** Si vede la pagina, oppure la fotocamera che è scura: cambia anche il colore delle icone di Android in alto. */
+    @Suppress("DEPRECATION")
+    private fun showPage(shown: Boolean) {
+        (page.body.parent.parent as View).visibility = if (shown) View.VISIBLE else View.GONE
+        val light = shown && android.graphics.Color.luminance(ui.color(R.color.bg)) > 0.5f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            // sotto c'è sempre la barra scura, quando c'è la fotocamera
+            val bottom = if (light && deck == null) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0
+            window.insetsController?.setSystemBarsAppearance((if (light) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0) or bottom, both)
+        } else {
+            val both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val bottom = if (light && deck == null) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+            val decor = window.decorView
+            decor.systemUiVisibility = decor.systemUiVisibility and both.inv() or (if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0) or bottom
+        }
+    }
+
+    /** I valori, lo spazio e la batteria; la fila si rifà solo se cambia quali ci sono. */
+    private fun renderDeck(s: Sony) {
+        val row = deckRow ?: return
+        val props = liveProps(s)
+        val key = onDeck.filter { i -> props.any { it.code == i.code } }.joinToString { "${it.code}" }
+        if (key != deckKey) {
+            deckKey = key
+            deckValues.clear()
+            row.removeAllViews()
+            for (info in onDeck) if (props.any { it.code == info.code }) deckValues[info.code] = stripItem(row, info.label, info.weight) { select(info.code) }.value
+        }
+        for (p in props) deckValues[p.code]?.let { view -> Ptp.brief(p).let { if (view.text.toString() != it) view.text = it } }
+        val battery = s.prop(0xD218) ?: s.prop(0x5001)
+        (deckBattery?.parent as? View)?.visibility = if (battery != null) View.VISIBLE else View.INVISIBLE
+        if (battery != null) {
+            deckBattery?.text = Ptp.brief(battery)
+            deckBar?.progress = battery.value.toInt().coerceIn(0, 100)
+        }
+    }
+
+    /** Il righello: il valore scelto, o perché non si può cambiare. */
+    private fun renderDial() {
+        val sel = deckSelector ?: return
+        val s = sony ?: return
+        if (!deckShown) return
+        val props = liveProps(s)
+        // i fotogrammi sono in due impostazioni: c'è quella che si può cambiare
+        if (deckCode == 0xD286 || deckCode == 0xD0D0) props.find { it.code == 0xD286 || it.code == 0xD0D0 }?.let { deckCode = it.code }
+        val code = if (deckZebra) ZEBRA else deckCode
+        val source = source(code)
+        sel.dial.visibility = if (source != null) View.VISIBLE else View.GONE
+        if (source == null) {
+            sel.code = 0
+            val name = Ptp.propNames[code] ?: Ptp.hex(code)
+            sel.icon.setImageResource(infoIcon(code))
+            put(deckNote, when {
+                props.none { it.code == code } -> "$name: la fotocamera adesso non lo dà"
+                automatic(s, code) -> "$name: adesso lo decide la fotocamera"
+                else -> "$name: adesso non si può cambiare"
+            })
+        } else {
+            put(deckNote, "")
+            if (sel.code != code || !sel.dial.busy) {
+                sel.code = code
+                sel.icon.setImageResource(source.icon)
+                sel.name.text = source.name
+                sel.value.text = source.value
+                sel.dial.contentDescription = source.name
+                sel.dial.isHapticFeedbackEnabled = prefs.getBoolean("haptic", true)
+                if (source.short != null) sel.dial.set(source.short, source.index) else sel.dial.endless(source.value)
+            }
+        }
+        val auto = autoValue(code)
+        deckAuto?.visibility = if (auto != null) View.VISIBLE else View.GONE
+        val on = auto != null && props.find { it.code == code }?.value == auto
+        deckAuto?.setBackgroundColor(if (on) ui.color(R.color.primary) else 0xFF1B2433.toInt())
+        deckAuto?.setTextColor(ui.color(if (on) R.color.on_primary else R.color.on_header))
+        deckAuto?.contentDescription = "${source?.name.orEmpty()} automatico: ${if (on) "sì" else "no"}"
+        deckValues.forEach { (c, view) ->
+            view.setTextColor(ui.color(if (c == code) R.color.accent else if (automatic(s, c)) R.color.on_header_muted else R.color.on_header)) }
+    }
+
+    /** Il valore «automatico» di un'impostazione, se la fotocamera lo lascia scegliere. */
+    private fun autoValue(code: Int): Long? {
+        val s = sony ?: return null
+        val auto = when (code) {
+            0xD21E -> 0xFFFFFFL
+            0x5005 -> 2L
+            else -> return null
+        }
+        return auto.takeIf { s.prop(code)?.let { p -> choosable(s, p) && auto in p.choices } == true }
+    }
+
+    private fun toggleAuto() {
+        val s = sony ?: return
+        val auto = autoValue(deckCode) ?: return
+        val p = liveProps(s).find { it.code == deckCode } ?: return
+        val target = if (p.value != auto) auto.also { manual[p.code] = p.value } else {
+            val others = p.choices.filter { it != auto }
+            manual[p.code]?.takeIf { it in others } ?: (if (p.code == 0xD21E) others.minByOrNull { kotlin.math.abs(it - 800) } else others.find { it == 4L } ?: others.firstOrNull())
+                ?: return
+        }
+        turned(p.code, p.choices.indexOf(target), stopped = true)
+        renderDial()
+    }
+
+    private fun demoMenu() {
+        val s = sony ?: return
+        val camera = s.camera as? DemoCamera ?: return
+        AlertDialog.Builder(this)
+            .setTitle("È una prova")
+            .setItems(arrayOf(if (camera.photo) "Passa al video" else "Passa alle foto", "Esci dalla prova")) { _, i ->
+                if (i == 1) endDemo() else {
+                    camera.photo = !camera.photo
+                    reread(s) { render() }
+                }
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     /** Cambia la scritta solo se è diversa (si passa di qui a ogni fotogramma); vuota, sparisce. */
@@ -548,35 +934,13 @@ class CameraActivity : CiakActivity() {
 
     /** Quanto allargare il video: 1 (lente normale), 1,33 o 1,6; si ricorda per la volta dopo. */
     private var lens = 1f
-    private val cardLenses = ArrayList<TextView>()
-
-    private fun lensChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
-        into.clear()
-        for (value in Anamorphic.LENSES) {
-            val chip = ui.chip(Anamorphic.label(value), 0, 0) { setLens(value) }.apply {
-                textSize = size
-                gravity = Gravity.CENTER
-                setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
-            }
-            into += chip
-            add(chip)
-        }
-    }
+    private val nextLens = { setLens(Anamorphic.LENSES[(Anamorphic.LENSES.indexOf(lens) + 1) % Anamorphic.LENSES.size]) }
 
     private fun setLens(value: Float) {
         lens = value
         prefs.edit().putFloat("lens", value).apply()
         videoView?.squeeze = value
         monitorView?.squeeze = value
-        paintLenses()
-    }
-
-    private fun paintLenses() {
-        cardLenses.forEachIndexed { i, chip ->
-            val on = Anamorphic.LENSES[i] == lens
-            chip.setTextColor(ui.color(if (on) R.color.on_primary else R.color.ink))
-            chip.background = ui.rounded(ui.color(if (on) R.color.primary else R.color.selected), 16)
-        }
         paintUnder()
     }
 
@@ -587,9 +951,6 @@ class CameraActivity : CiakActivity() {
     /** La legge anche il thread di lavoro, che la calcola su ogni fotogramma. */
     @Volatile private var zebra = false
     @Volatile private var zebraLevel = Zebra.DEFAULT
-    private val cardGuides = ArrayList<TextView>()
-    private var cardZebra: TextView? = null
-    private var cardZebraRow: View? = null
     private var panelZebra: TextView? = null
 
     private val nextLines = { lines = lines.next(); saveGuides() }
@@ -597,24 +958,14 @@ class CameraActivity : CiakActivity() {
     /** Accendendo la zebra si apre subito la ghiera della soglia, spegnendola si chiude. */
     private val switchZebra = {
         zebra = !zebra
-        if (zebra != (selecting == ZEBRA)) select(ZEBRA)
+        if (deckShown) {
+            deckZebra = zebra
+            renderDial()
+        } else if (zebra != (selecting == ZEBRA)) select(ZEBRA)
         saveGuides()
     }
 
     private fun linesIcon() = if (lines == Lines.THIRDS) R.drawable.ic_thirds else R.drawable.ic_lines
-
-    private fun guideChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
-        into.clear()
-        for (tap in listOf(nextLines, switchReticle, switchZebra)) {
-            val chip = ui.chip("", 0, 0) { tap() }.apply {
-                textSize = size
-                gravity = Gravity.CENTER
-                setPadding(ui.dp(9), ui.dp(8), ui.dp(9), ui.dp(8))
-            }
-            into += chip
-            add(chip)
-        }
-    }
 
     private fun saveGuides() {
         prefs.edit().putInt("lines", lines.ordinal).putBoolean("reticle", reticle)
@@ -624,19 +975,7 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun paintGuides() {
-        val labels = listOf(lines.label, "Mirino", if (zebra) "Zebra $zebraLevel%" else "Zebra")
-        val on = listOf(lines != Lines.NONE, reticle, zebra)
-        val icons = listOf(linesIcon(), R.drawable.ic_reticle, R.drawable.ic_zebra)
-        cardGuides.forEachIndexed { i, chip ->
-            val color = ui.color(if (on[i]) R.color.on_primary else R.color.ink)
-            chip.text = labels[i]
-            chip.setTextColor(color)
-            lead(chip, icons[i], color, 15, 5)
-            chip.background = ui.rounded(ui.color(if (on[i]) R.color.primary else R.color.selected), 16)
-        }
         paintUnder()
-        cardZebra?.text = "$zebraLevel%"
-        cardZebraRow?.visibility = if (zebra) View.VISIBLE else View.GONE
         panelZebra?.text = if (zebra) "$zebraLevel%" else "Spenta"
         for (view in listOf(videoView, monitorView)) {
             view?.lines = lines
@@ -657,6 +996,8 @@ class CameraActivity : CiakActivity() {
     /** Il video a schermo intero coi comandi a destra, come su una fotocamera; [turn]: mette lui in orizzontale. */
     private fun openMonitor(turn: Boolean) {
         if (monitor != null || sony == null) return
+        setZoom(Magnify.OFF)
+        selecting = 0
         monitorTurned = turn
         val white = ui.color(R.color.on_header)
         val glass = ui.color(R.color.on_header_chip)
@@ -695,7 +1036,7 @@ class CameraActivity : CiakActivity() {
         space()
         monitorRec = recButton(white).also { side.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68))) }
         space()
-        val power = ui.iconButton(R.drawable.ic_power, white, glass) { switchVideo(!videoOn) }.apply { contentDescription = "Accendi o spegni il video" }
+        val power = ui.iconButton(R.drawable.ic_power, white, glass) { toggleVideo() }.apply { contentDescription = "Accendi o spegni il video" }
         side.addView(power)
         sideExtras = listOf(exit, power)
         root.addView(side, LinearLayout.LayoutParams(ui.dp(92), ui.match))
@@ -714,7 +1055,6 @@ class CameraActivity : CiakActivity() {
         root.requestApplyInsets()
         bars(false)
         if (turn) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        paintLenses()
         paintGuides()
         renderVideo()
         renderInfoVisibility()
@@ -740,7 +1080,6 @@ class CameraActivity : CiakActivity() {
         zoomPill = null
         pills = null
         meter = null
-        hear()
         underBar = null
         under.clear()
         monitorSelector = null
@@ -755,7 +1094,11 @@ class CameraActivity : CiakActivity() {
         bars(true)
         if (monitorTurned) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         monitorTurned = false
+        selecting = 0
         renderSelector()
+        hear()
+        paintPill()
+        renderVideo()
     }
 
     // ---- la messa a fuoco col tocco
@@ -766,11 +1109,11 @@ class CameraActivity : CiakActivity() {
     private var focusing = false
     /** Un altro tocco mentre la fotocamera sta ancora cercando: si fa appena si libera. */
     private var focusNext: android.graphics.PointF? = null
-    private val hideFocus = Runnable { monitorView?.showFocus(null) }
+    private val hideFocus = Runnable { aimed?.showFocus(null) }
 
     /** Un tocco sull'immagine: chiude quello che è aperto, se no mette a fuoco lì. */
     private fun tapped() {
-        if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else focusHere()
+        if (monitor != null && selecting != 0) select(0) else if (panelOpen) showPanel(false) else focusHere()
     }
 
     private fun focusHere() {
@@ -779,13 +1122,13 @@ class CameraActivity : CiakActivity() {
         // a mano: un tocco ingrandisce quel punto, un altro torna all'immagine intera
         if (s.prop(0x500A)?.value == 1L) {
             if (zoom != Magnify.OFF) setZoom(Magnify.OFF)
-            else monitorView?.touched()?.let { setZoom(favourite(s), it) }
+            else aimed?.touched()?.let { setZoom(favourite(s), it) }
             return
         }
         if (!touchFocus) return
-        val point = monitorView?.touched() ?: return
+        val point = aimed?.touched() ?: return
         main.removeCallbacks(hideFocus)
-        monitorView?.showFocus(point)
+        aimed?.showFocus(point)
         if (focusing) focusNext = point else focusOn(s, point)
     }
 
@@ -801,7 +1144,7 @@ class CameraActivity : CiakActivity() {
                     paintPill()
                     if (answer == Ptp.OK) main.postDelayed({ focusLook(s) }, 120)
                     else {
-                        monitorView?.showFocus(null)
+                        aimed?.showFocus(null)
                         Toast.makeText(this, "La fotocamera non mette a fuoco col tocco: risponde ${Ptp.hex(answer)}", Toast.LENGTH_LONG).show()
                         focusDone(s)
                     }
@@ -827,7 +1170,7 @@ class CameraActivity : CiakActivity() {
                         return@post
                     }
                     result?.let { r ->
-                        if (focusNext == null) monitorView?.focusResult(r)
+                        if (focusNext == null) aimed?.focusResult(r)
                         if (s.areaStuck) Toast.makeText(this, "L'area di messa a fuoco copre tutta l'immagine: sulla fotocamera scegli «Spot».",
                             Toast.LENGTH_LONG).show()
                         if (!s.focusHeld) main.postDelayed(hideFocus, 2500)
@@ -842,7 +1185,7 @@ class CameraActivity : CiakActivity() {
         focusing = false
         val next = focusNext ?: return
         focusNext = null
-        if (sony === s && videoOn && monitor != null) focusOn(s, next)
+        if (sony === s && videoOn && aimed != null) focusOn(s, next)
     }
 
     // ---- l'ingrandimento per mettere a fuoco a mano
@@ -863,7 +1206,7 @@ class CameraActivity : CiakActivity() {
 
     private fun setZoom(step: Magnify.Step, at: android.graphics.PointF? = null) {
         if (step == zoom) return
-        val view = monitorView
+        val view = aimed
         val s = sony
         val point = at ?: view?.middle() ?: android.graphics.PointF(0.5f, 0.5f)
         val before = zoom
@@ -881,7 +1224,7 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun pinched() {
-        zoom = Magnify.Step(monitorView?.zoom ?: 1f)
+        zoom = Magnify.Step(aimed?.zoom ?: 1f)
         paintZoom()
     }
 
@@ -889,7 +1232,7 @@ class CameraActivity : CiakActivity() {
         if (zoom.camera == 0) return
         val margin = 5f / zoom.camera // mezza finestra: oltre il bordo non c'è niente
         zoomPoint.set((zoomPoint.x + dx).coerceIn(margin, 1 - margin), (zoomPoint.y + dy).coerceIn(margin, 1 - margin))
-        monitorView?.zoomOutside(zoom.camera / 10f, zoomPoint)
+        aimed?.zoomOutside(zoom.camera / 10f, zoomPoint)
         if (!zoomSending) sendZoom(first = false)
     }
 
@@ -934,16 +1277,24 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun paintZoom() {
-        zoomPill?.text = "Togli lo zoom ${Magnify.label(zoom)}"
-        zoomPill?.visibility = if (zoom != Magnify.OFF && !infoHidden) View.VISIBLE else View.GONE
+        for (pill in listOfNotNull(zoomPill, deckZoom)) {
+            pill.text = "Togli lo zoom ${Magnify.label(zoom)}"
+            pill.visibility = if (zoom != Magnify.OFF && (pill === deckZoom || !infoHidden)) View.VISIBLE else View.GONE
+        }
         paintUnder()
     }
+
+    private val nextZoom = { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
 
     // ---- il livello del suono, dal microfono del telefono
 
     private var sound = false
     private var meter: SoundMeter? = null
     private var microphone: Microphone? = null
+    private var microphoneName = Microphone.PHONE
+
+    /** L'indicatore che si vede adesso. */
+    private val shownMeter: SoundMeter? get() = if (monitor != null) meter else deckMeter
 
     private fun switchSound() {
         if (!sound && !Microphone.allowed(this)) {
@@ -970,12 +1321,14 @@ class CameraActivity : CiakActivity() {
 
     /** Il microfono è aperto solo mentre l'indicatore si vede. */
     private fun hear() {
-        val view = meter
-        val on = sound && view != null && resumed && !infoHidden && Microphone.allowed(this)
-        view?.visibility = if (on) View.VISIBLE else View.GONE
+        val full = monitor != null
+        val on = sound && resumed && (if (full) meter != null && !infoHidden else deckShown) && Microphone.allowed(this)
+        meter?.visibility = if (on) View.VISIBLE else View.GONE
+        // in verticale l'indicatore resta al suo posto anche spento: toccandolo si accende
+        if (on) shownMeter?.title = microphoneName else deckMeter?.rest(if (sound) microphoneName else "Suono spento")
         if (on == (microphone != null)) return
         microphone?.stop()
-        microphone = if (!on) null else Microphone(this, { meter?.show(it) }, { meter?.title = it }) {
+        microphone = if (!on) null else Microphone(this, { shownMeter?.show(it) }, { microphoneName = it; shownMeter?.title = it }) {
             microphone?.stop()
             microphone = null
             keepSound(false)
@@ -984,13 +1337,16 @@ class CameraActivity : CiakActivity() {
     }
 
     private fun paintPill() {
-        focusPill?.visibility = if (sony?.focusHeld == true && !infoHidden) View.VISIBLE else View.GONE
+        val held = sony?.focusHeld == true
+        focusPill?.visibility = if (held && !infoHidden) View.VISIBLE else View.GONE
+        deckFocus?.visibility = if (held) View.VISIBLE else View.GONE
     }
 
     private fun freeFocus() {
         val s = sony ?: return
         focusPill?.visibility = View.GONE
-        monitorView?.showFocus(null)
+        deckFocus?.visibility = View.GONE
+        aimed?.showFocus(null)
         work { s.focusFree() }
     }
 
@@ -1050,6 +1406,17 @@ class CameraActivity : CiakActivity() {
         else -> R.drawable.ic_info
     }
 
+    private fun focusChip() = ui.chip("Fuoco sul punto  ×", ui.color(R.color.on_header), 0xB3060A10.toInt()) { freeFocus() }.apply {
+        setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+        contentDescription = "Togli il fuoco dal punto toccato"
+        visibility = View.GONE
+    }
+
+    private fun zoomChip() = ui.chip("", ui.color(R.color.on_header), 0xB3060A10.toInt()) { setZoom(Magnify.OFF) }.apply {
+        setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+        visibility = View.GONE
+    }
+
     private fun infoOverlay(stage: SwipeLayout) {
         val bar = ui.row().apply {
             setBackgroundColor(0xA6060A10.toInt())
@@ -1082,24 +1449,15 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "LINEE", 1f, nextLines)
         under += stripItem(below, "MIRINO", 1f, switchReticle)
         under += stripItem(below, "ZEBRA", 1f, switchZebra)
-        under += stripItem(below, "LENTE", 1f) {
-            setLens(Anamorphic.LENSES[(Anamorphic.LENSES.indexOf(lens) + 1) % Anamorphic.LENSES.size])
-        }
-        under += stripItem(below, "ZOOM", 1f) { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
+        under += stripItem(below, "LENTE", 1f, nextLens)
+        under += stripItem(below, "ZOOM", 1f, nextZoom)
         under += stripItem(below, "SUONO", 1f) { switchSound() }
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
         // dopo un tocco: il fuoco resta lì finché non si tocca questo
-        focusPill = ui.chip("Fuoco sul punto  ×", ui.color(R.color.on_header), 0xB3060A10.toInt()) { freeFocus() }.apply {
-            setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-            contentDescription = "Togli il fuoco dal punto toccato"
-            visibility = View.GONE
-        }
-        zoomPill = ui.chip("", ui.color(R.color.on_header), 0xB3060A10.toInt()) { setZoom(Magnify.OFF) }.apply {
-            setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-            visibility = View.GONE
-        }
+        focusPill = focusChip()
+        zoomPill = zoomChip()
         meter = SoundMeter(this).apply { visibility = View.GONE }.also {
             stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).apply {
                 rightMargin = ui.dp(10); bottomMargin = strip + ui.dp(10) }) }
@@ -1218,8 +1576,30 @@ class CameraActivity : CiakActivity() {
         view.compoundDrawablePadding = ui.dp(gap)
     }
 
-    /** La striscia in basso: azzurra l'icona di quello che è acceso, spento tutto grigio. */
+    /** Le icone sotto il video in verticale: azzurre quelle accese; sotto c'è il nome, o il valore scelto. */
+    private fun paintTools() {
+        if (deckTools.size < 7) return
+        fun paint(i: Int, icon: Int, text: String, on: Boolean, name: String) {
+            val (image, label) = deckTools[i]
+            image.setImageResource(icon)
+            image.imageTintList = android.content.res.ColorStateList.valueOf(ui.color(if (on) R.color.accent else R.color.on_header))
+            label.text = text
+            label.setTextColor(ui.color(if (on) R.color.accent else R.color.on_header_muted))
+            (image.parent as View).contentDescription = name
+        }
+        fun state(on: Boolean) = if (on) "sì" else "no"
+        paint(0, linesIcon(), if (lines == Lines.NONE) "Linee" else lines.label, lines != Lines.NONE, "Linee: ${lines.label}")
+        paint(1, R.drawable.ic_reticle, "Mirino", reticle, "Mirino: ${state(reticle)}")
+        paint(2, R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "Zebra", zebra, "Zebra: ${if (zebra) "$zebraLevel%" else "no"}")
+        paint(3, R.drawable.ic_lens, if (lens == 1f) "Lente" else Anamorphic.label(lens), lens != 1f, "Lente: ${Anamorphic.label(lens)}")
+        paint(4, R.drawable.ic_zoom, if (zoom == Magnify.OFF) "Zoom" else Magnify.label(zoom), zoom != Magnify.OFF, "Zoom: ${Magnify.label(zoom)}")
+        paint(5, R.drawable.ic_fullscreen, "Intero", false, "Schermo intero")
+        paint(6, R.drawable.ic_power, "Video", videoOn, "Video: ${state(videoOn)}")
+    }
+
+    /** La striscia in basso a schermo intero: azzurra l'icona di quello che è acceso, spento tutto grigio. */
     private fun paintUnder() {
+        paintTools()
         if (under.size < 6) return
         fun paint(item: Item, icon: Int, text: String, on: Boolean) {
             lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
@@ -1249,7 +1629,6 @@ class CameraActivity : CiakActivity() {
         val left = infoLeft ?: return
         val right = infoRight ?: return
         val list = panelList ?: return
-        checkZoom(s)
         val props = liveProps(s) + listOf(0xD219, 0xD24A, 0xD249).mapNotNull { s.prop(it) }
         fun changeable(p: Ptp.Prop) = choosable(s, p) || (p.code in s.steps && !automatic(s, p.code))
         val key = props.joinToString { "${it.code}:${changeable(it)}:${automatic(s, it.code)}" }
@@ -1384,15 +1763,19 @@ class CameraActivity : CiakActivity() {
      */
     private fun nextFrame() {
         val s = sony ?: return
-        if (!videoOn || !resumed || framePending) return
+        // nella scheda coi valori il video non si vede: si lascia il cavo libero
+        if (!videoOn || !resumed || framePending || (listTab && monitor == null)) return
         framePending = true
+        val measure = deckShown
         worker.execute {
             var picture: Bitmap? = null
             var stripes: Bitmap? = null
+            var colors: Array<FloatArray>? = null
             var failure: String? = null
             try {
                 picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start) }
                 if (zebra) stripes = picture?.let { Zebra.of(it, zebraLevel) }
+                if (measure) colors = picture?.let { Histogram.of(it) }
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
             }
@@ -1403,6 +1786,7 @@ class CameraActivity : CiakActivity() {
                     if (picture != null) {
                         frame = picture
                         frameZebra = stripes
+                        frameColors = colors
                         frameTime = SystemClock.elapsedRealtime()
                     }
                     if (frameErrors >= 3) {
@@ -1433,20 +1817,14 @@ class CameraActivity : CiakActivity() {
         body.removeAllViews()
         live = null
         liveKey = ""
-        videoView = null
-        videoBox = null
-        videoControls = null
-        videoFull = null
         videoRec = null
-        cardLenses.clear()
-        cardGuides.clear()
-        cardZebra = null
-        cardZebraRow = null
-        videoText = null
-        videoButton = null
         changes = null
+        if (monitor == null) setZoom(Magnify.OFF)
+        dropDeck()
         val s = sony
         renderHeader(s)
+        if (s == null || !s.remote || !s.camera.video) showPage(true)
+        else buildDeck()
 
         if (s == null) {
             val card = ui.card(body)
@@ -1494,8 +1872,7 @@ class CameraActivity : CiakActivity() {
 
         if (trying) demoCard(body, s)
         if (s.remote) {
-            if (s.camera.video) videoCard(body)
-            else shutterRow(ui.card(body, "Comandi"), power = false)
+            if (!s.camera.video) shutterRow(ui.card(body, "Comandi"))
             live = ui.card(body, "Impostazioni")
             renderLive()
         }
@@ -1526,8 +1903,8 @@ class CameraActivity : CiakActivity() {
     private fun demoCard(body: LinearLayout, s: Sony) {
         val camera = s.camera as? DemoCamera ?: return
         val card = ui.card(body, "È una prova")
-        card.addView(ui.text("La fotocamera è finta e non registra niente. Tutto il resto funziona come con quella vera: tocca il video per " +
-            "vederlo a schermo intero.", 14f, ui.color(R.color.muted)), ui.lp(bottom = 12))
+        card.addView(ui.text("La fotocamera è finta e non registra niente. Tutto il resto funziona come con quella vera: il video è in " +
+            "«Camera», qui sotto.", 14f, ui.color(R.color.muted)), ui.lp(bottom = 12))
         val row = ui.row()
         fun add(view: View, left: Int) = row.addView(view, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(left) })
         add(ui.soft(if (camera.photo) "Passa al video" else "Passa alle foto") {
@@ -1631,8 +2008,10 @@ class CameraActivity : CiakActivity() {
         for (p in props) {
             rows[p.code]?.value?.text = Ptp.format(p)
         }
+        checkZoom(s)
         renderRec(s)
         renderInfo(s)
+        renderDeck(s)
         renderSelector()
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
             .ifEmpty { "Ancora nessun cambio." }
@@ -1652,6 +2031,19 @@ class CameraActivity : CiakActivity() {
         main.removeCallbacks(recTick)
         if (recording) main.postDelayed(recTick, REC_TICK)
         val video = videoMode(s)
+        // in foto al posto del pulsante rosso c'è quello per scattare
+        val still = !recording && !video && s.prop(0x500E) != null
+        if (deck != null) {
+            videoRec?.visibility = if (still) View.INVISIBLE else View.VISIBLE
+            deckShutter?.visibility = if (still) View.VISIBLE else View.GONE
+            deckTime?.let {
+                put(it, if (still) "Foto" else bigTime(recClock.millis(now)))
+                it.setTextColor(ui.color(if (recording) R.color.rec else R.color.on_header))
+            }
+            val left = s.prop(if (still) 0xD249 else 0xD24A)?.value
+            deckSpace?.text = if (left == null) "–" else if (still) "$left" else Dates.clock(left.toDouble())
+            deckSpaceName?.text = if (still) "foto sulla scheda" else "di video sulla scheda"
+        }
         val text = when {
             recording -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
@@ -1692,7 +2084,7 @@ class CameraActivity : CiakActivity() {
             if (!resumed || sony == null || !recClock.running) return
             val now = SystemClock.elapsedRealtime()
             rec?.let { put(it, recText(now)) }
-            monitorStatus?.let { put(it, bigTime(recClock.millis(now))) }
+            (if (monitor != null) monitorStatus else deckTime)?.let { put(it, bigTime(recClock.millis(now))) }
             main.postDelayed(this, REC_TICK)
         }
     }
@@ -1751,7 +2143,7 @@ class CameraActivity : CiakActivity() {
 
     private fun zebraText() = "righe dal $zebraLevel%"
 
-    /** In verticale sta in basso, con la ghiera distesa; a schermo intero ([dark]) a sinistra, con la ghiera in piedi. */
+    /** Nella pagina dei valori sta in basso, con la ghiera distesa; a schermo intero ([dark]) a sinistra, con la ghiera in piedi. */
     private fun selector(dark: Boolean): Selector {
         val ink = ui.color(if (dark) R.color.on_header else R.color.ink)
         val muted = ui.color(if (dark) R.color.on_header_muted else R.color.muted)
@@ -1807,6 +2199,17 @@ class CameraActivity : CiakActivity() {
         // l'ultimo valore scelto parte subito
         main.removeCallbacks(sendPick)
         pump()
+        if (deckShown) {
+            // il righello è sempre aperto: si cambia solo cosa c'è sopra
+            if (code == ZEBRA) deckZebra = true
+            else if (code != 0) {
+                deckZebra = false
+                deckCode = code
+                prefs.edit().putInt("righello", code).apply()
+            }
+            renderDial()
+            return
+        }
         selecting = if (code == selecting) 0 else code
         renderSelector()
         val row = rows[selecting]?.view ?: return
@@ -1825,7 +2228,8 @@ class CameraActivity : CiakActivity() {
         val source = if (selecting == 0) null else source(selecting)
         if (source == null) selecting = 0
         val wide = monitor != null
-        for ((sel, here) in listOf(sheet to !wide, monitorSelector to wide)) {
+        renderDial()
+        for ((sel, here) in listOf(sheet to (!wide && !deckShown), monitorSelector to wide)) {
             if (sel == null) continue
             sel.root.visibility = if (source != null && here) View.VISIBLE else View.GONE
             if (source == null || !here) continue
@@ -1839,7 +2243,7 @@ class CameraActivity : CiakActivity() {
             if (source.short != null) sel.dial.set(source.short, source.index) else sel.dial.endless(source.value)
         }
         // la pagina si può scorrere fino in fondo anche con la ghiera aperta
-        (page.body.parent as? View)?.setPadding(0, 0, 0, if (source != null && !wide) ui.dp(160) else 0)
+        (page.body.parent as? View)?.setPadding(0, 0, 0, ui.dp(if (source != null && !wide) 160 else if (deck != null) NAV else 0))
         monitorView?.dialWidth = if (selecting != 0) ui.dp(DIAL_WIDTH) else 0
         rows.forEach { (code, row) -> row.value.setTextColor(ui.color(if (code == selecting) R.color.accent_text else R.color.ink)) }
         infoValues.forEach { (code, view) -> view.setTextColor(ui.color(if (code == selecting) R.color.accent else R.color.on_header)) }
@@ -1863,7 +2267,7 @@ class CameraActivity : CiakActivity() {
 
     /** La ghiera è passata su un valore: si vede subito, e alla fotocamera va appena ci si ferma un attimo. */
     private fun turned(code: Int, index: Int, stopped: Boolean) {
-        val open = listOfNotNull(sheet, monitorSelector).filter { it.code == code }
+        val open = listOfNotNull(sheet, monitorSelector, deckSelector).filter { it.code == code }
         if (code == ZEBRA) {
             val level = Zebra.LEVELS.getOrNull(index) ?: return
             if (level != zebraLevel || !zebra) {
@@ -1885,6 +2289,7 @@ class CameraActivity : CiakActivity() {
             rows[code]?.value?.text = Ptp.format(now)
             panelRows[code]?.value?.text = Ptp.format(now)
             infoValues[code]?.text = Ptp.brief(now)
+            deckValues[code]?.text = Ptp.brief(now)
             open.forEach { it.value.text = fullValue(it.name.text.toString(), now) }
         }
         main.removeCallbacks(sendPick)

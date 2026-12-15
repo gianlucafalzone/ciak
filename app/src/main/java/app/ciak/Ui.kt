@@ -180,7 +180,7 @@ class Ui(val activity: Activity) {
         edgeToEdge()
         val header = column()
         val top = row().apply { minimumHeight = dp(40) }
-        if (back) top.addView(iconButton(R.drawable.ic_back, color(R.color.ink), color(R.color.selected)) { activity.finish() })
+        if (back) top.addView(iconButton(R.drawable.ic_back, color(R.color.ink), color(R.color.selected)) { activity.onBackPressed() })
         if (label != null) top.addView(text(label, 13f, color(R.color.accent_text), bold = true).apply {
             letterSpacing = 0.2f
             setPadding(dp(4), 0, 0, 0)

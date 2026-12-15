@@ -132,7 +132,7 @@ class MainActivity : CiakActivity() {
         buttons.addView(ui.pillButton("Collega", ui.color(R.color.on_primary), ui.color(R.color.primary)) { openSony() },
             LinearLayout.LayoutParams(ui.wrap, ui.wrap))
         buttons.addView(ui.pillButton("Prova senza", white, ui.color(R.color.on_header_chip)) {
-            startActivity(Intent(this, CameraActivity::class.java).putExtra(CameraActivity.DEMO, true))
+            startActivity(camera().putExtra(CameraActivity.DEMO, true))
         }.apply { contentDescription = "Prova senza fotocamera" }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) })
         texts.addView(buttons, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(16) })
         box.addView(texts)
@@ -140,7 +140,10 @@ class MainActivity : CiakActivity() {
         body.addView(box, ui.lp(bottom = 16))
     }
 
-    private fun openSony() = startActivity(Intent(this, CameraActivity::class.java))
+    private fun openSony() = startActivity(camera())
+
+    /** Se la fotocamera è già aperta sotto (si è venuti da «Progetti») si torna a quella: due insieme si ruberebbero il cavo. */
+    private fun camera() = Intent(this, CameraActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
 
     /** Un progetto: quando, quanto manca e quante riprese sono già girate. */
     private fun projectCard(body: LinearLayout, p: Project) {
