@@ -77,7 +77,8 @@ non c'è, poi GetObject) dà ogni volta un JPEG, l'inquadratura di adesso, con d
 byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora, 0x200F che lo si è chiesto troppo
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
-orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
+orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione
+coi millesimi (`RecClock`: li conta il telefono, corretto a ogni lettura coi secondi interi di 0xD261), lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
 Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee, mirino, zebra,
 lente e zoom. Lo zoom serve a mettere a fuoco a mano (`Magnify`): 2× e 4× li fa il telefono ingrandendo il JPEG (con due

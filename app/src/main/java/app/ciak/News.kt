@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-1", "16 dicembre 2026", "I millesimi nel tempo di ripresa", listOf(
+            "Mentre registri il tempo mostra anche i <b>millesimi</b>, a schermo intero e nella pagina della Sony.",
+            "La fotocamera manda solo i secondi interi: i millesimi li conta il telefono, restando nel secondo che dice la Sony.",
+        )),
         Entry("2026-12-15-15", "15 dicembre 2026", "La prova senza fotocamera", listOf(
             "Per vedere l'app senza collegare niente: <b>Prova senza</b> nella pagina iniziale, o «Prova senza fotocamera» nella pagina della Sony.",
             "C'è una fotocamera finta con un video che si muove. La ghiera cambia la luce e i colori, il tocco mette a fuoco il ciak o " +

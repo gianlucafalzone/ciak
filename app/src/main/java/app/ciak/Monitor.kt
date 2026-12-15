@@ -41,8 +41,38 @@ object Anamorphic {
         if (maxWidth / aspect <= maxHeight) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight
 }
 
-/** Il tempo di registrazione come su una fotocamera: «00:04:12». */
-fun timecode(seconds: Long): String = "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+/** Il tempo di registrazione come su una fotocamera, coi millesimi: «00:04:12,345». */
+fun timecode(millis: Long): String =
+    (millis / 1000).let { "%02d:%02d:%02d,%03d".format(it / 3600, it / 60 % 60, it % 60, millis % 1000) }
+
+/**
+ * Da quanto sta registrando, in millesimi. La fotocamera dà solo i secondi interi (0xD261), letti ogni 2 secondi: in
+ * mezzo conta il telefono, e a ogni lettura si corregge quanto basta per stare nel secondo che dice la fotocamera.
+ */
+class RecClock {
+    /** Può essere negativo: la registrazione può essere cominciata prima che il telefono si accendesse. */
+    private var start = 0L
+    private var counted = 0L
+
+    var running = false
+        private set
+
+    /** [seconds] è l'ultimo conto letto; [pressed] quando è partita, se l'ha avviata l'app. */
+    fun update(recording: Boolean, seconds: Long, now: Long, pressed: Long = now) {
+        if (!recording) {
+            running = false
+            counted = 0
+            return
+        }
+        if (!running) start = pressed
+        running = true
+        // un conto già visto è vecchio: solo quello nuovo dice a che punto è adesso
+        if (seconds > 0 && seconds != counted) start = now - (now - start).coerceIn(seconds * 1000, seconds * 1000 + 999)
+        counted = seconds
+    }
+
+    fun millis(now: Long): Long = if (running) (now - start).coerceAtLeast(0) else 0
+}
 
 /**
  * La zebra: le righe sulle parti più luminose di una soglia. I conti sono sul JPEG del video dal vivo (255 = 100%),

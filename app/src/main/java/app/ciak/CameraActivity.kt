@@ -44,6 +44,8 @@ class CameraActivity : CiakActivity() {
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
         private const val MICROPHONE = 71
+        /** Ogni quanto si riscrive il tempo mentre registra, in millesimi: circa 30 volte al secondo. */
+        private const val REC_TICK = 33L
         /** Da aprire con la fotocamera finta. */
         const val DEMO = "prova"
     }
@@ -536,9 +538,9 @@ class CameraActivity : CiakActivity() {
     }
 
     /** Cambia la scritta solo se è diversa (si passa di qui a ogni fotogramma); vuota, sparisce. */
-    private fun put(view: TextView?, message: String) {
+    private fun put(view: TextView?, message: CharSequence) {
         if (view == null) return
-        if (view.text.toString() != message) view.text = message
+        if (view.text.toString() != message.toString()) view.text = message
         view.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -1062,7 +1064,11 @@ class CameraActivity : CiakActivity() {
             gravity = Gravity.CENTER
             fontFeatureSettings = "tnum" // le cifre larghe uguali: il tempo non balla
             setPadding(0, 0, ui.dp(6), 0)
-        }.also { bar.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
+        }.also {
+            // larga sempre uguale: i millesimi cambiano di continuo e non devono far rifare i conti a tutta la schermata
+            val width = kotlin.math.ceil(android.text.Layout.getDesiredWidth(bigTime(0), it.paint)).toInt() + ui.dp(8)
+            bar.addView(it, LinearLayout.LayoutParams(width, ui.wrap))
+        }
         bar.addView(right, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         infoLeft = left
         infoRight = right
@@ -1323,6 +1329,8 @@ class CameraActivity : CiakActivity() {
     private var recBusy = false
     /** Col protocollo 200 la fotocamera non dice se registra: vale l'ultimo comando. */
     private var recGuess = false
+    /** Quando la fotocamera ha accettato l'ultimo avvio. */
+    private var recPressed = 0L
 
     private fun recording(s: Sony) = if (s.protocol >= 300) s.prop(0xD197)?.value == 2L else recGuess
 
@@ -1339,7 +1347,10 @@ class CameraActivity : CiakActivity() {
                 val code = s.movie(start)
                 main.post {
                     if (code != Ptp.OK) Toast.makeText(this, "La fotocamera risponde ${Ptp.hex(code)}", Toast.LENGTH_SHORT).show()
-                    else recGuess = start
+                    else {
+                        recGuess = start
+                        if (start) recPressed = SystemClock.elapsedRealtime()
+                    }
                     main.postDelayed({ reread(s) {} }, 400)
                     main.postDelayed({
                         reread(s) {
@@ -1565,9 +1576,9 @@ class CameraActivity : CiakActivity() {
     private var liveKey = ""
     private var rec: android.widget.TextView? = null
     private var changes: android.widget.TextView? = null
-    private var recStart = 0L
-    /** L'ultimo conto letto dalla fotocamera (0xD261). */
-    private var recCounted = 0L
+    private val recClock = RecClock()
+    /** Quello che segue il tempo nella scheda («restano 69 min»): fra una lettura e l'altra cambia solo il tempo. */
+    private var recRest = ""
 
     private val shown = listOf(0x500E, 0xD23F, 0xD241, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
@@ -1610,7 +1621,7 @@ class CameraActivity : CiakActivity() {
             liveKey = key
             rows.clear()
             card.removeViews(1, (card.childCount - 1).coerceAtLeast(0))
-            rec = ui.text("", 15f, bold = true).also { card.addView(it, ui.lp(bottom = 4)) }
+            rec = ui.text("", 15f, bold = true).apply { fontFeatureSettings = "tnum" }.also { card.addView(it, ui.lp(bottom = 4)) }
             props.forEachIndexed { i, p -> liveRow(card, s, p, divider = i > 0) }
             if (props.isEmpty()) card.addView(ui.text("Nessuna impostazione riconosciuta (${s.props.size} lette).", 14f,
                 ui.color(R.color.muted)), ui.lp())
@@ -1636,21 +1647,16 @@ class CameraActivity : CiakActivity() {
         videoRec?.recording = recording
         monitorRec?.recording = recording
         recFrame.visibility = if (recording && redFrame) View.VISIBLE else View.GONE
-        // 0xD261: i secondi contati dalla fotocamera; arrivano ogni 2 secondi, in mezzo conta il telefono
-        val counted = s.prop(0xD261)?.value ?: 0L
-        val now = System.currentTimeMillis()
-        if (!recording) recStart = 0L
-        else if (counted > 0 && counted != recCounted) recStart = now - counted * 1000
-        else if (recStart == 0L) recStart = now
-        recCounted = if (recording) counted else 0L
-        val elapsed = if (recording) (now - recStart) / 1000 else 0L
+        val now = SystemClock.elapsedRealtime()
+        recClock.update(recording, s.prop(0xD261)?.value ?: 0L, now, if (now - recPressed < 3000) recPressed else now)
+        main.removeCallbacks(recTick)
+        if (recording) main.postDelayed(recTick, REC_TICK)
         val video = videoMode(s)
         val text = when {
             recording -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
-                main.removeCallbacks(recTick)
-                main.postDelayed(recTick, 1000)
-                "● REC  ${Dates.clock(elapsed.toDouble())}" + if (left > 0) "   · restano ${left / 60} min" else ""
+                recRest = if (left > 0) "   · restano ${left / 60} min" else ""
+                recText(now)
             }
             video -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
@@ -1668,12 +1674,28 @@ class CameraActivity : CiakActivity() {
         }
         // a schermo intero il tempo grande in mezzo, rosso mentre registra
         monitorStatus?.let { view ->
-            put(view, if (recording || video || s.protocol < 300) timecode(elapsed) else "") // in foto resta solo il logo
+            put(view, if (recording || video || s.protocol < 300) bigTime(recClock.millis(now)) else "") // in foto resta solo il logo
             view.setTextColor(ui.color(if (recording) R.color.rec else R.color.on_header))
         }
     }
 
-    private val recTick = Runnable { sony?.let { if (resumed && recStart > 0) renderRec(it) } }
+    private fun recText(now: Long) = "● REC  ${timecode(recClock.millis(now))}$recRest"
+
+    /** I millesimi più piccoli: si leggono prima i secondi. */
+    private fun bigTime(millis: Long): CharSequence = android.text.SpannableString(timecode(millis)).apply {
+        setSpan(android.text.style.RelativeSizeSpan(0.72f), length - 4, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Mentre registra i millesimi corrono: si riscrive solo il tempo. Se registra lo decide [renderRec]. */
+    private val recTick: Runnable = object : Runnable {
+        override fun run() {
+            if (!resumed || sony == null || !recClock.running) return
+            val now = SystemClock.elapsedRealtime()
+            rec?.let { put(it, recText(now)) }
+            monitorStatus?.let { put(it, bigTime(recClock.millis(now))) }
+            main.postDelayed(this, REC_TICK)
+        }
+    }
 
     private fun liveRow(card: LinearLayout, s: Sony, p: Ptp.Prop, divider: Boolean) {
         if (divider) card.addView(android.view.View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))

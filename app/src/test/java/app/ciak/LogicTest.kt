@@ -371,6 +371,32 @@ class LogicTest {
     }
 
     @Test
+    fun recClock() {
+        val c = RecClock()
+        assertEquals(0L, c.millis(5000))
+        // avviata dall'app: conta da quando la fotocamera ha accettato
+        c.update(true, 0, 10_400, pressed = 10_000)
+        assertEquals(450L, c.millis(10_450))
+        // la lettura torna col conto del telefono: non si sposta
+        c.update(true, 2, 12_400)
+        assertEquals(2400L, c.millis(12_400))
+        // lo stesso conto riletto dopo è vecchio: si va avanti
+        c.update(true, 2, 13_900)
+        assertEquals(3900L, c.millis(13_900))
+        // la fotocamera è indietro o avanti: si entra nel suo secondo, il meno possibile
+        c.update(true, 3, 14_200)
+        assertEquals(3999L, c.millis(14_200))
+        c.update(true, 6, 15_000)
+        assertEquals(6000L, c.millis(15_000))
+        c.update(false, 6, 16_000)
+        assertEquals(false, c.running)
+        assertEquals(0L, c.millis(16_000))
+        // registrava già quando si è collegata
+        c.update(true, 252, 20_000)
+        assertEquals(252_000L, c.millis(20_000))
+    }
+
+    @Test
     fun demo() {
         var now = 1000L
         var look: DemoCamera.Look? = null
@@ -506,8 +532,9 @@ class LogicTest {
         assertEquals("Auto", b(0xD21E, 0xFFFFFF))
         assertEquals("1250", b(0xD21E, 1250))
         assertEquals("+0,3", b(0x5010, 300))
-        assertEquals("00:04:12", timecode(252))
-        assertEquals("01:00:05", timecode(3605))
+        assertEquals("00:04:12,345", timecode(252_345))
+        assertEquals("01:00:05,007", timecode(3_605_007))
+        assertEquals("00:00:00,000", timecode(0))
         assertEquals("69 min", b(0xD24A, 4153))
         assertEquals("XAVC S 4K", b(0xD241, 8))
     }
