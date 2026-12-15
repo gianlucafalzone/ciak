@@ -132,6 +132,45 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return if (half != Ptp.OK) half else full
     }
 
+    /** La fotocamera tiene il fuoco sul punto toccato, finché non si annulla. */
+    @Volatile var focusHeld = false
+        private set
+    /** Il comando che ha funzionato l'ultima volta. */
+    private var focusCode = 0
+
+    /**
+     * Mette a fuoco un punto dell'inquadratura ([x] e [y] da 0 a 1). Si prova prima il comando che la fotocamera
+     * dichiara: il tocco, o la posizione del riquadro AF (come libgphoto2), che in foto vuole anche mezza pressione.
+     */
+    fun focusAt(x: Float, y: Float, photo: Boolean): Int {
+        val value = Ptp.value(6, Ptp.point(x, y))
+        val ways = if (focusCode != 0) listOf(focusCode)
+            else listOf(Ptp.SONY_TOUCH, Ptp.SONY_AF_AREA).sortedByDescending { it in steps }
+        var answer = 0
+        for (code in ways) {
+            answer = camera.call(Ptp.SONY_SET_B, code, send = value).code
+            if (answer != Ptp.OK) continue
+            focusCode = code
+            focusHeld = code == Ptp.SONY_TOUCH
+            if (photo && !focusHeld) {
+                button(Ptp.SONY_HALF_PRESS, 2)
+                Thread.sleep(600)
+                button(Ptp.SONY_HALF_PRESS, 1)
+            }
+            return answer
+        }
+        focusCode = 0
+        return answer
+    }
+
+    /** Torna alla messa a fuoco di prima del tocco. */
+    fun focusFree(): Int {
+        focusHeld = false
+        val answer = button(Ptp.SONY_TOUCH_CANCEL, 2)
+        button(Ptp.SONY_TOUCH_CANCEL, 1)
+        return answer
+    }
+
     // ---- l'immagine dal vivo
 
     /** Un fotogramma: il JPEG comincia a [start]. */

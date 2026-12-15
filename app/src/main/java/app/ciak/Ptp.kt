@@ -40,6 +40,11 @@ object Ptp {
     const val SONY_HALF_PRESS = 0xD2C1
     const val SONY_SHUTTER = 0xD2C2
     const val SONY_MOVIE = 0xD2C8
+    /** Il tocco sullo schermo, da lontano: la fotocamera fa come se si toccasse il suo. */
+    const val SONY_TOUCH = 0xD2E4
+    const val SONY_TOUCH_CANCEL = 0xD2E5
+    /** Dove sta il riquadro della messa a fuoco (con l'area «Spot»). */
+    const val SONY_AF_AREA = 0xD2DC
 
     /** L'immagine dal vivo: un «oggetto» con questo numero fisso, che a ogni lettura dà il fotogramma di adesso. */
     const val LIVE_VIEW = 0xFFFFC002.toInt()
@@ -72,6 +77,10 @@ object Ptp {
 
     /** Un valore della misura del tipo PTP (1–2 = 8 bit, 3–4 = 16, 5–6 = 32, 7–8 = 64). */
     fun value(type: Int, v: Long): ByteArray = ByteArray(size(type).coerceAtLeast(1)) { i -> (v ushr (8 * i) and 0xFF).toByte() }
+
+    /** Un punto dell'inquadratura ([x] e [y] da 0 a 1) come lo vuole la Sony: su una griglia di 640 × 480, x davanti. */
+    fun point(x: Float, y: Float): Long =
+        ((x * 640).toInt().coerceIn(0, 639).toLong() shl 16) or (y * 480).toInt().coerceIn(0, 479).toLong()
 
     fun u16(value: Int): ByteArray = byteArrayOf((value and 0xFF).toByte(), (value ushr 8 and 0xFF).toByte())
 

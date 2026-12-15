@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Un progetto: le riprese giorno per giorno (con la luce), i posti, le clip lette e i dati del progetto. */
-class ProjectActivity : Activity() {
+class ProjectActivity : CiakActivity() {
 
     companion object {
         fun open(activity: Activity, id: String) {

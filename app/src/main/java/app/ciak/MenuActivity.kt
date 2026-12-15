@@ -6,8 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
 
-/** Il menu dell'omino: l'aggiornamento, le novità, le idee da mandare, il link per un altro telefono, le informazioni. */
-class MenuActivity : Activity() {
+/** Il menu dell'omino: le impostazioni, l'aggiornamento, le novità, le idee da mandare, il link per un altro telefono, le informazioni. */
+class MenuActivity : CiakActivity() {
 
     private lateinit var ui: Ui
     private lateinit var store: Store
@@ -50,7 +50,10 @@ class MenuActivity : Activity() {
 
         val app = ui.card(body, "L'app")
         val unseen = News.unseen(this)
-        ui.menuRow(app, "Novità", if (unseen) "Da leggere" else "Cosa ha portato ogni aggiornamento", R.drawable.ic_sparkles,
+        ui.menuRow(app, "Impostazioni", "Scritte, tema, video e messa a fuoco", R.drawable.ic_settings) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        ui.menuRow(app, "Novità", if (unseen) "Da leggere" else "Cosa ha portato ogni aggiornamento", R.drawable.ic_sparkles, divider = true,
             subtitleColor = ui.color(if (unseen) R.color.badge else R.color.muted),
             trail = if (unseen) ui.pill("Nuova", ui.color(R.color.badge), ui.color(R.color.on_header)) else null) {
             startActivity(Intent(this, NewsActivity::class.java))
@@ -102,7 +105,7 @@ class MenuActivity : Activity() {
 }
 
 /** Le Novità, dalla più recente. Aperte, sono viste: il pallino sull'omino sparisce. */
-class NewsActivity : Activity() {
+class NewsActivity : CiakActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ui = Ui(this)

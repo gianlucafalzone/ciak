@@ -16,7 +16,7 @@ import java.time.LocalTime
  * Un posto: dove sta (dal GPS, da coordinate o da un link di Google Maps), la luce di ogni giorno del progetto
  * (ora blu, ora d'oro, alba e tramonto con la direzione del sole) e le riprese da fare lì.
  */
-class SpotActivity : Activity() {
+class SpotActivity : CiakActivity() {
 
     companion object {
         fun open(activity: Activity, projectId: String, spotId: String) {

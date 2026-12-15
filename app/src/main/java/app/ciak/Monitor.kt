@@ -1,12 +1,14 @@
 package app.ciak
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -130,6 +132,49 @@ class LiveView(context: Context) : View(context) {
     var plain = false
         set(value) { if (field != value) { field = value; invalidate() } }
 
+    private var touchX = 0f
+    private var touchY = 0f
+    /** Il punto messo a fuoco, in parti dell'immagine. */
+    private var focus: PointF? = null
+    private var focusGrow = 1f
+    private var focusAnimator: ValueAnimator? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        touchX = event.x
+        touchY = event.y
+        return super.onTouchEvent(event)
+    }
+
+    /** Dove si è toccato, da 0 a 1 dentro l'immagine; null se si è toccato fuori. */
+    fun touched(): PointF? {
+        if (image == null || !target.contains(touchX, touchY)) return null
+        return PointF((touchX - target.left) / target.width(), (touchY - target.top) / target.height())
+    }
+
+    /** Il quadratino sul punto messo a fuoco, che si stringe come sulla fotocamera; null lo toglie. */
+    fun showFocus(point: PointF?) {
+        focus = point
+        focusAnimator?.cancel()
+        if (point != null) focusAnimator = ValueAnimator.ofFloat(1.7f, 1f).apply {
+            duration = 240
+            addUpdateListener {
+                focusGrow = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+        invalidate()
+    }
+
+    private fun drawFocus(canvas: Canvas) {
+        val point = focus ?: return
+        val side = 26 * density * focusGrow
+        path.rewind()
+        corners(target.left + target.width() * point.x, target.top + target.height() * point.y, side, side, side * 0.45f)
+        trace(canvas, 2f, context.getColor(R.color.accent))
+    }
+
     /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */
     var covered = 0
 
@@ -174,7 +219,11 @@ class LiveView(context: Context) : View(context) {
         val top = (height - h) / 2
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
-        if (plain) return
+        if (!plain) drawGuides(canvas, w, h)
+        drawFocus(canvas)
+    }
+
+    private fun drawGuides(canvas: Canvas, w: Float, h: Float) {
         zebra?.let {
             val layer = canvas.saveLayer(target, null)
             canvas.drawBitmap(it, null, target, paint)

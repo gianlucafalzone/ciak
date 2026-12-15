@@ -79,7 +79,10 @@ presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e 
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
-Toccando un valore si apre la ghiera, in piedi a sinistra. L'occhio nasconde tutto. Sopra l'immagine ci sono le linee
+Toccando un valore si apre la ghiera, in piedi a sinistra. L'occhio nasconde tutto.
+Un tocco sull'immagine mette a fuoco lì (da provare sulla A7 IV): SetControlDeviceB con 0xD2E4 (il tocco a distanza, che si
+annulla con 0xD2E5) o 0xD2DC (la posizione del riquadro AF, come in libgphoto2), prima quello che la fotocamera dichiara;
+il punto è x nei 16 bit alti e y nei bassi, su una griglia di 640 × 480. Sopra l'immagine ci sono le linee
 (`Lines`: orizzonte o terzi), il mirino e la zebra (`Zebra`, calcolata su ogni JPEG: 255 = 100%), solo sul telefono;
 mentre registra tutta la pagina ha il bordo rosso (`RecFrame`).
 
@@ -105,6 +108,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Ptp.kt` | i pacchetti PTP e le impostazioni Sony (senza Android, nei test) |
 | `Link.kt`, `UsbCamera.kt`, `WifiCamera.kt` | il filo con la fotocamera: cavo USB o Wi-Fi (PTP/IP) |
 | `Sony.kt` | la sessione con la Sony |
+| `SettingsActivity.kt` | le Impostazioni di Ciak e l'aspetto (grandezza delle scritte, tema) di tutte le schermate |
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |

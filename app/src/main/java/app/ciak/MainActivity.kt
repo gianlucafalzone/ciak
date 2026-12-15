@@ -19,7 +19,7 @@ import java.time.LocalDate
  * La pagina iniziale: la Sony col cavo e i progetti. Riceve anche un posto condiviso da Google Maps
  * («Condividi» › Ciak): lo mette in un progetto.
  */
-class MainActivity : Activity() {
+class MainActivity : CiakActivity() {
 
     private lateinit var ui: Ui
     private lateinit var store: Store

@@ -39,7 +39,7 @@ data class Idea(val id: String, val text: String, val written: Long, val sent: L
  * Le idee e richieste per l'app, dal menu dell'omino: si scrivono un po' alla volta, poi si mandano tutte insieme su
  * WhatsApp (da incollare a chi sviluppa l'app). Restano solo su questo telefono.
  */
-class IdeasActivity : Activity() {
+class IdeasActivity : CiakActivity() {
 
     private lateinit var ui: Ui
     private lateinit var store: Store

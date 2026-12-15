@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-10", "15 dicembre 2026", "Impostazioni, scritte più piccole e fuoco col tocco", listOf(
+            "Le scritte sono <b>più piccole</b> in tutta l'app. La grandezza si sceglie nelle Impostazioni.",
+            "Nel menu dell'omino, e nella pagina della Sony con la rotellina, ci sono le <b>Impostazioni</b>: scritte, tema " +
+                "chiaro o scuro, lente anamorfica, linee, mirino, zebra, bordo rosso e vibrazione della ghiera.",
+            "Sul video a schermo intero <b>tocca un punto per metterlo a fuoco</b>. La fotocamera deve essere in autofocus. " +
+                "È una prima versione: se il fuoco non va dove tocchi, manda il rapporto.",
+        )),
         Entry("2026-12-15-9", "15 dicembre 2026", "Ciak in blu", listOf(
             "Tutta l'app passa dal giallo al <b>blu azzurro</b>, anche l'icona. Il rosso resta per la registrazione, e " +
                 "l'arancio per la luce del sole.",

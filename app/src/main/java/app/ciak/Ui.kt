@@ -176,7 +176,7 @@ class Ui(val activity: Activity) {
      * Una schermata a schede: intestazione con la freccia per tornare, titolo e sottotitolo, poi
      * le schede. Prende tutta la finestra.
      */
-    fun page(title: String, subtitle: String, back: Boolean = true, label: String? = null, trail: View? = null): Page {
+    fun page(title: String, subtitle: String, back: Boolean = true, label: String? = null, trail: View? = null, wideTrail: Boolean = false): Page {
         edgeToEdge()
         val header = column()
         val top = row().apply { minimumHeight = dp(40) }
@@ -185,8 +185,8 @@ class Ui(val activity: Activity) {
             letterSpacing = 0.2f
             setPadding(dp(4), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, wrap, 1f))
-        else top.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        if (trail != null) top.addView(trail)
+        else if (!wideTrail) top.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        if (trail != null) top.addView(trail, LinearLayout.LayoutParams(if (wideTrail) 0 else wrap, wrap, if (wideTrail) 1f else 0f))
         header.addView(top, lp())
         val titleView = text(title, 30f, bold = true).apply { letterSpacing = -0.02f }
         header.addView(titleView, lp(top = 10).apply { leftMargin = dp(4) })
@@ -251,6 +251,9 @@ class Ui(val activity: Activity) {
         parent.addView(row, lp())
         return row
     }
+
+    /** Un po' d'aria prima di un gruppo di righe. */
+    fun menuGap(parent: LinearLayout) = parent.addView(View(activity), lp(height = dp(10)))
 
     /** Un'etichetta piena («Nuova»). */
     fun pill(label: String, bg: Int, fg: Int): TextView = text(label, 12f, fg, bold = true).apply {

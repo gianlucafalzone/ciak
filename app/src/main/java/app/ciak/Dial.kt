@@ -15,6 +15,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -57,6 +58,8 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
            private val onStep: (up: Boolean) -> Unit) : View(context) {
 
     private val density = resources.displayMetrics.density
+    /** Per le scritte: segue la grandezza scelta. */
+    private val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
     private val gap = (if (upright) 44 else 62) * density
     private val notch = 9 * density
     private val bandHeight = 30 * density
@@ -101,7 +104,7 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
             endless = false
             labels = values
             text.typeface = Typeface.DEFAULT_BOLD
-            text.textSize = BIG * density
+            text.textSize = BIG * sp
             places = Wheel.places(values.map { if (upright) gap else maxOf(gap, text.measureText(it) + 22 * density) })
         }
         index = current.coerceIn(0, (values.size - 1).coerceAtLeast(0))
@@ -240,7 +243,7 @@ class Dial(context: Context, private val ink: Int, private val accent: Int, priv
     /** Come si scrive un valore; se è più lungo di [room] si rimpicciolisce. */
     private fun style(value: String, turn: Float, near: Float, room: Float) {
         text.typeface = if (near > 0.5f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        text.textSize = (SMALL + (BIG - SMALL) * near) * density
+        text.textSize = (SMALL + (BIG - SMALL) * near) * sp
         text.color = if (near > 0.5f) accent else ink
         text.alpha = (255 * (turn * turn).coerceIn(0.15f, 1f)).toInt()
         val wide = text.measureText(value)

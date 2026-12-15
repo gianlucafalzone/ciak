@@ -15,7 +15,7 @@ import java.time.Instant
  * Le clip girate di un progetto, giorno per giorno, con la ripresa a cui vanno. Si leggono dalla Sony col cavo
  * (MTP) o dalla scheda con un lettore: si sceglie la scheda e si cercano i file XML in PRIVATE/M4ROOT/CLIP.
  */
-class ClipsActivity : Activity() {
+class ClipsActivity : CiakActivity() {
 
     companion object {
         private const val PICK = 7

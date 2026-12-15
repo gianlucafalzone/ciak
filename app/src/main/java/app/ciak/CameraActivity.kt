@@ -35,7 +35,7 @@ import java.util.concurrent.Executors
  * far partire la registrazione e a scattare, e col cavo fa vedere il video dal vivo; in «MTP» legge le clip. È un
  * esperimento: il rapporto in fondo dice cosa ha risposto la fotocamera.
  */
-class CameraActivity : Activity() {
+class CameraActivity : CiakActivity() {
 
     companion object {
         private const val PERMISSION = "app.ciak.USB_PERMISSION"
@@ -90,25 +90,11 @@ class CameraActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         manager = getSystemService(Context.USB_SERVICE) as UsbManager
-        lens = prefs.getFloat("lens", 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
-        headerStatus = ui.text("", 14f).apply {
-            gravity = Gravity.END
-            layoutParams = LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) }
-        }
-        page = ui.page("La Sony", "", trail = headerStatus)
-        lines = Lines.entries.getOrElse(prefs.getInt("lines", Lines.HORIZON.ordinal)) { Lines.HORIZON }
-        reticle = prefs.getBoolean("reticle", true)
-        zebra = prefs.getBoolean("zebra", false)
-        zebraLevel = prefs.getInt("zebraLevel", Zebra.DEFAULT)
+        readPrefs()
         // sopra tutto, anche sopra il video a schermo intero; i tocchi passano
         recFrame = RecFrame(this, ui.color(R.color.rec))
         (window.decorView as ViewGroup).addView(recFrame, ViewGroup.LayoutParams(ui.match, ui.match))
-        sheet = selector(dark = false)
-        addContentView(sheet.root, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
-        sheet.root.setOnApplyWindowInsetsListener { v, insets ->
-            v.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14) + ui.bars(insets).second)
-            insets
-        }
+        buildPage()
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -116,6 +102,43 @@ class CameraActivity : Activity() {
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         render()
         connect()
+    }
+
+    /** Quello che si sceglie qui o nelle Impostazioni di Ciak. */
+    private fun readPrefs() {
+        lens = prefs.getFloat("lens", 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
+        touchFocus = prefs.getBoolean("touchFocus", true)
+        redFrame = prefs.getBoolean("redFrame", true)
+        lines = Lines.entries.getOrElse(prefs.getInt("lines", Lines.HORIZON.ordinal)) { Lines.HORIZON }
+        reticle = prefs.getBoolean("reticle", true)
+        zebra = prefs.getBoolean("zebra", false)
+        zebraLevel = prefs.getInt("zebraLevel", Zebra.DEFAULT)
+    }
+
+    /** L'intestazione, la pagina vuota e la ghiera in basso. */
+    private fun buildPage() {
+        headerStatus = ui.text("", 14f).apply { gravity = Gravity.END }
+        val trail = ui.row()
+        trail.addView(headerStatus, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(8); rightMargin = ui.dp(8) })
+        trail.addView(ui.iconButton(R.drawable.ic_settings, ui.color(R.color.ink), ui.color(R.color.selected)) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }.apply { contentDescription = "Impostazioni di Ciak" })
+        page = ui.page("La Sony", "", trail = trail, wideTrail = true)
+        sheet = selector(dark = false)
+        addContentView(sheet.root, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
+        sheet.root.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14) + ui.bars(insets).second)
+            insets
+        }
+    }
+
+    /** Cambiate le scritte o il tema: la pagina si rifà qui, perché ricreando la schermata cadrebbe il collegamento. */
+    override fun onLook() {
+        Look.refresh(this)
+        select(0)
+        closeMonitor()
+        buildPage()
+        render()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +150,14 @@ class CameraActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // di ritorno dalle Impostazioni
+        readPrefs()
+        videoView?.squeeze = lens
+        monitorView?.squeeze = lens
+        paintLenses()
+        paintGuides()
+        renderVideo()
+        sony?.let { if (it.remote) renderRec(it) }
         poll()
         frameTime = SystemClock.elapsedRealtime()
         nextFrame()
@@ -138,6 +169,7 @@ class CameraActivity : Activity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        Look.refresh(this)
         videoView?.maxHeight = videoHeight()
         val wide = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (wide && videoOn && monitor == null) openMonitor(turn = false)
@@ -590,7 +622,7 @@ class CameraActivity : Activity() {
             isClickable = true // i tocchi non passano alla pagina sotto
         }
         val stage = SwipeLayout(this) { right -> showPanel(right) }
-        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48); setOnClickListener { select(0) } }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48); setOnClickListener { tapped() } }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
         monitorText = ui.text("", 15f, white).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
@@ -652,6 +684,7 @@ class CameraActivity : Activity() {
         infoRight = null
         infoValues.clear()
         logo = null
+        focusPill = null
         infoGuides = null
         monitorSelector = null
         monitorGuides.clear()
@@ -668,6 +701,54 @@ class CameraActivity : Activity() {
         monitorTurned = false
         renderSelector()
     }
+
+    // ---- la messa a fuoco col tocco
+
+    private var touchFocus = true
+    private var redFrame = true
+    private var focusPill: View? = null
+    private var focusing = false
+    private val hideFocus = Runnable { monitorView?.showFocus(null) }
+
+    /** Un tocco sull'immagine: chiude quello che è aperto, se no mette a fuoco lì. */
+    private fun tapped() {
+        if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else focusHere()
+    }
+
+    private fun focusHere() {
+        val s = sony ?: return
+        if (!touchFocus || !videoOn || focusing) return
+        val point = monitorView?.touched() ?: return
+        if (s.prop(0x500A)?.value == 1L) {
+            Toast.makeText(this, "La fotocamera è in messa a fuoco manuale: per usare il tocco metti AF-C o AF-S.", Toast.LENGTH_LONG).show()
+            return
+        }
+        focusing = true
+        main.removeCallbacks(hideFocus)
+        monitorView?.showFocus(point)
+        val photo = !videoMode(s)
+        work {
+            val answer = try { s.focusAt(point.x, point.y, photo) } finally { main.post { focusing = false } }
+            main.post {
+                if (sony !== s) return@post
+                focusPill?.visibility = if (s.focusHeld) View.VISIBLE else View.GONE
+                if (answer != Ptp.OK) {
+                    monitorView?.showFocus(null)
+                    Toast.makeText(this, "La fotocamera non mette a fuoco col tocco: risponde ${Ptp.hex(answer)}", Toast.LENGTH_LONG).show()
+                } else if (!s.focusHeld) main.postDelayed(hideFocus, 2500)
+            }
+        }
+    }
+
+    private fun freeFocus() {
+        val s = sony ?: return
+        focusPill?.visibility = View.GONE
+        monitorView?.showFocus(null)
+        work { s.focusFree() }
+    }
+
+    /** La fotocamera è in un modo video (anche se non registra). */
+    private fun videoMode(s: Sony) = ((s.prop(0x500E)?.value ?: 0L) and 0xFFFF) in 0x8050L..0x8FFFL
 
     // ---- le informazioni a schermo intero: la striscia in alto con le icone e il pannello a sinistra
 
@@ -747,6 +828,13 @@ class CameraActivity : Activity() {
         val strip = ui.dp(48)
         stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL).apply {
             leftMargin = ui.dp(12); topMargin = strip / 2 })
+        // dopo un tocco: il fuoco resta lì finché non si tocca questo
+        focusPill = ui.chip("Fuoco sul punto  ×", ui.color(R.color.on_header), 0xB3060A10.toInt()) { freeFocus() }.apply {
+            setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+            contentDescription = "Togli il fuoco dal punto toccato"
+            visibility = View.GONE
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = ui.dp(12) }) }
         monitorSelector = selector(dark = true).also { stage.addView(it.root,
             FrameLayout.LayoutParams(ui.dp(DIAL_WIDTH), ui.match, Gravity.START).apply { topMargin = strip }) }
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
@@ -811,7 +899,7 @@ class CameraActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setOnClickListener { if (source(info.code) != null) select(info.code) else showPanel(true, info.code) }
         }
-        item.addView(ui.text(info.label, 9.5f, ui.color(R.color.on_header_muted), bold = true).apply {
+        item.addView(ui.text(info.label, 10.5f, ui.color(R.color.on_header_muted), bold = true).apply {
             maxLines = 1
             gravity = Gravity.CENTER
             val icon = getDrawable(infoIcon(info.code))?.mutate()
@@ -1206,7 +1294,7 @@ class CameraActivity : Activity() {
         val recording = recording(s)
         videoRec?.recording = recording
         monitorRec?.recording = recording
-        recFrame.visibility = if (recording) View.VISIBLE else View.GONE
+        recFrame.visibility = if (recording && redFrame) View.VISIBLE else View.GONE
         // 0xD261: i secondi contati dalla fotocamera; arrivano ogni 2 secondi, in mezzo conta il telefono
         val counted = s.prop(0xD261)?.value ?: 0L
         val now = System.currentTimeMillis()
@@ -1215,8 +1303,7 @@ class CameraActivity : Activity() {
         else if (recStart == 0L) recStart = now
         recCounted = if (recording) counted else 0L
         val elapsed = if (recording) (now - recStart) / 1000 else 0L
-        val mode = (s.prop(0x500E)?.value ?: 0L) and 0xFFFF
-        val video = mode in 0x8050L..0x8FFFL
+        val video = videoMode(s)
         val text = when {
             recording -> {
                 val left = s.prop(0xD24A)?.value ?: 0L
@@ -1386,6 +1473,7 @@ class CameraActivity : Activity() {
             sel.name.text = source.name
             sel.value.text = source.value
             sel.dial.contentDescription = source.name
+            sel.dial.isHapticFeedbackEnabled = prefs.getBoolean("haptic", true)
             if (source.short != null) sel.dial.set(source.short, source.index) else sel.dial.endless(source.value)
         }
         // la pagina si può scorrere fino in fondo anche con la ghiera aperta

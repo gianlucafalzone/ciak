@@ -14,7 +14,7 @@ import java.time.LocalDate
  * Una ripresa: cosa, dove, quando (giorno, luce o ora), come (inquadratura, movimento, obiettivo, fotogrammi,
  * profilo, durata). Sul posto «Ciak!» segna l'ora: le clip girate subito dopo si abbinano a questa ripresa.
  */
-class ShotActivity : Activity() {
+class ShotActivity : CiakActivity() {
 
     companion object {
         fun open(activity: Activity, projectId: String, shotId: String?, spot: String? = null, day: LocalDate? = null) {
