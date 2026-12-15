@@ -39,6 +39,8 @@ class CameraActivity : Activity() {
 
     companion object {
         private const val PERMISSION = "app.ciak.USB_PERMISSION"
+        /** Nella ghiera, al posto del codice di un'impostazione: la soglia della zebra. */
+        private const val ZEBRA = -1
     }
 
     private lateinit var ui: Ui
@@ -99,6 +101,12 @@ class CameraActivity : Activity() {
         // sopra tutto, anche sopra il video a schermo intero; i tocchi passano
         recFrame = RecFrame(this, ui.color(R.color.rec))
         (window.decorView as ViewGroup).addView(recFrame, ViewGroup.LayoutParams(ui.match, ui.match))
+        sheet = selector(dark = false)
+        addContentView(sheet.root, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
+        sheet.root.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14) + ui.bars(insets).second)
+            insets
+        }
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -137,7 +145,7 @@ class CameraActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (panelOpen) showPanel(false) else if (monitor != null) closeMonitor() else super.onBackPressed()
+        if (selecting != 0) select(0) else if (panelOpen) showPanel(false) else if (monitor != null) closeMonitor() else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -286,6 +294,10 @@ class CameraActivity : Activity() {
         frameZebra = null
         videoError = ""
         recGuess = false
+        wanted = null
+        held = null
+        turns = 0
+        select(0)
         recFrame.visibility = View.GONE
         closeMonitor()
         val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
@@ -384,17 +396,12 @@ class CameraActivity : Activity() {
         guideChips(cardGuides, 14f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
             leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
         controls.addView(guides, ui.lp(bottom = 4))
-        val level = ui.row().apply { setPadding(ui.dp(3), ui.dp(8), 0, ui.dp(4)) }
+        val level = ui.row().apply { setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(12)) }
         level.addView(ui.text("Zebra da", 14f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
         cardZebra = ui.text("", 17f, bold = true).also { level.addView(it, LinearLayout.LayoutParams(0, ui.wrap, 1f)) }
-        for (up in listOf(false, true)) {
-            level.addView(ui.text(if (up) "+" else "−", 22f, ui.color(R.color.accent_text), bold = true).apply {
-                gravity = Gravity.CENTER
-                background = ui.rounded(ui.color(R.color.selected), 20)
-                contentDescription = "Soglia della zebra ${if (up) "più alta" else "più bassa"}"
-                setOnClickListener { moveZebra(up) }
-            }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
-        }
+        level.addView(opens(R.color.muted), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
+        ui.touchable(level, 12)
+        level.setOnClickListener { select(ZEBRA) }
         controls.addView(level, ui.lp())
         cardZebraRow = level
         card.addView(controls, ui.lp())
@@ -517,7 +524,11 @@ class CameraActivity : Activity() {
 
     private fun guideChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
         into.clear()
-        val taps = listOf<() -> Unit>({ lines = lines.next() }, { reticle = !reticle }, { zebra = !zebra })
+        // accendendo la zebra si apre subito la ghiera della soglia, spegnendola si chiude
+        val taps = listOf<() -> Unit>({ lines = lines.next() }, { reticle = !reticle }, {
+            zebra = !zebra
+            if (zebra != (selecting == ZEBRA)) select(ZEBRA)
+        })
         for (tap in taps) {
             val chip = ui.chip("", 0, 0) { tap(); saveGuides() }.apply {
                 textSize = size
@@ -527,12 +538,6 @@ class CameraActivity : Activity() {
             into += chip
             add(chip)
         }
-    }
-
-    private fun moveZebra(up: Boolean) {
-        zebraLevel = Zebra.next(zebraLevel, up)
-        zebra = true
-        saveGuides()
     }
 
     private fun saveGuides() {
@@ -583,7 +588,7 @@ class CameraActivity : Activity() {
             isClickable = true // i tocchi non passano alla pagina sotto
         }
         val stage = SwipeLayout(this) { right -> showPanel(right) }
-        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48) }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48); setOnClickListener { select(0) } }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
         monitorText = ui.text("", 15f, white).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
@@ -629,6 +634,7 @@ class CameraActivity : Activity() {
         renderVideo()
         renderInfoVisibility()
         sony?.let { renderRec(it); renderInfo(it) }
+        renderSelector()
     }
 
     private fun closeMonitor() {
@@ -645,6 +651,7 @@ class CameraActivity : Activity() {
         infoValues.clear()
         infoHandle = null
         infoGuides = null
+        monitorSelector = null
         monitorGuides.clear()
         panelZebra = null
         infoEye = null
@@ -657,6 +664,7 @@ class CameraActivity : Activity() {
         bars(true)
         if (monitorTurned) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         monitorTurned = false
+        renderSelector()
     }
 
     // ---- le informazioni a schermo intero: la striscia in alto con le icone e il pannello a sinistra
@@ -737,6 +745,7 @@ class CameraActivity : Activity() {
         infoGuides = guides
         stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = ui.dp(10) })
+        monitorSelector = selector(dark = true).also { stage.addView(it.root, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM)) }
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
@@ -770,18 +779,21 @@ class CameraActivity : Activity() {
         val shown = if (infoHidden) View.GONE else View.VISIBLE
         infoBar?.visibility = shown
         infoHandle?.visibility = shown
-        infoGuides?.visibility = shown
         monitorView?.plain = infoHidden
-        if (infoHidden) showPanel(false)
+        if (infoHidden) {
+            showPanel(false)
+            selecting = 0
+        }
+        renderSelector()
         infoEye?.setImageResource(if (infoHidden) R.drawable.ic_eye else R.drawable.ic_eye_off)
         infoEye?.contentDescription = if (infoHidden) "Mostra le informazioni" else "Nascondi le informazioni"
     }
 
-    /** Un valore della striscia; toccandolo si apre il pannello lì, per cambiarlo. */
+    /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
     private fun infoItem(into: LinearLayout, info: Info) {
         val item = ui.column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            setOnClickListener { showPanel(true, info.code) }
+            setOnClickListener { if (source(info.code) != null) select(info.code) else showPanel(true, info.code) }
         }
         item.addView(ui.text(info.label, 9.5f, ui.color(R.color.on_header_muted), bold = true).apply {
             maxLines = 1
@@ -820,7 +832,7 @@ class CameraActivity : Activity() {
             for (info in onRight) if (props.any { it.code == info.code }) infoItem(right, info)
             panelRows.clear()
             list.removeAllViews()
-            panelZebra = panelLine(list, R.drawable.ic_contrast, "Zebra, solo sul telefono", "Soglia della zebra") { moveZebra(it) }.value
+            panelZebra = panelLine(list, R.drawable.ic_contrast, "Zebra, solo sul telefono") { select(ZEBRA) }.value
             for (p in props) panelRow(list, p, changeable(p), automatic(s, p.code))
             paintGuides()
         }
@@ -839,12 +851,12 @@ class CameraActivity : Activity() {
             0xD249 -> "Spazio per le foto"
             else -> Ptp.propNames[p.code] ?: Ptp.hex(p.code)
         }
-        panelRows[p.code] = panelLine(list, infoIcon(p.code), if (automatic) "$name · automatico" else name, name,
-            if (changeable) { up -> nudge(p.code, up) } else null)
+        panelRows[p.code] = panelLine(list, infoIcon(p.code), if (automatic) "$name · automatico" else name,
+            if (changeable) ({ select(p.code) }) else null)
     }
 
-    /** Una riga del pannello: icona, etichetta, valore e, se si può cambiare, − e +. */
-    private fun panelLine(list: LinearLayout, icon: Int, label: String, name: String, change: ((Boolean) -> Unit)?): PanelRow {
+    /** Una riga del pannello: icona, etichetta e valore; se si può cambiare, toccandola si apre la ghiera. */
+    private fun panelLine(list: LinearLayout, icon: Int, label: String, open: (() -> Unit)?): PanelRow {
         val row = ui.row().apply { setPadding(0, ui.dp(6), 0, ui.dp(6)) }
         row.addView(android.widget.ImageView(this).apply {
             setImageResource(icon)
@@ -855,13 +867,14 @@ class CameraActivity : Activity() {
         val value = ui.text("", 15f, ui.color(R.color.on_header), bold = true)
         texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        if (change != null) for (up in listOf(false, true)) {
-            row.addView(ui.text(if (up) "+" else "−", 20f, ui.color(R.color.accent), bold = true).apply {
-                gravity = Gravity.CENTER
-                background = ui.rounded(ui.color(R.color.on_header_chip), 18)
-                contentDescription = "$name ${if (up) "avanti" else "indietro"}"
-                setOnClickListener { change(up) }
-            }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(36)).apply { leftMargin = ui.dp(6) })
+        if (open != null) {
+            row.addView(opens(R.color.on_header_muted), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { rightMargin = ui.dp(4) })
+            ui.touchable(row, 10)
+            row.setOnClickListener {
+                showPanel(false)
+                selecting = 0 // se la ghiera era già aperta lì, resta aperta
+                open()
+            }
         }
         list.addView(row, ui.lp())
         return PanelRow(row, value)
@@ -1100,8 +1113,8 @@ class CameraActivity : Activity() {
         }
     }
 
-    /** Una riga di «Adesso»: il valore, − e +, e sotto la ghiera (aperta toccando il valore). */
-    private class LiveRow(val value: android.widget.TextView, val dial: Dial?, val dialBox: android.view.View?)
+    /** Una riga delle impostazioni: toccandola si apre la sua ghiera. */
+    private class LiveRow(val view: View, val value: TextView)
 
     private val rows = LinkedHashMap<Int, LiveRow>()
     private var liveKey = ""
@@ -1110,7 +1123,6 @@ class CameraActivity : Activity() {
     private var recStart = 0L
     /** L'ultimo conto letto dalla fotocamera (0xD261). */
     private var recCounted = 0L
-    private var openDial = -1
 
     private val shown = listOf(0x500E, 0xD23F, 0xD241, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
@@ -1134,11 +1146,13 @@ class CameraActivity : Activity() {
 
     /** Le impostazioni da mostrare, nell'ordine di [shown]. */
     private fun liveProps(s: Sony): List<Ptp.Prop> {
+        // appena scelto sulla ghiera: vale quello, finché la fotocamera non ha avuto il tempo di cambiarlo
+        val pick = picked()
         // i fotogrammi sono in due impostazioni (0xD286 e 0xD0D0): si mostra quella che si può cambiare
         val frames = listOf(0xD286, 0xD0D0).firstOrNull { s.prop(it)?.writable == true } ?: 0xD286
         return shown.flatMap { if (it == 0xD286) listOf(frames) else listOf(it) }.mapNotNull { s.prop(it) }.filter { p ->
             !(p.code == 0x5001 && s.prop(0xD218) != null) && !(p.code == 0xD20F && !p.enabled)
-        }
+        }.map { if (it.code == pick?.code) it.copy(value = pick.value) else it }
     }
 
     /** Le impostazioni lette: la prima volta si costruiscono le righe, poi si aggiornano i valori. */
@@ -1159,12 +1173,11 @@ class CameraActivity : Activity() {
                 divider = true) { all(s) }
         }
         for (p in props) {
-            val row = rows[p.code] ?: continue
-            row.value.text = Ptp.format(p)
-            row.dial?.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
+            rows[p.code]?.value?.text = Ptp.format(p)
         }
         renderRec(s)
         renderInfo(s)
+        renderSelector()
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
             .ifEmpty { "Ancora nessun cambio." }
     }
@@ -1228,65 +1241,226 @@ class CameraActivity : Activity() {
         val value = ui.text(Ptp.format(p), 17f, bold = true)
         texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        val stepped = p.code in s.steps && !automatic(s, p.code)
-        val choose = choosable(s, p)
-        var dial: Dial? = null
-        var box: android.view.View? = null
-        if (stepped || choose) {
-            for (up in listOf(false, true)) {
-                row.addView(ui.text(if (up) "+" else "−", 22f, ui.color(R.color.accent_text), bold = true).apply {
-                    gravity = Gravity.CENTER
-                    background = ui.rounded(ui.color(R.color.selected), 20)
-                    setOnClickListener { nudge(p.code, up) }
-                }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
-            }
+        if (choosable(s, p) || (p.code in s.steps && !automatic(s, p.code))) {
+            row.addView(opens(R.color.muted), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { leftMargin = ui.dp(8) })
+            ui.touchable(row, 12)
+            row.setOnClickListener { select(p.code) }
         }
         card.addView(row, ui.lp())
-        if (choose) {
-            val d = Dial(this, ui.color(R.color.ink), ui.color(R.color.muted), ui.color(R.color.accent_text), ui.color(R.color.muted)) { i ->
-                val now = sony?.prop(p.code) ?: return@Dial
-                now.choices.getOrNull(i)?.let { v -> change(name) { it.set(now, v) } }
-            }
-            d.set(p.choices.map { Ptp.format(p.code, it) }, Ptp.position(p))
-            d.visibility = if (openDial == p.code) android.view.View.VISIBLE else android.view.View.GONE
-            card.addView(d, ui.lp(bottom = 4))
-            dial = d
-            box = d
-            // toccando il nome o il valore si apre (o si chiude) la ghiera
-            ui.touchable(texts, 10)
-            texts.setOnClickListener {
-                openDial = if (openDial == p.code) -1 else p.code
-                rows.forEach { (code, r) -> r.dialBox?.visibility = if (code == openDial) android.view.View.VISIBLE else android.view.View.GONE }
-            }
-        }
-        rows[p.code] = LiveRow(value, dial, box)
+        rows[p.code] = LiveRow(row, value)
     }
 
-    /** − e +: col 300 il valore vicino nell'elenco della fotocamera, col 200 uno scatto della ghiera. */
-    private fun nudge(code: Int, up: Boolean) {
-        val s = sony ?: return
-        val p = s.prop(code) ?: return
+    // ---- la ghiera: si tocca un'impostazione, si apre in basso e si gira
+
+    /** Il selettore: in alto cosa si cambia e il valore per intero, sotto la ghiera coi valori. */
+    private class Selector(val root: LinearLayout, val icon: android.widget.ImageView, val name: TextView, val value: TextView) {
+        lateinit var dial: Dial
+        /** Di quale impostazione sta mostrando i valori. */
+        var code = 0
+    }
+
+    /** Cosa si sta cambiando; 0 = niente, e il selettore è chiuso. */
+    private var selecting = 0
+    private lateinit var sheet: Selector
+    private var monitorSelector: Selector? = null
+
+    /** I valori di un'impostazione: [short] in breve sulla ghiera (null se la fotocamera non dà l'elenco), [value] per intero. */
+    private class Source(val name: String, val icon: Int, val short: List<String>?, val index: Int, val value: String)
+
+    private fun source(code: Int): Source? {
+        if (code == ZEBRA) return Source("Zebra, solo sul telefono", R.drawable.ic_contrast, Zebra.LEVELS.map { "$it%" },
+            Zebra.LEVELS.indexOf(zebraLevel).coerceAtLeast(0), zebraText())
+        val s = sony ?: return null
+        val p = liveProps(s).find { it.code == code } ?: return null
         val name = Ptp.propNames[code] ?: Ptp.hex(code)
-        if (choosable(s, p)) {
-            val next = p.choices.getOrNull(Ptp.position(p) + if (up) 1 else -1) ?: return
-            rows[code]?.value?.text = Ptp.format(code, next)
-            panelRows[code]?.value?.text = Ptp.format(code, next)
-            change(name) { it.set(p, next) }
-        } else {
-            change("$name ${if (up) "+" else "−"}") { it.step(code, up) }
+        return when {
+            choosable(s, p) -> Source(name, infoIcon(code), p.choices.map { Ptp.brief(p.copy(value = it)) }, Ptp.position(p), fullValue(name, p))
+            code in s.steps && !automatic(s, code) -> Source(name, infoIcon(code), null, 0, fullValue(name, p))
+            else -> null
         }
     }
 
-    /** Un cambio sulla fotocamera, poi si rilegge subito. */
-    private fun change(what: String, action: (Sony) -> Int) {
+    /** Accanto al nome: «ISO» e «1250», non «ISO» e «ISO 1250». */
+    private fun fullValue(name: String, p: Ptp.Prop) = Ptp.format(p).removePrefix("$name ")
+
+    private fun zebraText() = "righe dal $zebraLevel%"
+
+    private fun selector(dark: Boolean): Selector {
+        val ink = ui.color(if (dark) R.color.on_header else R.color.ink)
+        val muted = ui.color(if (dark) R.color.on_header_muted else R.color.muted)
+        val gold = ui.color(if (dark) R.color.accent else R.color.accent_text)
+        val quiet = ui.color(if (dark) R.color.on_header_chip else R.color.selected)
+        val root = ui.column().apply {
+            setPadding(ui.dp(16), ui.dp(if (dark) 6 else 10), ui.dp(16), ui.dp(if (dark) 8 else 14))
+            if (dark) setBackgroundColor(0xB3000000.toInt())
+            else {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(ui.color(R.color.card))
+                    setStroke(ui.dp(1), ui.color(R.color.line))
+                    val r = ui.dp(24).toFloat()
+                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                }
+                elevation = ui.dp(12).toFloat()
+            }
+            isClickable = true // i tocchi non passano sotto
+            visibility = View.GONE
+        }
+        val top = ui.row()
+        val icon = android.widget.ImageView(this).apply { imageTintList = android.content.res.ColorStateList.valueOf(gold) }
+        top.addView(icon, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { rightMargin = ui.dp(8) })
+        val name = ui.text("", 13f, muted).apply { maxLines = 1 }
+        top.addView(name, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(8) })
+        val value = ui.text("", 14f, ink, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        top.addView(value, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        top.addView(ui.iconButton(R.drawable.ic_close, ink, quiet, 32) { select(0) }.apply { contentDescription = "Chiudi la ghiera" },
+            LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)))
+        root.addView(top, ui.lp(bottom = if (dark) 0 else 8))
+        val sel = Selector(root, icon, name, value)
+        sel.dial = Dial(this, ink, gold, quiet,
+            onTurn = { turned(sel.code, it, stopped = false) },
+            onSettle = { turned(sel.code, it, stopped = true) },
+            onStep = { up -> stepped(sel.code, up) })
+        root.addView(sel.dial, ui.lp())
+        return sel
+    }
+
+    /** La freccina di quello che si tocca per cambiarlo. */
+    private fun opens(tint: Int): View = android.widget.ImageView(this).apply {
+        setImageResource(R.drawable.ic_chevron)
+        imageTintList = android.content.res.ColorStateList.valueOf(ui.color(tint))
+    }
+
+    /** Apre la ghiera di [code]; la chiude se è già aperta su quello, o con 0. */
+    private fun select(code: Int) {
+        // l'ultimo valore scelto parte subito
+        main.removeCallbacks(sendPick)
+        pump()
+        selecting = if (code == selecting) 0 else code
+        renderSelector()
+        val row = rows[selecting]?.view ?: return
+        // in verticale la riga toccata non resta sotto la ghiera
+        if (monitor == null) sheet.root.post {
+            val scroll = page.body.parent?.parent as? android.widget.ScrollView ?: return@post
+            val at = IntArray(2)
+            row.getLocationInWindow(at)
+            val bottom = at[1] + row.height
+            sheet.root.getLocationInWindow(at)
+            if (sheet.root.visibility == View.VISIBLE && bottom > at[1]) scroll.smoothScrollBy(0, bottom - at[1] + ui.dp(12))
+        }
+    }
+
+    private fun renderSelector() {
+        val source = if (selecting == 0) null else source(selecting)
+        if (source == null) selecting = 0
+        val wide = monitor != null
+        for ((sel, here) in listOf(sheet to !wide, monitorSelector to wide)) {
+            if (sel == null) continue
+            sel.root.visibility = if (source != null && here) View.VISIBLE else View.GONE
+            if (source == null || !here) continue
+            if (sel.code == selecting && sel.dial.busy) continue
+            sel.code = selecting
+            sel.icon.setImageResource(source.icon)
+            sel.name.text = source.name
+            sel.value.text = source.value
+            sel.dial.contentDescription = source.name
+            if (source.short != null) sel.dial.set(source.short, source.index) else sel.dial.endless(source.value)
+        }
+        // la pagina si può scorrere fino in fondo anche con la ghiera aperta
+        (page.body.parent as? View)?.setPadding(0, 0, 0, if (source != null && !wide) ui.dp(160) else 0)
+        infoGuides?.visibility = if (infoHidden || selecting != 0) View.GONE else View.VISIBLE
+        monitorView?.dialHeight = if (selecting != 0) ui.dp(124) else 0
+        rows.forEach { (code, row) -> row.value.setTextColor(ui.color(if (code == selecting) R.color.accent_text else R.color.ink)) }
+        infoValues.forEach { (code, view) -> view.setTextColor(ui.color(if (code == selecting) R.color.accent else R.color.on_header)) }
+    }
+
+    private class Pick(val code: Int, val value: Long)
+    /** Il valore da mandare alla fotocamera: girando in fretta conta solo l'ultimo. */
+    private var wanted: Pick? = null
+    /** L'ultimo scelto, che si mostra fino a [heldUntil] anche se la fotocamera dice ancora quello di prima. */
+    private var held: Pick? = null
+    private var heldUntil = 0L
+    /** Senza elenco: gli scatti ancora da mandare (avanti o indietro). */
+    private var turns = 0
+    private var turnCode = 0
+    private var sending = false
+
+    private val sendPick = Runnable { pump() }
+    private val confirm = Runnable { sony?.let { reread(it) {} } }
+
+    private fun picked(): Pick? = held?.takeIf { SystemClock.elapsedRealtime() < heldUntil }
+
+    /** La ghiera è passata su un valore: si vede subito, e alla fotocamera va appena ci si ferma un attimo. */
+    private fun turned(code: Int, index: Int, stopped: Boolean) {
+        val open = listOfNotNull(sheet, monitorSelector).filter { it.code == code }
+        if (code == ZEBRA) {
+            val level = Zebra.LEVELS.getOrNull(index) ?: return
+            if (level != zebraLevel || !zebra) {
+                zebraLevel = level
+                zebra = true
+                saveGuides()
+            }
+            open.forEach { it.value.text = zebraText() }
+            return
+        }
+        val p = sony?.prop(code) ?: return
+        val value = p.choices.getOrNull(index) ?: return
+        if (value != (picked()?.takeIf { it.code == code }?.value ?: p.value)) {
+            val pick = Pick(code, value)
+            wanted = pick
+            held = pick
+            heldUntil = SystemClock.elapsedRealtime() + 2000
+            val now = p.copy(value = value)
+            rows[code]?.value?.text = Ptp.format(now)
+            panelRows[code]?.value?.text = Ptp.format(now)
+            infoValues[code]?.text = Ptp.brief(now)
+            open.forEach { it.value.text = fullValue(it.name.text.toString(), now) }
+        }
+        main.removeCallbacks(sendPick)
+        if (stopped) pump() else main.postDelayed(sendPick, 120)
+    }
+
+    private fun stepped(code: Int, up: Boolean) {
+        if (turnCode != code) turns = 0
+        turnCode = code
+        turns += if (up) 1 else -1
+        pump()
+    }
+
+    /** Un cambio alla volta sulla fotocamera; finiti, si rilegge per vedere se li ha fatti davvero. */
+    private fun pump() {
         val s = sony ?: return
+        if (sending) return
+        val pick = wanted
+        val code = pick?.code ?: turnCode
+        val action: () -> Int = when {
+            pick != null -> {
+                wanted = null
+                val p = s.prop(code) ?: return
+                ({ s.set(p, pick.value) })
+            }
+            turns != 0 -> {
+                val up = turns > 0
+                turns -= if (up) 1 else -1
+                ({ s.step(code, up) })
+            }
+            else -> return
+        }
+        sending = true
+        main.removeCallbacks(confirm)
         work {
-            val code = action(s)
-            Thread.sleep(250)
-            runCatching { s.readProps() }
+            val answer = try { action() } finally { main.post { sending = false } }
             main.post {
-                if (code != Ptp.OK) Toast.makeText(this, "$what: la fotocamera risponde ${Ptp.hex(code)}", Toast.LENGTH_SHORT).show()
-                if (sony === s) renderLive()
+                if (sony !== s) return@post
+                if (pick != null) heldUntil = SystemClock.elapsedRealtime() + 1200
+                if (answer != Ptp.OK) {
+                    if (wanted == null) held = null
+                    turns = 0
+                    Toast.makeText(this, "${Ptp.propNames[code] ?: Ptp.hex(code)}: la fotocamera risponde ${Ptp.hex(answer)}", Toast.LENGTH_SHORT).show()
+                }
+                if (wanted != null || turns != 0) pump() else main.postDelayed(confirm, 250)
             }
         }
     }

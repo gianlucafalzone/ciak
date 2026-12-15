@@ -45,13 +45,10 @@ fun timecode(seconds: Long): String = "%02d:%02d:%02d".format(seconds / 3600, se
  * senza Android, per le prove.
  */
 object Zebra {
-    private const val MIN = 60
-    private const val MAX = 100
-    private const val STEP = 5
+    /** Le soglie fra cui si sceglie. */
+    val LEVELS = (60..100 step 5).toList()
     /** In S-Log3 il bianco bruciato sta sul 94%: con 100 non si vedrebbe mai. */
     const val DEFAULT = 90
-
-    fun next(level: Int, up: Boolean): Int = (level + if (up) STEP else -STEP).coerceIn(MIN, MAX)
 
     /** La luminosità da 0 a 255 (BT.709). */
     fun luma(argb: Int): Int = (54 * (argb shr 16 and 255) + 183 * (argb shr 8 and 255) + 19 * (argb and 255)) shr 8
@@ -135,6 +132,10 @@ class LiveView(context: Context) : View(context) {
     /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */
     var covered = 0
 
+    /** In basso, quanto ne copre la ghiera aperta: lì linee e mirino non si disegnano, se no passano dietro i numeri. */
+    var dialHeight = 0
+        set(value) { if (field != value) { field = value; invalidate() } }
+
     /** Quanto può essere alto quando l'altezza la decide lui (nella scheda). */
     var maxHeight = Int.MAX_VALUE
         set(value) { if (field != value) { field = value; requestLayout() } }
@@ -179,17 +180,15 @@ class LiveView(context: Context) : View(context) {
             canvas.drawRect(target, stripes)
             canvas.restoreToCount(layer)
         }
+        val before = canvas.save()
+        canvas.clipRect(0f, covered.toFloat(), width.toFloat(), (height - dialHeight).toFloat())
         if (lines != Lines.NONE) {
             path.rewind()
             for (part in lines.at) {
                 line(target.left, target.top + h * part, target.right, target.top + h * part)
                 line(target.left + w * part, target.top, target.left + w * part, target.bottom)
             }
-            // non passano sopra i valori in alto
-            val before = canvas.save()
-            canvas.clipRect(0f, covered.toFloat(), width.toFloat(), height.toFloat())
             trace(canvas, 1f, 0xB3FFFFFF.toInt())
-            canvas.restoreToCount(before)
         }
         if (reticle) {
             path.rewind()
@@ -215,6 +214,7 @@ class LiveView(context: Context) : View(context) {
             }
             trace(canvas, 1.4f, 0xE6FFFFFF.toInt())
         }
+        canvas.restoreToCount(before)
     }
 
     private fun line(x1: Float, y1: Float, x2: Float, y2: Float) {

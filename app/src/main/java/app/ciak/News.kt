@@ -11,6 +11,15 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-8", "15 dicembre 2026", "La ghiera per cambiare i valori", listOf(
+            "Al posto di − e + c'è una <b>ghiera</b>: tocca un'impostazione e si apre in basso, coi valori in fila e quello " +
+                "scelto al centro, in oro.",
+            "Girala col dito, lanciala per andare lontano, o tocca un valore per portarlo al centro. A ogni valore c'è " +
+                "uno scatto, e la fotocamera cambia appena ti fermi.",
+            "Funziona anche sul video a schermo intero: tocca un valore in alto, o una riga del pannello. Per chiuderla " +
+                "tocca l'immagine o la ×.",
+            "Anche la soglia della zebra si sceglie con la ghiera, che si apre quando la accendi.",
+        )),
         Entry("2026-12-15-7", "15 dicembre 2026", "Bordo rosso, linee e zebra", listOf(
             "Mentre la fotocamera registra, tutta la pagina della Sony ha un <b>bordo rosso</b>, anche a schermo intero.",
             "Sul video puoi mettere le <b>linee</b>: una orizzontale e una verticale in mezzo, per l'orizzonte, oppure quelle " +

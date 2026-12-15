@@ -40,7 +40,7 @@ che li usa con la A7 IV. Le Sony più nuove mandano due elenchi di scelte per og
 riconosce perché dopo il primo elenco non comincia un'impostazione valida. Provato sulla A7 IV (versione 5.00) il
 14/12/2026: la stretta di mano riesce col protocollo 200 e arrivano 25 impostazioni, con un elenco di scelte
 solo. Le info estese hanno due elenchi: le impostazioni e quelle che si cambiano «a scatti» come una ghiera
-(diaframma, tempo, ISO, compensazione): queste si cambiano con − e + (SetControlDeviceB, +1 o −1), le altre
+(diaframma, tempo, ISO, compensazione): queste si cambiano a scatti (SetControlDeviceB, +1 o −1), le altre
 modificabili scegliendo dall'elenco (SetControlDeviceA). Prima di una foto il salvataggio va su «Solo
 fotocamera» (0xD222), così la Sony non aspetta che il telefono prenda la foto. Col protocollo 300 (0x12C,
 provato lo stesso giorno) le impostazioni sono 333 e il secondo elenco ha solo i pulsanti: ora è il predefinito,
@@ -51,12 +51,13 @@ ferma la registrazione (0xD2C8) e la foto funzionano. Dalle impostazioni cambiat
 da 1 a 2 mentre registra (in «Adesso» diventa «● REC» col tempo), 0xD24A sono i secondi di video che stanno ancora
 sulla scheda, 0xD249 le foto (è sceso di 1 allo scatto). Col 300 modo e scatto hanno altri dati nella parte alta
 (0x20003 = A), e diaframma, tempo, ISO e compensazione si scelgono dall'elenco della fotocamera
-(SetControlDeviceA): in «Adesso» con − e + o con la ghiera (`Dial`), che si apre toccando il valore e si gira col
-dito, con uno scatto a ogni valore (lo spazio di ogni valore
-dipende dalla lunghezza della scritta). Durante la registrazione 0xD261 conta i secondi: il «● REC» usa quelli.
+(SetControlDeviceA): toccando l'impostazione si apre in basso la ghiera (`Dial`), che si gira, si lancia o si tocca,
+con uno scatto a ogni valore (lo spazio di ogni valore dipende dalla lunghezza della scritta). Il valore parte quando ci
+si ferma un attimo, uno alla volta e solo l'ultimo; per poco più di un secondo si mostra quello scelto anche se la
+fotocamera dice ancora quello di prima. Col 200 non c'è l'elenco: la ghiera gira senza fine e ogni scatto è +1 o −1. Durante la registrazione 0xD261 conta i secondi: il «● REC» usa quelli.
 Il rapporto mette per prime le impostazioni cambiate e gli scambi (incollato si taglia verso i 5000 caratteri) e
 si può copiare senza passare da WhatsApp. In P (e auto) diaframma e tempo li decide la
-fotocamera (accetta il cambio ma non lo fa), in A il tempo, in S il diaframma: lì niente − e +. La scheda «Ultimi
+fotocamera (accetta il cambio ma non lo fa), in A il tempo, in S il diaframma: lì la ghiera non si apre. La scheda «Ultimi
 cambi» mostra i codici che cambiano mentre si cambia qualcosa sulla fotocamera. Così si è trovato il Picture
 Profile: 0xD23F (0 spento, n = PPn); accendendolo la DRO (0xD201) si spegne e con PP8 (S-Log3) l'ISO minimo
 (0xD1B6?) va a 800; il Picture Profile si cambia anche dal telefono. I fotogrammi sono in 0xD286 e 0xD0D0 (come
@@ -77,7 +78,7 @@ byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora,
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
-swipe verso destra apre il pannello con tutte (e − e +), l'occhio nasconde tutto. Sopra l'immagine ci sono le linee
+swipe verso destra apre il pannello con tutte (toccandole si apre la ghiera), l'occhio nasconde tutto. Sopra l'immagine ci sono le linee
 (`Lines`: orizzonte o terzi), il mirino e la zebra (`Zebra`, calcolata su ogni JPEG: 255 = 100%), solo sul telefono;
 mentre registra tutta la pagina ha il bordo rosso (`RecFrame`).
 

@@ -296,14 +296,22 @@ class LogicTest {
     }
 
     @Test
+    fun wheel() {
+        val places = Wheel.places(listOf(60f, 60f, 100f))
+        assertEquals(listOf(0f, 60f, 140f), places.toList())
+        assertEquals(0, Wheel.nearest(places, -50f))
+        assertEquals(1, Wheel.nearest(places, 95f))
+        assertEquals(2, Wheel.nearest(places, 900f))
+        assertEquals(0, Wheel.nearest(Wheel.places(emptyList()), 10f))
+    }
+
+    @Test
     fun zebraAndLines() {
         assertEquals(255, Zebra.luma(0xFFFFFFFF.toInt()))
         assertEquals(0, Zebra.luma(0xFF000000.toInt()))
         assertEquals(230, Zebra.limit(90))
         assertEquals(252, Zebra.limit(100))
-        assertEquals(95, Zebra.next(90, true))
-        assertEquals(100, Zebra.next(100, true))
-        assertEquals(60, Zebra.next(60, false))
+        assertEquals(true, Zebra.DEFAULT in Zebra.LEVELS)
         // quattro per due, metà destra bianca
         val half = Zebra.mask(4, 2, 90, 2) { _, row -> for (x in row.indices) row[x] = if (x < 2) 0xFF808080.toInt() else -1 }
         assertEquals(listOf(0, 0xFF000000.toInt()), half?.toList())

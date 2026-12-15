@@ -1,151 +1,305 @@
 package app.ciak
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** I conti della ghiera, senza Android, per le prove. */
+object Wheel {
+    /** Il centro di ogni valore, dato lo spazio che prende ciascuno: le scritte lunghe non si sovrappongono. */
+    fun places(widths: List<Float>): FloatArray {
+        val out = FloatArray(widths.size)
+        for (i in 1 until widths.size) out[i] = out[i - 1] + (widths[i - 1] + widths[i]) / 2
+        return out
+    }
+
+    /** Il valore più vicino a quel punto della ghiera. */
+    fun nearest(places: FloatArray, at: Float): Int = places.indices.minByOrNull { abs(places[it] - at) } ?: 0
+}
 
 /**
- * La ghiera: i valori in fila (quello scelto al centro, sotto la tacca), da far scorrere col dito come la rotella
- * della fotocamera. A ogni valore una tacca e un piccolo scatto; quando si lascia, [onPick] riceve il valore.
+ * La ghiera: i valori in fila su una rotella vista di fronte (al centro più grandi, verso i bordi girano via), da far
+ * scorrere col dito come quella della fotocamera. Si può lanciare, o toccare un valore per portarlo al centro. A ogni
+ * valore un piccolo scatto e [onTurn]; quando si ferma, [onSettle].
+ *
+ * Quando la fotocamera non dice i valori possibili la ghiera gira senza fine ([endless]) e ogni scatto è [onStep].
  */
 @SuppressLint("ViewConstructor")
-class Dial(context: Context, private val ink: Int, private val muted: Int, private val accent: Int, private val line: Int,
-           private val onPick: (Int) -> Unit) : View(context) {
+class Dial(context: Context, private val ink: Int, private val accent: Int, private val band: Int,
+           private val onTurn: (Int) -> Unit, private val onSettle: (Int) -> Unit,
+           private val onStep: (up: Boolean) -> Unit) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private val step = 64 * density
+    private val gap = 62 * density
+    private val notch = 9 * density
+    private val bandHeight = 30 * density
+
     private var labels: List<String> = emptyList()
-    /** Il centro di ogni valore lungo la ghiera: le scritte lunghe hanno più spazio, così non si sovrappongono. */
-    private var pos = FloatArray(0)
+    private var places = FloatArray(0)
+    private var endless = false
+    /** Il punto della ghiera che sta al centro. */
+    private var at = 0f
     private var index = 0
-    /** Lo spostamento del dito oltre il valore scelto, in pixel. */
-    private var offset = 0f
+
     private var lastX = 0f
-    private var startIndex = 0
+    private var downX = 0f
+    private var moved = false
+    private var touching = false
     private var animator: ValueAnimator? = null
+    private var tracker: VelocityTracker? = null
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
-    /** Mentre il dito la gira, la fotocamera non la sposta. */
-    var touching = false
-        private set
+    /** Mentre gira (col dito o per slancio) la fotocamera non la sposta. */
+    val busy: Boolean get() = touching || animator != null
 
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = 15 * density
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val ridge = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * density }
+    private val drum = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accent
+        strokeWidth = 3 * density
+        strokeCap = Paint.Cap.ROUND
     }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * density }
-    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+    private val arrow = Path()
+    private val box = RectF()
 
+    init {
+        isFocusable = true
+    }
+
+    /** I valori possibili e quello di adesso. */
     fun set(values: List<String>, current: Int) {
-        if (touching) return
-        if (values != labels) {
+        if (endless || values != labels) {
+            stop()
+            endless = false
             labels = values
-            text.textSize = 17 * density
             text.typeface = Typeface.DEFAULT_BOLD
-            val widths = values.map { maxOf(step, text.measureText(it) + 28 * density) }
-            pos = FloatArray(values.size)
-            for (i in 1 until values.size) pos[i] = pos[i - 1] + (widths[i - 1] + widths[i]) / 2
+            text.textSize = BIG * density
+            places = Wheel.places(values.map { maxOf(gap, text.measureText(it) + 22 * density) })
         }
         index = current.coerceIn(0, (values.size - 1).coerceAtLeast(0))
-        if (animator?.isRunning != true) offset = 0f
+        at = places.getOrElse(index) { 0f }
         invalidate()
+    }
+
+    /** Senza elenco: al centro il valore di adesso, e ogni scatto lo porta avanti o indietro di uno. */
+    fun endless(value: String) {
+        if (!endless) {
+            stop()
+            endless = true
+            at = 0f
+            index = 0
+        }
+        labels = listOf(value)
+        invalidate()
+    }
+
+    private fun stop() {
+        animator?.cancel()
+        animator = null
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (78 * density).roundToInt())
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // girandola dal bordo dello schermo non si torna indietro
+        if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
+        // la rotella è tonda: piena al centro, sfuma dove gira via
+        val away = band and 0xFFFFFF
+        drum.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(away, band, band, away),
+            floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    private fun radius() = width * 0.6f
+
     override fun onDraw(canvas: Canvas) {
-        if (labels.isEmpty()) return
+        if (labels.isEmpty() || width == 0) return
         val cx = width / 2f
-        val base = height - 14 * density
-        // le tacche piccole fra un valore e l'altro, come le righe della rotella
-        for (i in labels.indices) {
-            val x = cx + pos[i] - pos[index] + offset
-            if (x < -step * 3 || x > width + step * 3) continue
-            val distance = abs(x - cx) / cx
-            val fade = (1f - distance * 0.8f).coerceIn(0.15f, 1f)
-            tick.color = line
-            tick.alpha = (255 * fade).toInt()
-            if (i < labels.size - 1) {
-                val gap = pos[i + 1] - pos[i]
-                for (k in 1..3) {
-                    val sx = x + k * gap / 4
-                    canvas.drawLine(sx, base - 6 * density, sx, base, tick)
+        val r = radius()
+        val top = height - bandHeight
+        val reach = r * 1.2f
+        box.set(0f, top, width.toFloat(), height.toFloat())
+        canvas.drawRoundRect(box, 10 * density, 10 * density, drum)
+
+        // le zigrinature della rotella
+        ridge.color = ink
+        var k = ceil((at - reach) / notch).toInt()
+        while (k * notch <= at + reach) {
+            val angle = (k * notch - at) / r
+            val x = cx + r * sin(angle)
+            val c = cos(angle)
+            ridge.alpha = (110 * c * c).toInt().coerceIn(0, 255)
+            canvas.drawLine(x, top + 7 * density, x, height - 7 * density, ridge)
+            k++
+        }
+
+        val baseline = top - 16 * density
+        if (endless) {
+            label(canvas, labels[0], cx, baseline, 1f, 1f)
+            label(canvas, "‹", cx - width * 0.3f, baseline, 0.8f, 0f)
+            label(canvas, "›", cx + width * 0.3f, baseline, 0.8f, 0f)
+        } else for (i in labels.indices) {
+            val u = places[i] - at
+            if (abs(u) > reach) continue
+            label(canvas, labels[i], cx + r * sin(u / r), baseline, cos(u / r), (1 - abs(u) / (gap * 0.7f)).coerceIn(0f, 1f))
+        }
+
+        // la tacca fissa al centro
+        canvas.drawLine(cx, top + 5 * density, cx, height - 5 * density, mark)
+        arrow.rewind()
+        arrow.moveTo(cx - 6 * density, top - 8 * density)
+        arrow.lineTo(cx + 6 * density, top - 8 * density)
+        arrow.lineTo(cx, top - density)
+        arrow.close()
+        canvas.drawPath(arrow, mark)
+    }
+
+    /** [turn]: quanto è di fronte (1) o girato via (0); [near]: 1 al centro (grande e d'oro), 0 lontano. */
+    private fun label(canvas: Canvas, value: String, x: Float, y: Float, turn: Float, near: Float) {
+        text.typeface = if (near > 0.5f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        text.textSize = (SMALL + (BIG - SMALL) * near) * density
+        text.textScaleX = turn.coerceIn(0.4f, 1f)
+        text.color = if (near > 0.5f) accent else ink
+        text.alpha = (255 * (turn * turn).coerceIn(0.15f, 1f)).toInt()
+        canvas.drawText(value, x, y, text)
+        text.textScaleX = 1f
+    }
+
+    /** Porta la ghiera in quel punto; a ogni valore passato uno scatto. */
+    private fun turn(to: Float) {
+        at = if (endless) to else to.coerceIn(-gap / 4, places.last() + gap / 4)
+        val now = if (endless) (at / gap * 1.5f).roundToInt() else Wheel.nearest(places, at)
+        if (now != index) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val steps = now - index
+            index = now
+            if (endless) repeat(abs(steps)) { onStep(steps > 0) } else onTurn(now)
+        }
+        invalidate()
+    }
+
+    /** Scivola fino a un valore e si ferma lì. */
+    private fun roll(target: Int) {
+        val from = at
+        val to = places[target]
+        val rolling = ValueAnimator.ofFloat(from, to).apply {
+            duration = (140 + abs(to - from) / density * 0.6f).toLong().coerceAtMost(600)
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { turn(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var stopped = false
+                override fun onAnimationCancel(animation: Animator) { stopped = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (stopped) return
+                    animator = null
+                    onSettle(index)
                 }
-            }
-            val selected = i == index && abs(offset) < step / 2
-            tick.color = if (selected) accent else muted
-            tick.alpha = (255 * fade).toInt()
-            canvas.drawLine(x, base - 14 * density, x, base, tick)
-            text.color = if (selected) accent else ink
-            text.alpha = (255 * fade).toInt()
-            text.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            text.textSize = (if (selected) 17 else 14) * density
-            canvas.drawText(labels[i], x, base - 26 * density, text)
+            })
         }
-        // la tacca fissa in alto
-        val path = Path().apply {
-            moveTo(cx - 7 * density, 0f)
-            lineTo(cx + 7 * density, 0f)
-            lineTo(cx, 9 * density)
-            close()
-        }
-        canvas.drawPath(path, mark)
+        animator = rolling
+        rolling.start()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (labels.size < 2) return false
+        if (!endless && labels.size < 2) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                animator?.cancel()
+                stop()
                 touching = true
+                moved = false
+                downX = event.x
                 lastX = event.x
-                startIndex = index
+                tracker = VelocityTracker.obtain().also { it.addMovement(event) }
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
-                offset += event.x - lastX
-                lastX = event.x
+                tracker?.addMovement(event)
+                if (!moved && abs(event.x - downX) > slop) {
+                    moved = true
+                    lastX = event.x
+                }
                 // verso sinistra si va avanti, come girando la rotella
-                while (index < labels.size - 1 && offset <= -(pos[index + 1] - pos[index]) / 2) {
-                    offset += pos[index + 1] - pos[index]
-                    index++
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (moved) {
+                    turn(at - (event.x - lastX))
+                    lastX = event.x
                 }
-                while (index > 0 && offset >= (pos[index] - pos[index - 1]) / 2) {
-                    offset -= pos[index] - pos[index - 1]
-                    index--
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
-                // ai capi la ghiera si ferma
-                offset = offset.coerceIn(if (index == labels.size - 1) -step / 4 else -(pos[index + 1] - pos[index]),
-                    if (index == 0) step / 4 else pos[index] - pos[index - 1])
-                invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 touching = false
                 parent?.requestDisallowInterceptTouchEvent(false)
-                animator = ValueAnimator.ofFloat(offset, 0f).apply {
-                    duration = 160
-                    addUpdateListener {
-                        offset = it.animatedValue as Float
-                        invalidate()
-                    }
-                    start()
-                }
-                if (index != startIndex) onPick(index)
+                val speed = tracker?.run { addMovement(event); computeCurrentVelocity(1000); xVelocity } ?: 0f
+                tracker?.recycle()
+                tracker = null
+                if (!endless) roll(Wheel.nearest(places, when {
+                    event.actionMasked == MotionEvent.ACTION_CANCEL -> at
+                    moved -> at - speed * 0.18f
+                    // un tocco su un valore lo porta al centro
+                    else -> at + radius() * asin(((event.x - width / 2f) / radius()).coerceIn(-1f, 1f))
+                }))
             }
         }
         return true
+    }
+
+    // ---- con TalkBack: avanti e indietro di un valore
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.isScrollable = true
+        info.text = labels.getOrNull(if (endless) 0 else index)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val up = when (action) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> true
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> false
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        if (endless) {
+            onStep(up)
+            return true
+        }
+        val next = index + if (up) 1 else -1
+        if (next !in labels.indices) return false
+        stop()
+        turn(places[next])
+        onSettle(next)
+        return true
+    }
+
+    private companion object {
+        const val BIG = 22f
+        const val SMALL = 15f
     }
 }
