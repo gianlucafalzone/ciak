@@ -371,6 +371,62 @@ class LogicTest {
     }
 
     @Test
+    fun demo() {
+        var now = 1000L
+        var look: DemoCamera.Look? = null
+        val camera = DemoCamera({ look = it; byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2) }, { now })
+        val s = Sony(camera)
+        s.start()
+        assertEquals(true, s.remote)
+        assertEquals("ILCE-7M4", s.info.model)
+        assertEquals(300, s.protocol)
+        fun value(code: Int) = s.readProps().let { s.prop(code)?.value }
+        // ogni impostazione che si può scegliere ha un nome e sta nel suo elenco
+        for (p in s.props) if (p.choices.isNotEmpty() && p.code != Ptp.MAGNIFIER) assertEquals(Ptp.hex(p.code), true, Ptp.position(p) >= 0)
+        assertEquals(listOf(59, 117), s.zooms)
+        // la ghiera: più ISO, più luce
+        assertEquals(16, s.liveImage()?.start)
+        assertEquals(0f, look!!.exposure, 0.01f)
+        s.set(s.prop(0xD21E)!!, 3200)
+        s.liveImage()
+        assertEquals(2f, look!!.exposure, 0.01f)
+        s.set(s.prop(0x5010)!!, -300)
+        assertEquals(-300L, value(0x5010))
+        // registra, e conta i secondi
+        assertEquals(1L, value(0xD197))
+        s.movie(true)
+        now += 5000
+        assertEquals(2L, value(0xD197))
+        assertEquals(5L, s.prop(0xD261)?.value)
+        s.movie(false)
+        assertEquals(1L, value(0xD197))
+        assertEquals(4195L, s.prop(0xD24A)?.value)
+        // il tocco sul mare: prima cerca, poi è a fuoco
+        assertEquals(Ptp.OK, s.focusAt(0.2f, 0.3f, photo = false))
+        assertEquals(true, s.focusHeld)
+        assertEquals(null, s.focusCheck())
+        now += 700
+        assertEquals(Sony.Focus.FOUND, s.focusCheck())
+        s.liveImage()
+        assertEquals(1f, look!!.focus, 0.001f)
+        s.focusFree()
+        now += 700
+        s.liveImage()
+        assertEquals(0f, look!!.focus, 0.001f)
+        // in foto scatta, e non registra
+        camera.photo = true
+        s.photo()
+        assertEquals(3595L, value(0xD249))
+        s.movie(true)
+        assertEquals(1L, value(0xD197))
+        s.zoom(59, 0.25f, 0.5f)
+        assertEquals(59, s.readProps().let { s.zoomNow })
+        s.liveImage()
+        assertEquals(5.9f, look!!.zoom, 0.01f)
+        assertEquals(0.25f, look!!.x, 0.01f)
+    }
+
+    @Test
     fun sound() {
         assertEquals(0f, Sound.place(-60f), 0.001f)
         assertEquals(0f, Sound.place(-45f), 0.001f)

@@ -44,6 +44,8 @@ class CameraActivity : CiakActivity() {
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
         private const val MICROPHONE = 71
+        /** Da aprire con la fotocamera finta. */
+        const val DEMO = "prova"
     }
 
     private lateinit var ui: Ui
@@ -102,7 +104,7 @@ class CameraActivity : CiakActivity() {
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         render()
-        connect()
+        if (intent.getBooleanExtra(DEMO, false)) demo() else connect()
     }
 
     /** Quello che si sceglie qui o nelle Impostazioni di Ciak. */
@@ -145,6 +147,11 @@ class CameraActivity : CiakActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // collegata quella vera durante la prova: si passa a lei
+        if (trying && intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            disconnect()
+            status = ""
+        }
         // la fotocamera ricollegata mentre la schermata è aperta
         if (sony == null && !wifiMode) connect()
     }
@@ -247,6 +254,29 @@ class CameraActivity : CiakActivity() {
         open(device)
     }
 
+    /** Si sta usando la fotocamera finta. */
+    private val trying: Boolean get() = sony?.camera is DemoCamera
+
+    /** Come se ci fosse la fotocamera, per vedere com'è fatta l'app. */
+    private fun demo() {
+        if (busy || sony != null) return
+        wifiMode = false
+        busy = true
+        error = ""
+        status = "Preparo la prova…"
+        render()
+        work {
+            begin(DemoCamera())
+            main.post { if (trying && !videoOn) switchVideo(true) }
+        }
+    }
+
+    private fun endDemo() {
+        disconnect()
+        status = ""
+        render()
+    }
+
     private fun open(device: UsbDevice) {
         wifiMode = false
         busy = true
@@ -313,6 +343,7 @@ class CameraActivity : CiakActivity() {
             error = ""
             lastReport = s.report()
             status = when {
+                camera is DemoCamera -> "Prova, senza fotocamera"
                 s.remote -> "Collegata ${camera.via} in «Remoto PC»."
                 s.info.files -> "Collegata ${camera.via} in «MTP»: si leggono le clip."
                 else -> "Collegata ${camera.via}, ma la fotocamera non è né in «Remoto PC» né in «MTP»."
@@ -339,8 +370,9 @@ class CameraActivity : CiakActivity() {
         select(0)
         recFrame.visibility = View.GONE
         closeMonitor()
-        val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
-        earlier = (earlier + before).takeLast(6000)
+        // quello che si fa con la fotocamera finta non va nel rapporto
+        if (s.camera is DemoCamera) lastReport = ""
+        else earlier = (earlier + runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")).takeLast(6000)
         worker.execute { s.close() }
     }
 
@@ -1382,7 +1414,7 @@ class CameraActivity : CiakActivity() {
         page.title?.text = s?.let { "${it.info.manufacturer.removeSuffix(" Corporation")} ${it.info.model}".trim() } ?: "La Sony"
         page.subtitle?.text = s?.let { "Versione ${it.info.version}" } ?: ""
         headerStatus.text = if (s != null) status else ""
-        headerStatus.setTextColor(ui.color(if (s != null && (s.remote || s.info.files)) R.color.ok else R.color.warn))
+        headerStatus.setTextColor(ui.color(if (s != null && !trying && (s.remote || s.info.files)) R.color.ok else R.color.warn))
     }
 
     private fun render() {
@@ -1418,6 +1450,9 @@ class CameraActivity : CiakActivity() {
                     "Android chiede se aprire Ciak, rispondi sì.")
                 card.addView(ui.button("Cerca la fotocamera") { wifiMode = false; connect() }, ui.lp(top = 4, bottom = 4))
 
+                val trial = ui.card(body)
+                ui.menuRow(trial, "Prova senza fotocamera", "Una fotocamera finta, per vedere com'è fatta l'app", R.drawable.ic_videocam) { demo() }
+
                 val air = ui.card(body)
                 ui.menuRow(air, "Senza cavo, col Wi-Fi", if (airOpen) "Tocca per chiudere" else "Tocca per vedere come si fa",
                     R.drawable.ic_wifi, trail = arrow(airOpen)) { airOpen = !airOpen; render() }
@@ -1446,8 +1481,9 @@ class CameraActivity : CiakActivity() {
 
         if (error.isNotEmpty()) ui.card(body).addView(ui.text(error, 14f, ui.color(R.color.error)), ui.lp(bottom = 4))
 
+        if (trying) demoCard(body, s)
         if (s.remote) {
-            if (s.camera is UsbCamera) videoCard(body)
+            if (s.camera.video) videoCard(body)
             else shutterRow(ui.card(body, "Comandi"), power = false)
             live = ui.card(body, "Impostazioni")
             renderLive()
@@ -1465,6 +1501,7 @@ class CameraActivity : CiakActivity() {
                 "«Remoto PC» per comandarla; poi scollega e ricollega il cavo.", 14f, ui.color(R.color.muted)))
         }
 
+        if (trying) return // niente rapporti: non direbbero niente della fotocamera vera
         val tools = ui.card(body)
         ui.menuRow(tools, "Strumenti", "Ultimi cambi, esperimenti e il rapporto per Claude", R.drawable.ic_tune,
             trail = arrow(toolsOpen)) { toolsOpen = !toolsOpen; render() }
@@ -1472,6 +1509,22 @@ class CameraActivity : CiakActivity() {
             if (s.remote) lab(body, s)
             report(body)
         }
+    }
+
+    /** In cima durante la prova: che è finta, foto o video, e come si esce. */
+    private fun demoCard(body: LinearLayout, s: Sony) {
+        val camera = s.camera as? DemoCamera ?: return
+        val card = ui.card(body, "È una prova")
+        card.addView(ui.text("La fotocamera è finta e non registra niente. Tutto il resto funziona come con quella vera: tocca il video per " +
+            "vederlo a schermo intero.", 14f, ui.color(R.color.muted)), ui.lp(bottom = 12))
+        val row = ui.row()
+        fun add(view: View, left: Int) = row.addView(view, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(left) })
+        add(ui.soft(if (camera.photo) "Passa al video" else "Passa alle foto") {
+            camera.photo = !camera.photo
+            reread(s) { render() }
+        }, 0)
+        add(ui.soft("Esci dalla prova") { endDemo() }, 8)
+        card.addView(row, ui.lp(bottom = 4))
     }
 
     /** Aperti o chiusi: gli strumenti e le istruzioni del Wi-Fi. */

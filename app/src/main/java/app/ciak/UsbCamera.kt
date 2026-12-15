@@ -23,6 +23,7 @@ class UsbCamera private constructor(
 ) : PtpLink() {
 
     override val via = "col cavo USB"
+    override val video get() = true
 
     companion object {
         const val SONY = 0x054C

@@ -128,8 +128,13 @@ class MainActivity : CiakActivity() {
         texts.addView(ui.text("La tua Sony", 22f, white, bold = true))
         texts.addView(ui.text("Video dal vivo, registrazione, impostazioni e clip, col cavo o col Wi-Fi", 14f, ui.color(R.color.on_header_muted)),
             ui.lp(top = 4).apply { rightMargin = ui.dp(90) })
-        texts.addView(ui.pillButton("Collega", ui.color(R.color.on_primary), ui.color(R.color.primary)) { openSony() },
-            LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(16) })
+        val buttons = ui.row()
+        buttons.addView(ui.pillButton("Collega", ui.color(R.color.on_primary), ui.color(R.color.primary)) { openSony() },
+            LinearLayout.LayoutParams(ui.wrap, ui.wrap))
+        buttons.addView(ui.pillButton("Prova senza", white, ui.color(R.color.on_header_chip)) {
+            startActivity(Intent(this, CameraActivity::class.java).putExtra(CameraActivity.DEMO, true))
+        }.apply { contentDescription = "Prova senza fotocamera" }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) })
+        texts.addView(buttons, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(16) })
         box.addView(texts)
         box.setOnClickListener { openSony() }
         body.addView(box, ui.lp(bottom = 16))

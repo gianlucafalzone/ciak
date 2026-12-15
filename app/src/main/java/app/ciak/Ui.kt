@@ -277,7 +277,7 @@ class Ui(val activity: Activity) {
 
     /** Un passo delle istruzioni, col numero nel tondo. */
     fun step(parent: LinearLayout, number: Int, value: String) {
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         row.addView(text("$number", 12.5f, color(R.color.accent_text), bold = true).apply {
             gravity = Gravity.CENTER
             background = rounded(color(R.color.selected), 12)

@@ -21,6 +21,9 @@ abstract class PtpLink : Closeable {
     /** «col cavo USB», «col Wi-Fi (192.168.1.23)». */
     abstract val via: String
 
+    /** Può dare il video dal vivo: col Wi-Fi no, sarebbe troppo lento. */
+    open val video: Boolean get() = false
+
     /** Ogni scambio, per il rapporto. */
     val log = ArrayList<Entry>()
 

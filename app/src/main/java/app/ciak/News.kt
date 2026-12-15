@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-15", "15 dicembre 2026", "La prova senza fotocamera", listOf(
+            "Per vedere l'app senza collegare niente: <b>Prova senza</b> nella pagina iniziale, o «Prova senza fotocamera» nella pagina della Sony.",
+            "C'è una fotocamera finta con un video che si muove. La ghiera cambia la luce e i colori, il tocco mette a fuoco il ciak o " +
+                "il mare, e funzionano anche lo zoom, la zebra e il pulsante rosso.",
+            "Non registra niente. Si esce con «Esci dalla prova», o collegando la fotocamera vera.",
+        )),
         Entry("2026-12-15-14", "15 dicembre 2026", "Il livello del suono e la ghiera trasparente", listOf(
             "A schermo intero, con <b>Suono</b> nella striscia in basso, c'è l'indicatore del livello: verde, giallo da −10 e rosso da −3.",
             "Sente il <b>microfono del telefono</b>, non quello della Sony: la fotocamera col cavo non manda il suono. Ciak ascolta e " +
