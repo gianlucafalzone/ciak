@@ -708,6 +708,8 @@ class CameraActivity : CiakActivity() {
     private var redFrame = true
     private var focusPill: View? = null
     private var focusing = false
+    /** Un altro tocco mentre la fotocamera sta ancora cercando: si fa appena si libera. */
+    private var focusNext: android.graphics.PointF? = null
     private val hideFocus = Runnable { monitorView?.showFocus(null) }
 
     /** Un tocco sull'immagine: chiude quello che è aperto, se no mette a fuoco lì. */
@@ -717,27 +719,75 @@ class CameraActivity : CiakActivity() {
 
     private fun focusHere() {
         val s = sony ?: return
-        if (!touchFocus || !videoOn || focusing) return
+        if (!touchFocus || !videoOn) return
         val point = monitorView?.touched() ?: return
         if (s.prop(0x500A)?.value == 1L) {
             Toast.makeText(this, "La fotocamera è in messa a fuoco manuale: per usare il tocco metti AF-C o AF-S.", Toast.LENGTH_LONG).show()
             return
         }
-        focusing = true
         main.removeCallbacks(hideFocus)
         monitorView?.showFocus(point)
+        if (focusing) focusNext = point else focusOn(s, point)
+    }
+
+    private fun focusOn(s: Sony, point: android.graphics.PointF) {
+        focusing = true
+        focusNext = null
         val photo = !videoMode(s)
         work {
-            val answer = try { s.focusAt(point.x, point.y, photo) } finally { main.post { focusing = false } }
-            main.post {
-                if (sony !== s) return@post
-                focusPill?.visibility = if (s.focusHeld) View.VISIBLE else View.GONE
-                if (answer != Ptp.OK) {
-                    monitorView?.showFocus(null)
-                    Toast.makeText(this, "La fotocamera non mette a fuoco col tocco: risponde ${Ptp.hex(answer)}", Toast.LENGTH_LONG).show()
-                } else if (!s.focusHeld) main.postDelayed(hideFocus, 2500)
+            var answer = 0
+            try { answer = s.focusAt(point.x, point.y, photo) } finally {
+                main.post {
+                    if (sony !== s || answer == 0) return@post focusDone(s)
+                    paintPill()
+                    if (answer == Ptp.OK) main.postDelayed({ focusLook(s) }, 120)
+                    else {
+                        monitorView?.showFocus(null)
+                        Toast.makeText(this, "La fotocamera non mette a fuoco col tocco: risponde ${Ptp.hex(answer)}", Toast.LENGTH_LONG).show()
+                        focusDone(s)
+                    }
+                }
             }
         }
+    }
+
+    /** Guarda se ha messo a fuoco; fra una volta e l'altra passano i fotogrammi, così si vede il fuoco che arriva. */
+    private fun focusLook(s: Sony) {
+        if (sony !== s) return focusDone(s)
+        val hurry = focusNext != null
+        work {
+            var result: Sony.Focus? = null
+            var fine = false
+            try {
+                if (hurry) s.focusStop() else result = s.focusCheck()
+                fine = true
+            } finally {
+                main.post {
+                    if (fine && !hurry && result == null) {
+                        main.postDelayed({ focusLook(s) }, 120)
+                        return@post
+                    }
+                    result?.let { r ->
+                        if (focusNext == null) monitorView?.focusResult(r)
+                        if (s.areaStuck) Toast.makeText(this, "L'area di messa a fuoco copre tutta l'immagine: sulla fotocamera scegli «Spot».",
+                            Toast.LENGTH_LONG).show()
+                        if (!s.focusHeld) main.postDelayed(hideFocus, 2500)
+                    }
+                    focusDone(s)
+                }
+            }
+        }
+    }
+
+    private fun focusDone(s: Sony) {
+        focusing = false
+        val next = focusNext ?: return
+        focusNext = null
+        if (sony === s && videoOn && monitor != null) focusOn(s, next)
+    }
+
+    private fun paintPill() {
+        focusPill?.visibility = if (sony?.focusHeld == true) View.VISIBLE else View.GONE
     }
 
     private fun freeFocus() {
@@ -835,6 +885,7 @@ class CameraActivity : CiakActivity() {
             visibility = View.GONE
         }.also { stage.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = ui.dp(12) }) }
+        paintPill()
         monitorSelector = selector(dark = true).also { stage.addView(it.root,
             FrameLayout.LayoutParams(ui.dp(DIAL_WIDTH), ui.match, Gravity.START).apply { topMargin = strip }) }
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }

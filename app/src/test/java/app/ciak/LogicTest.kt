@@ -295,14 +295,39 @@ class LogicTest {
         assertEquals(2048L, o.size)
     }
 
-    /** Una fotocamera finta: accetta solo i comandi di [accepts]. */
-    private class FakeLink(private val accepts: Set<Int>) : PtpLink() {
+    /** Una fotocamera finta che, come la A7 IV, risponde sempre OK: [touch] dice se il tocco lo prende davvero. */
+    private class FakeLink(private val touch: Boolean, private var area: Long, private val found: Long = 6) : PtpLink() {
         val sent = ArrayList<String>()
+        private var active = 0L
+        private var half = false
         override val via = "per prova"
         override fun close() {}
         override fun call(code: Int, vararg params: Int, send: ByteArray?, timeout: Int): Answer {
+            if (code == Ptp.SONY_ALL_PROPS) return Answer(Ptp.OK, IntArray(0), props())
             sent += Ptp.hex(params[0]) + " " + send!!.joinToString(" ") { "%02X".format(it) }
-            return Answer(if (params[0] in accepts) Ptp.OK else 0x2005, IntArray(0), ByteArray(0))
+            when (params[0]) {
+                0xD2E4 -> if (touch) active = 1
+                0xD2E5 -> active = 0
+                0xD22C -> area = Ptp.Reader(send).u16().toLong()
+                0xD2C1 -> half = send[0].toInt() == 2
+            }
+            return Answer(Ptp.OK, IntArray(0), ByteArray(0))
+        }
+        private fun props(): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            fun put(type: Int, v: Long) = out.write(Ptp.value(type, v))
+            put(8, 4)
+            fun one(code: Int, type: Int, value: Long, choices: List<Long> = emptyList()) {
+                put(4, code.toLong()); put(4, type.toLong()); put(2, if (choices.isEmpty()) 0 else 1); put(2, 1)
+                put(type, value); put(type, value)
+                put(2, if (choices.isEmpty()) 0 else 2)
+                if (choices.isNotEmpty()) repeat(2) { put(4, choices.size.toLong()); choices.forEach { put(type, it) } }
+            }
+            one(0xD213, 2, if (half) found else 1)
+            one(0xD22C, 4, area, listOf(1, 2, 3, 0x101, 0x102, 0x103))
+            one(0xD284, 2, if (touch) 1 else 0)
+            one(0xD285, 2, active)
+            return out.toByteArray()
         }
     }
 
@@ -311,22 +336,38 @@ class LogicTest {
         assertEquals((320L shl 16) or 240L, Ptp.point(0.5f, 0.5f))
         assertEquals((639L shl 16) or 479L, Ptp.point(1f, 1f))
         assertEquals(0L, Ptp.point(-0.1f, 0f))
-        // col tocco: il punto, e poi si può annullare
-        val touch = FakeLink(setOf(0xD2E4, 0xD2E5))
+        // il tocco preso, in foto: il punto, la mezza pressione tenuta finché è a fuoco, e poi si può annullare
+        val touch = FakeLink(touch = true, area = 1)
         val one = Sony(touch)
-        assertEquals(Ptp.OK, one.focusAt(0.5f, 0.5f, photo = false))
-        assertEquals(listOf("0xD2E4 F0 00 40 01"), touch.sent)
+        one.readProps()
+        assertEquals(Ptp.OK, one.focusAt(0.5f, 0.5f, photo = true))
+        assertEquals(listOf("0xD2E4 F0 00 40 01", "0xD2C1 02 00"), touch.sent)
+        assertEquals(Sony.Focus.FOUND, one.focusCheck())
+        assertEquals("0xD2C1 01 00", touch.sent.last())
         assertEquals(true, one.focusHeld)
         one.focusFree()
+        assertEquals("0xD2E5 01 00", touch.sent.last())
         assertEquals(false, one.focusHeld)
-        // senza tocco si sposta il riquadro, e la volta dopo si va dritti lì
-        val area = FakeLink(setOf(0xD2DC))
-        val two = Sony(area)
-        assertEquals(Ptp.OK, two.focusAt(0f, 0f, photo = false))
-        assertEquals(Ptp.OK, two.focusAt(1f, 1f, photo = false))
-        assertEquals(listOf("0xD2E4 00 00 00 00", "0xD2DC 00 00 00 00", "0xD2DC DF 01 7F 02"), area.sent)
+        // il tocco ignorato: l'area va su Spot, si sposta il riquadro, e alla fine torna l'area di prima
+        val wide = FakeLink(touch = false, area = 1, found = 3)
+        val two = Sony(wide)
+        two.readProps()
+        assertEquals(Ptp.OK, two.focusAt(1f, 1f, photo = true))
+        assertEquals(listOf("0xD22C 02 01", "0xD2DC DF 01 7F 02", "0xD2C1 02 00"), wide.sent)
+        assertEquals(Sony.Focus.FAILED, two.focusCheck())
+        assertEquals(true, two.focusHeld)
+        assertEquals(true, "Fuoco col tocco" in two.trial())
+        two.focusFree()
+        assertEquals("0xD22C 01 00", wide.sent.last())
         assertEquals(false, two.focusHeld)
-        assertEquals(0x2005, Sony(FakeLink(emptySet())).focusAt(0f, 0f, photo = false))
+        // in video, con un'area che si sposta già: solo il riquadro, niente mezza pressione
+        val video = FakeLink(touch = false, area = 2)
+        val three = Sony(video)
+        three.readProps()
+        assertEquals(Ptp.OK, three.focusAt(0f, 0f, photo = false))
+        assertEquals(listOf("0xD2DC 00 00 00 00"), video.sent)
+        assertEquals(null, three.focusCheck())
+        assertEquals(false, three.focusHeld)
     }
 
     @Test

@@ -137,6 +137,8 @@ class LiveView(context: Context) : View(context) {
     /** Il punto messo a fuoco, in parti dell'immagine. */
     private var focus: PointF? = null
     private var focusGrow = 1f
+    private val SEARCHING = context.getColor(R.color.accent)
+    private var focusColor = SEARCHING
     private var focusAnimator: ValueAnimator? = null
 
     @SuppressLint("ClickableViewAccessibility")
@@ -155,6 +157,7 @@ class LiveView(context: Context) : View(context) {
     /** Il quadratino sul punto messo a fuoco, che si stringe come sulla fotocamera; null lo toglie. */
     fun showFocus(point: PointF?) {
         focus = point
+        focusColor = SEARCHING
         focusAnimator?.cancel()
         if (point != null) focusAnimator = ValueAnimator.ofFloat(1.7f, 1f).apply {
             duration = 240
@@ -172,7 +175,17 @@ class LiveView(context: Context) : View(context) {
         val side = 26 * density * focusGrow
         path.rewind()
         corners(target.left + target.width() * point.x, target.top + target.height() * point.y, side, side, side * 0.45f)
-        trace(canvas, 2f, context.getColor(R.color.accent))
+        trace(canvas, 2f, focusColor)
+    }
+
+    /** Com'è andata: verde a fuoco, arancio se la fotocamera non ci riesce. */
+    fun focusResult(result: Sony.Focus) {
+        focusColor = when (result) {
+            Sony.Focus.FOUND -> 0xFF4ADE80.toInt()
+            Sony.Focus.FAILED -> 0xFFF59E0B.toInt()
+            Sony.Focus.UNKNOWN -> SEARCHING
+        }
+        invalidate()
     }
 
     /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */

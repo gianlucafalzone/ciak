@@ -132,43 +132,164 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return if (half != Ptp.OK) half else full
     }
 
-    /** La fotocamera tiene il fuoco sul punto toccato, finché non si annulla. */
-    @Volatile var focusHeld = false
+    // ---- la messa a fuoco su un punto
+
+    /** Com'è andata: FOUND e FAILED lo dice la fotocamera; UNKNOWN se non lo dice (in video, con l'AF continuo). */
+    enum class Focus { FOUND, FAILED, UNKNOWN }
+
+    /** C'è qualcosa da rimettere com'era: il tocco da annullare, o l'area di messa a fuoco cambiata. */
+    val focusHeld: Boolean get() = touching || areaBefore != null
+    @Volatile private var touching = false
+    /** L'area che c'era prima che l'app la mettesse su uno spot, e quella messa. */
+    @Volatile private var areaBefore: Long? = null
+    private var areaSet = 0L
+    /** La mezza pressione è giù: va sempre lasciata. */
+    private var halfDown = false
+    private var focusStart = 0L
+    private var focusSeen: Long? = null
+    /** L'area è su tutta l'immagine e non si può cambiare da qui. */
+    @Volatile var areaStuck = false
         private set
-    /** Il comando che ha funzionato l'ultima volta. */
-    private var focusCode = 0
+    /** I tocchi, passo per passo, per il rapporto. */
+    private val touches = ArrayList<String>()
+
+    private fun trace(text: String, new: Boolean = false) = synchronized(touches) {
+        if (new || touches.isEmpty()) touches += clock(System.currentTimeMillis()) + " " + text
+        else touches[touches.size - 1] += " · $text"
+        if (touches.size > 12) touches.removeAt(0)
+    }
+
+    private fun short(code: Int): String = prop(code)?.let { Ptp.hex(it.value.toInt(), 2) } ?: "manca"
 
     /**
-     * Mette a fuoco un punto dell'inquadratura ([x] e [y] da 0 a 1). Si prova prima il comando che la fotocamera
-     * dichiara: il tocco, o la posizione del riquadro AF (come libgphoto2), che in foto vuole anche mezza pressione.
+     * Mette a fuoco un punto dell'inquadratura ([x] e [y] da 0 a 1), poi si guarda com'è andata con [focusCheck].
+     * La fotocamera risponde OK anche ai comandi che ignora, quindi si usa il tocco solo se dice che è pronto e si
+     * guarda se l'ha preso; se no si sposta il riquadro AF, che vuole un'area che si può spostare. In foto
+     * l'autofocus parte con la mezza pressione, come col dito sul pulsante.
      */
     fun focusAt(x: Float, y: Float, photo: Boolean): Int {
+        focusStop()
+        areaStuck = false
         val value = Ptp.value(6, Ptp.point(x, y))
-        val ways = if (focusCode != 0) listOf(focusCode)
-            else listOf(Ptp.SONY_TOUCH, Ptp.SONY_AF_AREA).sortedByDescending { it in steps }
-        var answer = 0
-        for (code in ways) {
-            answer = camera.call(Ptp.SONY_SET_B, code, send = value).code
-            if (answer != Ptp.OK) continue
-            focusCode = code
-            focusHeld = code == Ptp.SONY_TOUCH
-            if (photo && !focusHeld) {
-                button(Ptp.SONY_HALF_PRESS, 2)
-                Thread.sleep(600)
-                button(Ptp.SONY_HALF_PRESS, 1)
-            }
-            return answer
+        trace("%d%% %d%%%s pronto=%s attivo=%s area=%s".format((x * 100).toInt(), (y * 100).toInt(), if (photo) " foto" else " video",
+            short(Ptp.TOUCH_READY), short(Ptp.TOUCH_ACTIVE), short(Ptp.FOCUS_AREA)), new = true)
+        if (prop(Ptp.TOUCH_ACTIVE)?.value == 1L) {
+            cancelTouch()
+            readProps()
         }
-        focusCode = 0
+        touching = false
+        var answer = 0
+        if (prop(Ptp.TOUCH_READY)?.value == 1L) {
+            answer = camera.call(Ptp.SONY_SET_B, Ptp.SONY_TOUCH, send = value).code
+            if (answer == Ptp.OK) for (attempt in 0 until 3) {
+                Thread.sleep(100)
+                readProps()
+                touching = prop(Ptp.TOUCH_ACTIVE)?.value == 1L
+                if (touching) break
+            }
+            trace("tocco ${Ptp.hex(answer)} ${if (touching) "preso" else "ignorato"}")
+        }
+        if (!touching) {
+            spotArea()
+            if (areaStuck) trace("l'area non si sposta")
+            answer = camera.call(Ptp.SONY_SET_B, Ptp.SONY_AF_AREA, send = value).code
+            trace("riquadro ${Ptp.hex(answer)}")
+        }
+        if (answer != Ptp.OK) return answer
+        if (photo) {
+            halfDown = true
+            val half = button(Ptp.SONY_HALF_PRESS, 2)
+            if (half != Ptp.OK) halfDown = false
+            trace("mezza pressione ${Ptp.hex(half)}")
+        }
+        focusStart = System.currentTimeMillis()
+        focusSeen = null
+        return answer
+    }
+
+    /** Con l'area su tutta l'immagine (o al centro) il riquadro non si sposta: si mette uno spot, dello stesso tipo. */
+    private fun spotArea() {
+        val area = prop(Ptp.FOCUS_AREA) ?: return
+        if (area.value !in Ptp.FIXED_AREAS) return
+        val wanted = if (area.value > 0x200) listOf(0x205L, 0x206L, 0x204L, 0x102L) else listOf(0x102L, 0x103L, 0x101L)
+        val spot = wanted.firstOrNull { it in area.choices }
+        val answer = if (spot != null && area.writable) set(area, spot) else 0
+        if (spot == null || answer != Ptp.OK) {
+            areaStuck = true
+            return
+        }
+        for (attempt in 0 until 10) {
+            Thread.sleep(80)
+            readProps()
+            if (prop(Ptp.FOCUS_AREA)?.value == spot) break
+        }
+        areaStuck = prop(Ptp.FOCUS_AREA)?.value != spot
+        if (!areaStuck) {
+            if (areaBefore == null) areaBefore = area.value
+            areaSet = spot
+        }
+        trace("area ${Ptp.hex(area.value.toInt(), 2)}→${short(Ptp.FOCUS_AREA)}")
+    }
+
+    /** Da richiamare ogni tanto dopo [focusAt]: null finché la fotocamera sta cercando, al massimo due secondi. */
+    fun focusCheck(): Focus? {
+        readProps()
+        val now = prop(Ptp.FOCUS_FOUND)?.value
+        val time = System.currentTimeMillis() - focusStart
+        if (now != focusSeen) trace("fuoco=${now ?: "manca"}")
+        focusSeen = now
+        val end = when {
+            now == 2L || now == 6L -> Focus.FOUND
+            halfDown && now == 3L -> Focus.FAILED
+            time < 2000 -> return null
+            halfDown && now != null || now == 3L || now == 7L -> Focus.FAILED
+            else -> Focus.UNKNOWN
+        }
+        trace("$end in $time ms")
+        focusStop()
+        return end
+    }
+
+    /** Lascia la mezza pressione, se è giù. */
+    fun focusStop() {
+        if (!halfDown) return
+        halfDown = false
+        button(Ptp.SONY_HALF_PRESS, 1)
+    }
+
+    private fun cancelTouch(): Int {
+        val answer = button(Ptp.SONY_TOUCH_CANCEL, 2)
+        Thread.sleep(50)
+        button(Ptp.SONY_TOUCH_CANCEL, 1)
+        Thread.sleep(50)
         return answer
     }
 
     /** Torna alla messa a fuoco di prima del tocco. */
     fun focusFree(): Int {
-        focusHeld = false
-        val answer = button(Ptp.SONY_TOUCH_CANCEL, 2)
-        button(Ptp.SONY_TOUCH_CANCEL, 1)
+        focusStop()
+        var answer = Ptp.OK
+        if (touching) answer = cancelTouch()
+        touching = false
+        val before = areaBefore
+        areaBefore = null
+        // se intanto l'area è stata cambiata sulla fotocamera, si lascia quella
+        val area = prop(Ptp.FOCUS_AREA)
+        if (before != null && area != null && area.value == areaSet) answer = set(area, before)
+        trace("tolto ${Ptp.hex(answer)}")
         return answer
+    }
+
+    private fun focusReport(): String {
+        val codes = listOf(0xD047, 0xD283, 0xE083, Ptp.TOUCH_READY, Ptp.TOUCH_ACTIVE, Ptp.FOCUS_AREA, Ptp.FOCUS_FOUND)
+        val lines = synchronized(touches) { touches.toList() }
+        if (lines.isEmpty()) return ""
+        return "\nFuoco col tocco:\n" + lines.joinToString("\n") + "\n" + codes.joinToString("\n") { code ->
+            val p = prop(code)
+            Ptp.hex(code) + if (p == null) " manca" else "${if (p.writable) "*" else ""}=${Ptp.hex(p.value.toInt(), 2)}" +
+                (if (p.enabled) "" else " spenta") +
+                (if (p.choices.isEmpty()) "" else p.choices.joinToString(" ", " [", "]") { Ptp.hex(it.toInt(), 2) })
+        } + "\n"
     }
 
     // ---- l'immagine dal vivo
@@ -180,6 +301,8 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
     @Volatile private var liveCount = 0
     @Volatile private var liveSize = 0
     @Volatile private var liveMissed = 0
+    /** L'inizio dei dati che stanno accanto al JPEG: forse ci sono i riquadri del fuoco, per il rapporto. */
+    @Volatile private var liveExtra: ByteArray? = null
     /** Cosa ha risposto l'ultima volta che il fotogramma non è arrivato. */
     @Volatile var liveProblem = ""
         private set
@@ -204,13 +327,21 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         if (start < 0) return noImage("${a.data.size} byte senza JPEG: " + a.data.take(24).joinToString(" ") { "%02X".format(it) })
         liveCount++
         liveSize = a.data.size
+        if (start >= 16) {
+            val r = Ptp.Reader(a.data, 8)
+            val from = r.u32()
+            val size = r.u32()
+            liveExtra = if (size > 0 && from + size <= a.data.size)
+                a.data.copyOfRange(from.toInt(), (from + minOf(size, 112L)).toInt()) else null
+        }
         return LiveImage(a.data, start)
     }
 
     /** L'immagine dal vivo nel rapporto, se è stata accesa. */
     private fun liveReport(): String = if (liveCount == 0 && liveMissed == 0) "" else
         "\nDal vivo: $liveCount fotogrammi" + (if (liveCount > 0) " (l'ultimo $liveSize byte)" else "") +
-            (if (liveMissed > 0) ", $liveMissed non arrivati (l'ultimo: $liveProblem)" else "") + "\n"
+            (if (liveMissed > 0) ", $liveMissed non arrivati (l'ultimo: $liveProblem)" else "") + "\n" +
+            (liveExtra?.let { e -> "Accanto al JPEG: " + e.joinToString("") { "%02X".format(it) } + "\n" } ?: "")
 
     // ---- le clip in MTP
 
@@ -265,6 +396,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
     }
 
     fun close() {
+        runCatching { focusStop() }
         runCatching { camera.call(Ptp.CLOSE_SESSION) }
         camera.close()
     }
@@ -310,6 +442,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
     /** Le prove: cosa è cambiato e gli scambi, con l'ora (restano nel rapporto anche dopo aver ricollegato). */
     fun trial(): String = buildString {
         append(liveReport())
+        append(focusReport())
         val lines = moments(changeList())
         if (lines.isNotEmpty()) {
             append("\nCambiate (ora, codice prima→dopo, in esadecimale; senza i numeri che cambiano da soli):\n")

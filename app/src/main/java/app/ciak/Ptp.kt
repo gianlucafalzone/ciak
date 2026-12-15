@@ -46,6 +46,17 @@ object Ptp {
     /** Dove sta il riquadro della messa a fuoco (con l'area «Spot»). */
     const val SONY_AF_AREA = 0xD2DC
 
+    // le impostazioni che dicono se quei comandi servono a qualcosa: la fotocamera risponde OK anche quando li ignora
+    /** 1 = il tocco da lontano si può usare adesso. */
+    const val TOUCH_READY = 0xD284
+    /** 1 = c'è un tocco da annullare, cioè l'ultimo è stato preso. */
+    const val TOUCH_ACTIVE = 0xD285
+    const val FOCUS_AREA = 0xD22C
+    /** 1 = niente; 2 (AF-S) e 6 (AF-C) = a fuoco; 3 e 7 = non a fuoco; 5 = sta cercando. */
+    const val FOCUS_FOUND = 0xD213
+    /** Le aree che non si spostano: ampia e centro, anche con l'inseguimento. */
+    val FIXED_AREAS = setOf(0x01L, 0x03L, 0x201L, 0x203L)
+
     /** L'immagine dal vivo: un «oggetto» con questo numero fisso, che a ogni lettura dà il fotogramma di adesso. */
     const val LIVE_VIEW = 0xFFFFC002.toInt()
     const val INVALID_HANDLE = 0x2009
@@ -290,6 +301,7 @@ object Ptp {
         0xD20F to "Temperatura colore",
         0xD211 to "Formato foto",
         0xD213 to "Messa a fuoco trovata",
+        0xD22C to "Area di messa a fuoco",
         0xD215 to "Foto in memoria",
         0xD218 to "Batteria",
         0xD197 to "Registrazione",
@@ -323,6 +335,11 @@ object Ptp {
             0x8004L to "Fluorescente diurna", 7L to "Flash", 0x8030L to "Subacqueo", 0x8012L to "Temperatura colore",
             0x8020L to "Personale 1", 0x8021L to "Personale 2", 0x8022L to "Personale 3"),
         0x500A to mapOf(1L to "Manuale", 2L to "AF-S", 0x8004L to "AF-C", 0x8005L to "AF-A", 0x8006L to "DMF"),
+        // come in libgphoto2
+        0xD22C to mapOf(1L to "Ampia", 2L to "Zona", 3L to "Centro", 0x101L to "Spot S", 0x102L to "Spot M", 0x103L to "Spot L",
+            0x104L to "Spot espanso", 0x201L to "Inseguimento: ampia", 0x202L to "Inseguimento: zona",
+            0x203L to "Inseguimento: centro", 0x204L to "Inseguimento: spot S", 0x205L to "Inseguimento: spot M",
+            0x206L to "Inseguimento: spot L", 0x207L to "Inseguimento: spot espanso"),
         0x500B to mapOf(0x8001L to "Multi", 0x8002L to "Media al centro", 0x8003L to "Media sullo schermo", 0x8004L to "Spot",
             0x8005L to "Spot grande", 0x8006L to "Alte luci"),
         0x500E to mapOf(1L to "M", 2L to "P", 3L to "A", 4L to "S", 0x8000L to "Auto", 0x8001L to "Auto",

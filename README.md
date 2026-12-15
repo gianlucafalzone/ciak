@@ -80,8 +80,12 @@ rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girand
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
 Toccando un valore si apre la ghiera, in piedi a sinistra. L'occhio nasconde tutto.
-Un tocco sull'immagine mette a fuoco lì (da provare sulla A7 IV): SetControlDeviceB con 0xD2E4 (il tocco a distanza, che si
-annulla con 0xD2E5) o 0xD2DC (la posizione del riquadro AF, come in libgphoto2), prima quello che la fotocamera dichiara;
+Un tocco sull'immagine mette a fuoco lì: SetControlDeviceB con 0xD2E4 (il tocco a distanza, che si annulla con 0xD2E5) o
+0xD2DC (la posizione del riquadro AF, come in libgphoto2). Provato sulla A7 IV il 15/12/2026: a 0xD2E4 risponde OK ma in
+foto non fa niente. Quindi (come ha trovato [RawLab](https://github.com/dancancer/RawLab/pull/602) sulla α7C II) si usa solo se 0xD284 vale 1, si
+guarda che 0xD285 diventi 1, e se no si va con 0xD2DC, che vuole un'area (0xD22C) che si sposta: se è ampia o al centro si
+mette Spot e poi si rimette. In foto serve la mezza pressione (0xD2C1), tenuta finché 0xD213 dice 2 o 6 (a fuoco) o 3 (no), al
+massimo due secondi. Da riprovare sulla A7 IV: il rapporto scrive ogni tocco passo per passo («Fuoco col tocco»);
 il punto è x nei 16 bit alti e y nei bassi, su una griglia di 640 × 480. Sopra l'immagine ci sono le linee
 (`Lines`: orizzonte o terzi), il mirino e la zebra (`Zebra`, calcolata su ogni JPEG: 255 = 100%), solo sul telefono;
 mentre registra tutta la pagina ha il bordo rosso (`RecFrame`).

@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-11", "15 dicembre 2026", "Il fuoco col tocco, corretto", listOf(
+            "Prima compariva il riquadro ma la Sony non metteva a fuoco. Ora in foto Ciak fa anche la <b>mezza pressione</b>, e " +
+                "se la fotocamera ignora il tocco sposta il suo riquadro della messa a fuoco.",
+            "Il riquadro dice com'è andata: azzurro mentre cerca, <b>verde</b> a fuoco, arancio se non ci riesce.",
+            "Se l'area di messa a fuoco copre tutta l'immagine, Ciak la mette su Spot. Con «Fuoco sul punto ×» torna quella di prima.",
+        )),
         Entry("2026-12-15-10", "15 dicembre 2026", "Impostazioni, scritte più piccole e fuoco col tocco", listOf(
             "Le scritte sono <b>più piccole</b> in tutta l'app. La grandezza si sceglie nelle Impostazioni.",
             "Nel menu dell'omino, e nella pagina della Sony con la rotellina, ci sono le <b>Impostazioni</b>: scritte, tema " +
