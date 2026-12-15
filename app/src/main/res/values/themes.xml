@@ -3,9 +3,15 @@
     <style name="Theme.Ciak" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@color/card</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:colorAccent">@color/header_end</item>
+        <item name="android:colorAccent">@color/accent_text</item>
+        <item name="android:alertDialogTheme">@style/Theme.Ciak.Dialog</item>
+    </style>
+    <!-- le finestrelle, arrotondate come le schede -->
+    <style name="Theme.Ciak.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorAccent">@color/accent_text</item>
     </style>
 </resources>

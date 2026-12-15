@@ -105,6 +105,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
 | `Updater.kt` | l'aggiornamento dalle release di GitHub |
+| `LightBar.kt` | la luce di un giorno disegnata |
 | `News.kt` | le Novità, cosa porta ogni aggiornamento |
 
 ## Costruzione e aggiornamenti

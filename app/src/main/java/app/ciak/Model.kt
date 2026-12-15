@@ -174,6 +174,13 @@ object Choices {
 }
 
 object Dates {
+    /** Quanto manca: «Domani», «Fra 5 giorni», «Adesso»; vuoto se è passato o senza giorni. */
+    fun countdown(start: LocalDate?, end: LocalDate?, today: LocalDate): String {
+        if (start == null || today.isAfter(end ?: start)) return ""
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, start)
+        return if (days <= 0) "Adesso" else if (days == 1L) "Domani" else "Fra $days giorni"
+    }
+
     private val it = Locale.ITALIAN
 
     fun weekday(day: LocalDate): String = day.dayOfWeek.getDisplayName(TextStyle.FULL, it)

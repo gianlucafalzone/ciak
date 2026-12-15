@@ -136,7 +136,7 @@ class ShotActivity : Activity() {
         }
 
         // ---- la barra: Ciak! e Fatto
-        val ciak = ui.button("Ciak!") { ciak() }.apply { background = ui.rounded(ui.color(R.color.rec), 14) }
+        val ciak = ui.pillButton("Ciak!", ui.color(R.color.on_header), ui.color(R.color.rec)) { ciak() }
         bar.addView(ciak, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(6) })
         bar.addView(ui.button("Fatto") {
             save()

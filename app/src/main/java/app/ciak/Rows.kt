@@ -19,6 +19,20 @@ object Rows {
         Light.ANY -> R.color.muted
     })
 
+    /** La luce di un giorno: la barra disegnata e sotto alba, ora d'oro, tramonto e ora blu. */
+    fun light(ui: Ui, parent: LinearLayout, sun: Sun.Day, now: LocalTime?) {
+        LightBar.of(ui, sun, now)?.let { parent.addView(it, ui.lp(height = ui.dp(10), top = 10)) }
+        val row = LinearLayout(ui.activity).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((name, moment, tint) in listOf(Triple("Alba", sun.sunrise, R.color.light_gold), Triple("Ora d'oro", sun.goldEvening, R.color.light_gold),
+                Triple("Tramonto", sun.sunset, R.color.light_gold), Triple("Ora blu", sun.blueEvening, R.color.light_blue))) {
+            val cell = ui.column()
+            cell.addView(ui.text(name, 11.5f, ui.color(R.color.muted)))
+            cell.addView(ui.text(moment?.let { Dates.hm(it.time) } ?: "—", 14.5f, ui.color(tint), bold = true))
+            row.addView(cell, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        }
+        parent.addView(row, ui.lp(top = 8, bottom = 4))
+    }
+
     /** «9:10 · Ora d'oro della sera · Tour Eiffel · 24-70 · 50p S-Log3» */
     fun shotDetail(project: Project, shot: Shot, withSpot: Boolean = true): String {
         val time = Sun.planned(project, shot)?.let { (if (shot.at() == null) "dalle " else "") + Dates.hm(it) }

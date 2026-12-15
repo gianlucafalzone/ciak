@@ -11,6 +11,14 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-6", "15 dicembre 2026", "Ciak tutta nuova", listOf(
+            "Un aspetto nuovo in tutta l'app: nero da sala, l'<b>oro</b> per quello che si tocca e il <b>rosso</b> solo per la " +
+                "registrazione.",
+            "Nella pagina iniziale la Sony è in primo piano, e ogni progetto dice quanto manca e quante riprese hai già girato.",
+            "La <b>luce di ogni giorno è disegnata</b>: notte, ora blu, ora d'oro e giorno, con le ore sotto.",
+            "La pagina della Sony è più corta: video, registrazione e foto in alto, poi le impostazioni con le icone. " +
+                "Ultimi cambi, esperimenti e rapporto stanno in <b>Strumenti</b>, in fondo.",
+        )),
         Entry("2026-12-15-5", "15 dicembre 2026", "Le informazioni a schermo intero", listOf(
             "Sul video a schermo intero, in alto, ci sono <b>i valori con le icone</b>: Picture Profile, fotogrammi, tempo, " +
                 "diaframma, ISO, compensazione, bilanciamento del bianco, formato e batteria. In mezzo il tempo di " +

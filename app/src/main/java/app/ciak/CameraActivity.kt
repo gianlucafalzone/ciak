@@ -317,6 +317,7 @@ class CameraActivity : Activity() {
     private var videoBox: LinearLayout? = null
     /** I comandi sotto il video: ci sono quando è acceso. */
     private var videoControls: View? = null
+    private var videoFull: View? = null
     private var videoRec: RecButton? = null
     private var videoText: TextView? = null
     private var videoButton: TextView? = null
@@ -336,34 +337,58 @@ class CameraActivity : Activity() {
     private fun videoCard(body: LinearLayout) {
         val card = ui.card(body, "Dal vivo")
         videoBox = card
+        val white = ui.color(R.color.on_header)
+        val stage = FrameLayout(this).apply {
+            background = ui.rounded(0xFF000000.toInt(), 16)
+            clipToOutline = true
+        }
         videoView = LiveView(this).apply {
             maxHeight = videoHeight()
             squeeze = lens
-            setOnClickListener { openMonitor(turn = true) }
-        }.also { card.addView(it, ui.lp(bottom = 8)) }
-        videoText = ui.text("", 13.5f, ui.color(R.color.muted)).also { card.addView(it, ui.lp(bottom = 8)) }
+            setOnClickListener { if (videoOn) openMonitor(turn = true) else switchVideo(true) }
+        }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.wrap)) }
+        val middle = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        videoText = ui.text("", 13.5f, white).apply {
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        }.also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap)) }
+        videoButton = ui.button("Accendi il video") { switchVideo(true) }
+            .also { middle.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(12) }) }
+        stage.addView(middle, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER))
+        videoFull = ui.iconButton(R.drawable.ic_fullscreen, white, 0x80000000.toInt(), 40) { openMonitor(turn = true) }
+            .apply { contentDescription = "Schermo intero" }
+            .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = ui.dp(8); bottomMargin = ui.dp(8) }) }
+        card.addView(stage, ui.lp(bottom = 12))
+        shutterRow(card, power = true)
         val controls = ui.column()
-        val row = ui.row().apply { gravity = Gravity.CENTER }
-        val ink = ui.color(R.color.ink)
-        row.addView(ui.iconButton(R.drawable.ic_power, ink, ui.color(R.color.selected), 48) { switchVideo(false) }
-            .apply { contentDescription = "Spegni il video" })
-        videoRec = recButton(ink).also {
-            row.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68)).apply { leftMargin = ui.dp(32); rightMargin = ui.dp(32) })
-        }
-        row.addView(ui.iconButton(R.drawable.ic_fullscreen, ink, ui.color(R.color.selected), 48) { openMonitor(turn = true) }
-            .apply { contentDescription = "Schermo intero" })
-        controls.addView(row, ui.lp(top = 4, bottom = 8))
-        ui.label(controls, "Lente anamorfica (cambia solo quello che vedi qui, non la registrazione)")
+        ui.label(controls, "Lente anamorfica · cambia solo quello che vedi, non la registrazione")
         val lenses = ui.row()
         lensChips(cardLenses, 14f) { chip -> lenses.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
             leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
-        controls.addView(lenses, ui.lp(bottom = 6))
+        controls.addView(lenses, ui.lp(bottom = 4))
         card.addView(controls, ui.lp())
         videoControls = controls
-        videoButton = ui.button("Accendi il video") { switchVideo(true) }.also { card.addView(it, ui.lp(bottom = 4)) }
         paintLenses()
         renderVideo()
         sony?.let { renderRec(it) }
+    }
+
+    /** I pulsanti come sulla fotocamera: il video (col cavo, [power]), la registrazione e la foto. */
+    private fun shutterRow(card: LinearLayout, power: Boolean) {
+        val ink = ui.color(R.color.ink)
+        val quiet = ui.color(R.color.selected)
+        val row = ui.row().apply { gravity = Gravity.CENTER }
+        fun side(view: View) = row.addView(view, LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
+        if (power) side(ui.iconButton(R.drawable.ic_power, ink, quiet, 52) { switchVideo(!videoOn) }
+            .apply { contentDescription = "Accendi o spegni il video" })
+        else side(View(this))
+        videoRec = recButton(ink).also {
+            row.addView(it, LinearLayout.LayoutParams(ui.dp(76), ui.dp(76)).apply { leftMargin = ui.dp(34); rightMargin = ui.dp(34) })
+        }
+        side(ui.iconButton(R.drawable.ic_camera, ink, quiet, 52) { command("Scattata") { it.photo() } }
+            .apply { contentDescription = "Scatta una foto" })
+        card.addView(row, ui.lp(top = 4, bottom = 8))
     }
 
     private fun switchVideo(on: Boolean) {
@@ -383,17 +408,17 @@ class CameraActivity : Activity() {
             videoError.isNotEmpty() -> videoError
             !videoOn -> ""
             late -> "La fotocamera non manda l'immagine (${sony?.liveProblem.orEmpty().ifEmpty { "nessuna risposta" }}). " +
-                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto."
+                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto (negli Strumenti)."
             picture == null -> "Aspetto l'immagine…"
             else -> ""
         }
         videoView?.show(picture)
-        videoView?.visibility = if (picture != null) View.VISIBLE else View.GONE
+        videoFull?.visibility = if (picture != null) View.VISIBLE else View.GONE
         // mentre si guarda lo schermo non si spegne
         videoBox?.keepScreenOn = videoOn
         videoControls?.visibility = if (videoOn) View.VISIBLE else View.GONE
         videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
-        put(videoText, message.ifEmpty { if (videoOn) "" else "Quello che la fotocamera sta inquadrando, anche mentre registra." })
+        put(videoText, message.ifEmpty { if (videoOn) "" else "Quello che la fotocamera sta inquadrando" })
         monitorView?.show(picture)
         put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
     }
@@ -432,13 +457,13 @@ class CameraActivity : Activity() {
     }
 
     private fun paintLenses() {
-        val full = ui.color(R.color.header_end)
+        val full = ui.color(R.color.primary)
         val white = ui.color(R.color.on_header)
         for ((chips, fg, bg) in listOf(Triple(cardLenses, ui.color(R.color.ink), ui.color(R.color.selected)),
                 Triple(monitorLenses, white, ui.color(R.color.on_header_chip)))) {
             chips.forEachIndexed { i, chip ->
                 val on = Anamorphic.LENSES[i] == lens
-                chip.setTextColor(if (on) white else fg)
+                chip.setTextColor(if (on) ui.color(R.color.on_primary) else fg)
                 chip.background = ui.rounded(if (on) full else bg, 16)
             }
         }
@@ -563,7 +588,7 @@ class CameraActivity : Activity() {
     private val onLeft = listOf(Info(0xD23F, "PROFILO", 1.9f), Info(0xD286, "FPS", 1f), Info(0xD0D0, "FPS", 1f),
         Info(0xD20D, "TEMPO", 1.2f), Info(0x5007, "DIAFR.", 1.1f))
     private val onRight = listOf(Info(0xD21E, "ISO", 1.1f), Info(0x5010, "EV", 1.1f), Info(0x5005, "WB", 1.4f),
-        Info(0xD241, "FORMATO", 1.8f), Info(0xD218, "BATT.", 1f), Info(0x5001, "BATT.", 1f))
+        Info(0xD241, "FORMATO", 1.8f), Info(0xD218, "BAT.", 1.2f), Info(0x5001, "BAT.", 1.2f))
 
     private fun infoIcon(code: Int): Int = when (code) {
         0x500E -> R.drawable.ic_videocam
@@ -610,7 +635,7 @@ class CameraActivity : Activity() {
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
-            setBackgroundColor(0xE6141216.toInt())
+            setBackgroundColor(0xF2101014.toInt())
             isVerticalScrollBarEnabled = false
             isClickable = true
             visibility = View.GONE
@@ -835,7 +860,7 @@ class CameraActivity : Activity() {
         page.title?.text = s?.let { "${it.info.manufacturer.removeSuffix(" Corporation")} ${it.info.model}".trim() } ?: "La Sony"
         page.subtitle?.text = s?.let { "Versione ${it.info.version}" } ?: ""
         headerStatus.text = if (s != null) status else ""
-        headerStatus.setTextColor(ui.color(if (s != null && (s.remote || s.info.files)) R.color.header_ok else R.color.accent))
+        headerStatus.setTextColor(ui.color(if (s != null && (s.remote || s.info.files)) R.color.ok else R.color.warn))
     }
 
     private fun render() {
@@ -846,49 +871,49 @@ class CameraActivity : Activity() {
         videoView = null
         videoBox = null
         videoControls = null
+        videoFull = null
         videoRec = null
         cardLenses.clear()
         videoText = null
         videoButton = null
+        changes = null
         val s = sony
         renderHeader(s)
 
         if (s == null) {
-            val card = ui.card(body, "Collegamento")
+            val card = ui.card(body)
             if (status.isNotEmpty()) card.addView(ui.text(status, 15f), ui.lp(bottom = 6))
             if (error.isNotEmpty()) card.addView(ui.text(error, 14.5f, ui.color(R.color.error)), ui.lp(bottom = 6))
             if (!busy) {
-                card.addView(ui.text("Collega la A7 IV al telefono con un cavo USB-C (quello della ricarica va bene se " +
-                    "porta i dati). Sulla fotocamera, nel menu:\n\n" +
-                    "• Per comandarla: «Remoto PC» acceso, col collegamento via USB (menu Rete › Trasf./Remoto › " +
-                    "Funz. Remoto PC).\n" +
-                    "• Per leggere le clip: Modo collegam. USB su «MTP».\n\n" +
-                    "Se la fotocamera chiede cosa fare quando la colleghi, scegli «Ripresa remota» o «Trasferimento " +
-                    "contenuti». Android poi chiede se aprire Ciak: rispondi sì.", 14f, ui.color(R.color.muted)), ui.lp())
-                card.addView(ui.button("Cerca la fotocamera col cavo") { wifiMode = false; connect() }, ui.lp(top = 14, bottom = 4))
+                card.addView(ui.text("Col cavo USB-C", 17f, bold = true), ui.lp(top = if (status.isEmpty() && error.isEmpty()) 0 else 8, bottom = 10))
+                ui.step(card, 1, "Sulla fotocamera accendi «Remoto PC» col collegamento via USB (menu Rete › Trasf./Remoto › " +
+                    "Funz. Remoto PC). Per leggere le clip invece metti Modo collegam. USB su «MTP».")
+                ui.step(card, 2, "Collega la A7 IV al telefono con un cavo USB-C (quello della ricarica va bene se porta i dati).")
+                ui.step(card, 3, "Se la fotocamera chiede cosa fare, scegli «Ripresa remota» o «Trasferimento contenuti». Se " +
+                    "Android chiede se aprire Ciak, rispondi sì.")
+                card.addView(ui.button("Cerca la fotocamera") { wifiMode = false; connect() }, ui.lp(top = 4, bottom = 4))
 
-                val air = ui.card(body, "Senza cavo (Wi-Fi)")
-                air.addView(ui.text("Sulla fotocamera (MENU › Rete, l'icona del globo):\n\n" +
-                    "1. Opzione rete › Imp. di autentic. acc.: Disattiv. " +
-                    "(Ciak non la sa ancora fare).\n" +
-                    "2. Wi-Fi › Collegamento Wi-Fi: Attiv. (senza, la ripresa remota non si accende); poi " +
-                    "Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: Attiv. (non «Conn. smartphone», che aspetta la " +
-                    "Creators' App).\n" +
-                    "3. Più semplice, Wi-Fi Direct: lì stesso «Info. Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
-                    "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
-                    "bene) e torna qui.\n" +
-                    "4. Oppure con un punto di accesso (il Wi-Fi di casa o l'hotspot del telefono): Wi-Fi › Connessione " +
-                    "Wi-Fi: Attiv., Wi-Fi › Imp. man. punt. acc., scegli la rete; poi Funz. ripr. remota › " +
-                    "Associazione, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.\n\n" +
-                    "Se l'app Creators' App della Sony è collegata, scollegala: col telefono collegato la fotocamera non " +
-                    "accetta comandi da fuori. I nomi del menu possono essere un po' diversi.",
-                    14f, ui.color(R.color.muted)), ui.lp())
-                air.addView(ui.button("Cerca sul Wi-Fi") { wifi() }, ui.lp(top = 14, bottom = 8))
-                air.addView(ui.text("Scrivi l'indirizzo a mano", 14.5f, ui.color(R.color.accent_text), bold = true).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(0, ui.dp(8), 0, ui.dp(8))
-                    setOnClickListener { askAddress() }
-                }, ui.lp(bottom = 4))
+                val air = ui.card(body)
+                ui.menuRow(air, "Senza cavo, col Wi-Fi", if (airOpen) "Tocca per chiudere" else "Tocca per vedere come si fa",
+                    R.drawable.ic_wifi, trail = arrow(airOpen)) { airOpen = !airOpen; render() }
+                if (airOpen) {
+                    air.addView(ui.text("Sulla fotocamera (MENU › Rete, l'icona del globo):", 14f), ui.lp(top = 8, bottom = 12))
+                    ui.step(air, 1, "Opzione rete › Imp. di autentic. acc.: Disattiv. (Ciak non la sa ancora fare).")
+                    ui.step(air, 2, "Wi-Fi › Collegamento Wi-Fi: Attiv. (senza, la ripresa remota non si accende); poi " +
+                        "Coll/Ripr. rem. › Funz. ripr. remota › Ripresa remota: Attiv. (non «Conn. smartphone», che aspetta la " +
+                        "Creators' App).")
+                    ui.step(air, 3, "Più semplice, Wi-Fi Direct: lì stesso «Info. Wi-Fi Direct» mostra nome (DIRECT-…) e password; " +
+                        "collega il telefono a quella rete dalle impostazioni Wi-Fi di Android (dirà «senza internet»: va " +
+                        "bene) e torna qui.")
+                    ui.step(air, 4, "Oppure con un punto di accesso (il Wi-Fi di casa o l'hotspot del telefono): Wi-Fi › Connessione " +
+                        "Wi-Fi: Attiv., Wi-Fi › Imp. man. punt. acc., scegli la rete; poi Funz. ripr. remota › " +
+                        "Associazione, qui «Cerca sul Wi-Fi» e conferma sulla fotocamera.")
+                    air.addView(ui.text("Se l'app Creators' App della Sony è collegata, scollegala: col telefono collegato la " +
+                        "fotocamera non accetta comandi da fuori. I nomi del menu possono essere un po' diversi.", 13.5f,
+                        ui.color(R.color.muted)), ui.lp(bottom = 14))
+                    air.addView(ui.button("Cerca sul Wi-Fi") { wifi() }, ui.lp(bottom = 8))
+                    air.addView(ui.soft("Scrivi l'indirizzo a mano") { askAddress() }, ui.lp(bottom = 4))
+                }
             }
             report(body)
             return
@@ -898,35 +923,9 @@ class CameraActivity : Activity() {
 
         if (s.remote) {
             if (s.camera is UsbCamera) videoCard(body)
-            val now = ui.card(body, "Adesso")
-            live = now
-            val found = ui.card(body, "Ultimi cambi")
-            found.addView(ui.text("Prima tocca «Segna» e scegli cosa stai per mettere, poi cambialo sulla fotocamera: " +
-                "qui compare quale codice è cambiato, e nel rapporto si vede accanto al segno.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
-            changes = ui.text("", 13.5f).also { found.addView(it, ui.lp()) }
-            found.addView(ui.button("Segna cosa stai cambiando") { mark(s) }, ui.lp(top = 10, bottom = 4))
+            else shutterRow(ui.card(body, "Comandi"), power = false)
+            live = ui.card(body, "Impostazioni")
             renderLive()
-
-            val cmd = ui.card(body, "Comandi (prova)")
-            cmd.addView(ui.text("Se la fotocamera non fa niente, manda il rapporto qui sotto: dice cosa ha risposto.",
-                13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
-            cmd.addView(ui.button("● Avvia la registrazione") { command("Registrazione avviata") { it.movie(true) } }
-                .apply { background = ui.rounded(ui.color(R.color.rec), 14) }, ui.lp(bottom = 8))
-            cmd.addView(ui.button("■ Ferma la registrazione") { command("Registrazione fermata") { it.movie(false) } }, ui.lp(bottom = 8))
-            cmd.addView(ui.button("Scatta una foto") { command("Scattata") { it.photo() } }, ui.lp(bottom = 4))
-        }
-
-        if (s.remote) {
-            val lab = ui.card(body, "Esperimenti")
-            ui.menuRow(lab, if (newer) "Prova il protocollo Sony 200" else "Torna al protocollo Sony 300",
-                "Ora è il ${s.protocol}: ${s.props.size} impostazioni lette",
-                R.drawable.ic_refresh) {
-                newer = !newer
-                disconnect()
-                status = ""
-                render()
-                main.postDelayed({ if (wifiMode) wifi(prefs.getString("wifi", null)) else connect() }, 600)
-            }
         }
 
         if (s.info.files) {
@@ -940,7 +939,45 @@ class CameraActivity : Activity() {
             card.addView(ui.text("Sulla fotocamera metti il collegamento USB su «MTP» per leggere le clip, o accendi " +
                 "«Remoto PC» per comandarla; poi scollega e ricollega il cavo.", 14f, ui.color(R.color.muted)))
         }
-        report(body)
+
+        val tools = ui.card(body)
+        ui.menuRow(tools, "Strumenti", "Ultimi cambi, esperimenti e il rapporto per Claude", R.drawable.ic_tune,
+            trail = arrow(toolsOpen)) { toolsOpen = !toolsOpen; render() }
+        if (toolsOpen) {
+            if (s.remote) lab(body, s)
+            report(body)
+        }
+    }
+
+    /** Aperti o chiusi: gli strumenti e le istruzioni del Wi-Fi. */
+    private var toolsOpen = false
+    private var airOpen = false
+
+    private fun arrow(open: Boolean): View = android.widget.ImageView(this).apply {
+        setImageResource(R.drawable.ic_chevron)
+        imageTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.muted))
+        rotation = if (open) -90f else 90f
+    }
+
+    /** Gli strumenti per scoprire i codici della Sony. */
+    private fun lab(body: LinearLayout, s: Sony) {
+        val found = ui.card(body, "Ultimi cambi")
+        found.addView(ui.text("Prima tocca «Segna» e scegli cosa stai per mettere, poi cambialo sulla fotocamera: " +
+            "qui compare quale codice è cambiato, e nel rapporto si vede accanto al segno.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+        changes = ui.text("", 13.5f).also { found.addView(it, ui.lp()) }
+        found.addView(ui.soft("Segna cosa stai cambiando") { mark(s) }, ui.lp(top = 10, bottom = 4))
+        renderLive()
+
+        val test = ui.card(body, "Esperimenti")
+        ui.menuRow(test, if (newer) "Prova il protocollo Sony 200" else "Torna al protocollo Sony 300",
+            "Ora è il ${s.protocol}: ${s.props.size} impostazioni lette",
+            R.drawable.ic_refresh) {
+            newer = !newer
+            disconnect()
+            status = ""
+            render()
+            main.postDelayed({ if (wifiMode) wifi(prefs.getString("wifi", null)) else connect() }, 600)
+        }
     }
 
     /** Una riga di «Adesso»: il valore, − e +, e sotto la ghiera (aperta toccando il valore). */
@@ -1063,10 +1100,11 @@ class CameraActivity : Activity() {
     private fun liveRow(card: LinearLayout, s: Sony, p: Ptp.Prop, divider: Boolean) {
         if (divider) card.addView(android.view.View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
         val name = Ptp.propNames[p.code] ?: Ptp.hex(p.code)
-        val row = ui.row().apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8)) }
+        val row = ui.row().apply { setPadding(0, ui.dp(9), 0, ui.dp(9)) }
+        row.addView(ui.badge(infoIcon(p.code), ui.color(R.color.accent_text), 36), LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { rightMargin = ui.dp(12) })
         val texts = ui.column()
         texts.addView(ui.text(if (automatic(s, p.code)) "$name · lo decide la fotocamera" else name, 12.5f, ui.color(R.color.muted)))
-        val value = ui.text(Ptp.format(p), 18f, bold = true)
+        val value = ui.text(Ptp.format(p), 17f, bold = true)
         texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         val stepped = p.code in s.steps && !automatic(s, p.code)
@@ -1079,7 +1117,7 @@ class CameraActivity : Activity() {
                     gravity = Gravity.CENTER
                     background = ui.rounded(ui.color(R.color.selected), 20)
                     setOnClickListener { nudge(p.code, up) }
-                }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(42)).apply { leftMargin = ui.dp(8) })
+                }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
             }
         }
         card.addView(row, ui.lp())
@@ -1237,11 +1275,11 @@ class CameraActivity : Activity() {
             "Claude: serve a far funzionare meglio il collegamento.", 13.5f, ui.color(R.color.muted)), ui.lp())
         fun full() = (sony?.let { runCatching { it.report() }.getOrNull() } ?: lastReport) + earlier
         card.addView(ui.button("Manda il rapporto") { share(full()) }, ui.lp(top = 12, bottom = 8))
-        card.addView(ui.button("Copia il rapporto") {
+        card.addView(ui.soft("Copia il rapporto") {
             val clip = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clip.setPrimaryClip(android.content.ClipData.newPlainText("Rapporto Ciak", header() + full()))
             Toast.makeText(this, "Copiato: incollalo a Claude", Toast.LENGTH_SHORT).show()
-        }.apply { background = ui.rounded(ui.color(R.color.selected), 14); setTextColor(ui.color(R.color.ink)) }, ui.lp(bottom = 4))
+        }, ui.lp(bottom = 4))
     }
 
     private fun header() = "Rapporto Ciak ${Updater.installed(this)} (${Build.MANUFACTURER} ${Build.MODEL}, Android " +

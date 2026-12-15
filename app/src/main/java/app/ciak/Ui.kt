@@ -60,18 +60,16 @@ class Ui(val activity: Activity) {
             bottomMargin = dp(bottom)
         }
 
-    /** Una scheda: fondo chiaro arrotondato, titolo facoltativo. */
+    /** Le scritte che contano: un po' più piene del normale. */
+    fun medium(view: TextView): TextView = view.apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+
+    /** Una scheda: fondo arrotondato con un filo intorno, titolo facoltativo. */
     fun card(parent: LinearLayout, title: String? = null): LinearLayout {
         val card = column().apply {
-            background = rounded(color(R.color.card), 20)
-            setPadding(dp(16), dp(14), dp(16), dp(10))
-            elevation = dpf(1f)
+            background = rounded(color(R.color.card), 22).apply { setStroke(dp(1), color(R.color.line)) }
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
-        if (title != null) {
-            card.addView(text(title.uppercase(), 12f, color(R.color.muted), bold = true).apply {
-                letterSpacing = 0.08f
-            }, lp(bottom = 6))
-        }
+        if (title != null) card.addView(text(title, 17f, bold = true), lp(bottom = 8))
         parent.addView(card, lp(bottom = 12))
         return card
     }
@@ -141,12 +139,14 @@ class Ui(val activity: Activity) {
         setOnClickListener { onClick() }
     }
 
-    /** L'intestazione sfumata in cima alle schermate. */
-    fun headerBackground(): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color(R.color.header_start), color(R.color.header_end))).apply {
-            val r = dpf(28f)
-            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-        }
+    /** Il fondo della pagina: un bagliore d'oro nell'angolo in alto a destra, che sfuma dietro le prime schede. */
+    private fun glow(): GradientDrawable = GradientDrawable().apply {
+        val glow = color(R.color.glow)
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(glow, glow and 0x00FFFFFF)
+        gradientRadius = dpf(300f)
+        setGradientCenter(1f, 0f)
+    }
 
     // da Android 15 l'app va comunque fin sotto le barre; prima lo si chiede
     @Suppress("DEPRECATION")
@@ -173,24 +173,24 @@ class Ui(val activity: Activity) {
     class Page(val header: LinearLayout, val body: LinearLayout, val title: TextView? = null, val subtitle: TextView? = null)
 
     /**
-     * Una schermata a schede: intestazione sfumata con la freccia per tornare, titolo e sottotitolo, poi
+     * Una schermata a schede: intestazione con la freccia per tornare, titolo e sottotitolo, poi
      * le schede. Prende tutta la finestra.
      */
     fun page(title: String, subtitle: String, back: Boolean = true, label: String? = null, trail: View? = null): Page {
         edgeToEdge()
-        val header = column().apply { background = headerBackground() }
+        val header = column()
         val top = row().apply { minimumHeight = dp(40) }
-        if (back) top.addView(iconButton(R.drawable.ic_back, color(R.color.on_header), null) { activity.finish() })
-        if (label != null) top.addView(text(label, 12f, color(R.color.on_header_muted), bold = true).apply {
-            letterSpacing = 0.12f
+        if (back) top.addView(iconButton(R.drawable.ic_back, color(R.color.ink), color(R.color.selected)) { activity.finish() })
+        if (label != null) top.addView(text(label, 13f, color(R.color.accent_text), bold = true).apply {
+            letterSpacing = 0.2f
             setPadding(dp(4), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, wrap, 1f))
         else top.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
         if (trail != null) top.addView(trail)
         header.addView(top, lp())
-        val titleView = text(title, 26f, color(R.color.on_header), bold = true)
-        header.addView(titleView, lp(top = 8).apply { leftMargin = dp(4) })
-        val subtitleView = text(subtitle, 14f, color(R.color.on_header_muted))
+        val titleView = text(title, 30f, bold = true).apply { letterSpacing = -0.02f }
+        header.addView(titleView, lp(top = 10).apply { leftMargin = dp(4) })
+        val subtitleView = text(subtitle, 14.5f, color(R.color.muted))
         header.addView(subtitleView, lp(top = 2).apply { leftMargin = dp(4) })
         val body = column()
         val scroll = android.widget.ScrollView(activity).apply {
@@ -198,6 +198,7 @@ class Ui(val activity: Activity) {
             isVerticalScrollBarEnabled = false
             setBackgroundColor(color(R.color.bg))
             addView(column().apply {
+                background = glow()
                 addView(header, lp())
                 addView(body, lp())
             })
@@ -205,36 +206,35 @@ class Ui(val activity: Activity) {
         activity.setContentView(scroll)
         scroll.setOnApplyWindowInsetsListener { _, insets ->
             val (top, bottom) = bars(insets)
-            header.setPadding(dp(12), dp(8) + top, dp(16), dp(22))
-            body.setPadding(dp(16), dp(16), dp(16), dp(24) + bottom)
+            header.setPadding(dp(16), dp(8) + top, dp(16), dp(10))
+            body.setPadding(dp(16), dp(8), dp(16), dp(24) + bottom)
             insets
         }
-        header.setPadding(dp(12), dp(8), dp(16), dp(22))
-        body.setPadding(dp(16), dp(16), dp(16), dp(24))
+        header.setPadding(dp(16), dp(8), dp(16), dp(10))
+        body.setPadding(dp(16), dp(8), dp(16), dp(24))
         return Page(header, body, titleView, subtitleView)
     }
 
-    /** Una riga del menu: icona tonda colorata, titolo, spiegazione e, a destra, un'etichetta o la freccetta. */
+    /** L'icona nel suo quadratino arrotondato, con un velo dello stesso colore. */
+    fun badge(icon: Int, tint: Int, size: Int = 40): FrameLayout = FrameLayout(activity).apply {
+        background = rounded((tint and 0x00FFFFFF) or 0x24000000, size * 3 / 10)
+        addView(ImageView(activity).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(tint)
+        }, FrameLayout.LayoutParams(dp(size / 2 + 1), dp(size / 2 + 1), Gravity.CENTER))
+    }
+
+    /** Una riga del menu: icona colorata, titolo, spiegazione e, a destra, un'etichetta o la freccetta. */
     fun menuRow(parent: LinearLayout, title: String, subtitle: String, icon: Int, divider: Boolean = false,
                 tint: Int = color(R.color.accent_text), subtitleColor: Int = color(R.color.muted), trail: View? = null,
                 onClick: (() -> Unit)? = null): LinearLayout {
         if (divider) parent.addView(View(activity).apply { setBackgroundColor(color(R.color.line)) },
-            lp(height = 1).apply { leftMargin = dp(52) })
-        val row = row().apply { setPadding(dp(4), dp(10), dp(4), dp(10)) }
-        val bubble = FrameLayout(activity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color(R.color.selected))
-            }
-        }
-        bubble.addView(ImageView(activity).apply {
-            setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(tint)
-        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        row.addView(bubble, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12) })
+            lp(height = 1).apply { leftMargin = dp(54) })
+        val row = row().apply { setPadding(dp(2), dp(10), dp(2), dp(10)) }
+        row.addView(badge(icon, tint), LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) })
         val texts = column()
-        texts.addView(text(title, 15.5f))
-        texts.addView(text(subtitle, 13f, subtitleColor))
+        texts.addView(medium(text(title, 15.5f)))
+        texts.addView(text(subtitle, 13f, subtitleColor).apply { if (subtitle.isEmpty()) visibility = View.GONE })
         row.addView(texts, LinearLayout.LayoutParams(0, wrap, 1f))
         if (trail != null) {
             row.addView(trail, LinearLayout.LayoutParams(wrap, wrap).apply { leftMargin = dp(8) })
@@ -259,13 +259,28 @@ class Ui(val activity: Activity) {
     }
 
     /** Il pulsante pieno di una scheda («Salva», «Scarica»). */
-    fun button(label: String, onClick: () -> Unit): TextView = text(label, 15f, color(R.color.on_header), bold = true).apply {
+    fun button(label: String, onClick: () -> Unit): TextView = pillButton(label, color(R.color.on_primary), color(R.color.primary), onClick)
+
+    /** Il pulsante meno importante: stessa forma, senza colore. */
+    fun soft(label: String, onClick: () -> Unit): TextView = pillButton(label, color(R.color.ink), color(R.color.selected), onClick)
+
+    fun pillButton(label: String, fg: Int, bg: Int, onClick: () -> Unit): TextView = text(label, 15f, fg, bold = true).apply {
         gravity = Gravity.CENTER
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        background = RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), rounded(color(R.color.header_end), 14),
-            rounded(0xFFFFFFFF.toInt(), 14))
+        setPadding(dp(18), dp(13), dp(18), dp(13))
+        background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(bg, 24), rounded(0xFFFFFFFF.toInt(), 24))
         isClickable = true
         setOnClickListener { onClick() }
+    }
+
+    /** Un passo delle istruzioni, col numero nel tondo. */
+    fun step(parent: LinearLayout, number: Int, value: String) {
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(text("$number", 12.5f, color(R.color.accent_text), bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(color(R.color.selected), 12)
+        }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(12) })
+        row.addView(text(value, 14f, color(R.color.muted)), LinearLayout.LayoutParams(0, wrap, 1f).apply { topMargin = dp(2) })
+        parent.addView(row, lp(bottom = 12))
     }
 
     /** L'omino del menu, col pallino rosso (da mostrare quando c'è un aggiornamento o una novità). */
@@ -318,18 +333,19 @@ class Ui(val activity: Activity) {
      */
     fun pageWithBar(title: String, subtitle: String): Triple<Page, LinearLayout, TextView> {
         edgeToEdge()
-        val header = column().apply { background = headerBackground() }
+        val header = column()
         val top = row()
-        top.addView(iconButton(R.drawable.ic_back, color(R.color.on_header), null) { activity.onBackPressed() })
+        top.addView(iconButton(R.drawable.ic_back, color(R.color.ink), color(R.color.selected)) { activity.onBackPressed() })
         header.addView(top, lp())
-        val titleView = text(title, 24f, color(R.color.on_header), bold = true)
-        header.addView(titleView, lp(top = 8).apply { leftMargin = dp(4) })
-        header.addView(text(subtitle, 14f, color(R.color.on_header_muted)), lp(top = 2).apply { leftMargin = dp(4) })
+        val titleView = text(title, 28f, bold = true).apply { letterSpacing = -0.02f }
+        header.addView(titleView, lp(top = 10).apply { leftMargin = dp(4) })
+        header.addView(text(subtitle, 14.5f, color(R.color.muted)), lp(top = 2).apply { leftMargin = dp(4) })
         val body = column()
         val scroll = android.widget.ScrollView(activity).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             addView(column().apply {
+                background = glow()
                 addView(header, lp())
                 addView(body, lp())
             })
@@ -347,12 +363,12 @@ class Ui(val activity: Activity) {
         root.setOnApplyWindowInsetsListener { _, insets ->
             val (statusBar, navBar) = bars(insets)
             val ime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
-            header.setPadding(dp(12), dp(8) + statusBar, dp(16), dp(20))
+            header.setPadding(dp(16), dp(8) + statusBar, dp(16), dp(10))
             bar.setPadding(dp(16), dp(10), dp(16), dp(10) + maxOf(navBar, ime))
             insets
         }
-        header.setPadding(dp(12), dp(8), dp(16), dp(20))
-        body.setPadding(dp(16), dp(16), dp(16), dp(24))
+        header.setPadding(dp(16), dp(8), dp(16), dp(10))
+        body.setPadding(dp(16), dp(8), dp(16), dp(24))
         bar.setPadding(dp(16), dp(10), dp(16), dp(10))
         return Triple(Page(header, body), bar, titleView)
     }
@@ -419,8 +435,8 @@ class Ui(val activity: Activity) {
         fun paint() {
             options.forEachIndexed { i, o ->
                 val on = o == current
-                chips[i].setTextColor(if (on) color(R.color.on_header) else color(R.color.ink))
-                chips[i].background = rounded(if (on) color(R.color.header_end) else color(R.color.selected), 16)
+                chips[i].setTextColor(if (on) color(R.color.on_primary) else color(R.color.ink))
+                chips[i].background = rounded(if (on) color(R.color.primary) else color(R.color.selected), 16)
             }
         }
         options.forEachIndexed { i, o ->
@@ -433,6 +449,9 @@ class Ui(val activity: Activity) {
             row.addView(chip, LinearLayout.LayoutParams(wrap, wrap).apply { if (i > 0) leftMargin = dp(8) })
         }
         paint()
+        // la scelta fatta si vede anche se è in fondo alla fila
+        val on = options.indexOf(selected)
+        if (on > 0) row.post { (row.parent as? android.widget.HorizontalScrollView)?.scrollTo((chips[on].left - dp(40)).coerceAtLeast(0), 0) }
         return row
     }
 

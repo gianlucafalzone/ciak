@@ -155,6 +155,8 @@ class SpotActivity : Activity() {
         if (sun.sunrise == null) {
             list.addView(ui.text("Il sole non tramonta in questo giorno.", 14f, ui.color(R.color.muted)), ui.lp(top = 4))
         }
+        LightBar.of(ui, sun, LocalTime.now(project.zoneId()).takeIf { day == LocalDate.now(project.zoneId()) })
+            ?.let { list.addView(it, ui.lp(height = ui.dp(14), top = 2, bottom = 8)) }
         ui.line(list, ui.dot(blue), "Ora blu", "Luce fredda e morbida, prima dell'alba", span(sun.blueMorning, sun.goldMorning))
         ui.line(list, ui.dot(gold), "Ora d'oro", "Luce calda e radente", span(sun.goldMorning, sun.goldMorningEnd))
         ui.line(list, ui.dot(gold, 16), "Alba", null, t(sun.sunrise), dir(sun.sunrise))

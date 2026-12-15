@@ -3,7 +3,15 @@ package app.ciak
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.Toast
 import java.time.LocalDate
 
@@ -75,7 +83,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        val (menu, dot) = ui.menuButton(ui.color(R.color.on_header), ui.color(R.color.on_header_chip)) {
+        val (menu, dot) = ui.menuButton(ui.color(R.color.ink), ui.color(R.color.selected)) {
             startActivity(Intent(this, MenuActivity::class.java))
         }
         // il pallino: un aggiornamento da installare o una novità da leggere
@@ -85,32 +93,81 @@ class MainActivity : Activity() {
             else if (projects.size == 1) "1 progetto" else "${projects.size} progetti", back = false, label = "CIAK", trail = menu)
         val body = page.body
 
-        val sony = ui.card(body)
-        ui.menuRow(sony, "La Sony", "Col cavo o col Wi-Fi: impostazioni, registrazione e clip",
-            R.drawable.ic_usb) { startActivity(Intent(this, CameraActivity::class.java)) }
+        sonyCard(body)
 
-        val card = ui.card(body, "Progetti")
+        fun create() = ProjectEditor.edit(this, null) { ProjectActivity.open(this, it.id) }
+        val head = ui.row()
+        head.addView(ui.text("Progetti", 20f, bold = true), LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        if (projects.isNotEmpty()) head.addView(ui.chip("+  Nuovo", ui.color(R.color.on_primary), ui.color(R.color.primary)) { create() })
+        body.addView(head, ui.lp(top = 10, bottom = 12).apply { leftMargin = ui.dp(4) })
+
         if (projects.isEmpty()) {
+            val card = ui.card(body)
+            card.addView(ui.badge(R.drawable.ic_movie, ui.color(R.color.accent_text), 52), LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
+            card.addView(ui.text("Comincia dal primo", 19f, bold = true), ui.lp(top = 12))
             card.addView(ui.text("Un progetto è un viaggio, un evento, un corto: i posti dove girare con la luce di ogni " +
-                "giorno, le riprese da fare e, dopo, le clip girate.", 14.5f, ui.color(R.color.muted)), ui.lp(bottom = 4))
+                "giorno, le riprese da fare e, dopo, le clip girate.", 14.5f, ui.color(R.color.muted)), ui.lp(top = 4))
+            card.addView(ui.button("Nuovo progetto") { create() }, ui.lp(top = 16, bottom = 4))
         }
-        val today = LocalDate.now()
-        projects.forEachIndexed { i, p ->
-            val done = p.shots.count { p.isDone(it) }
-            val shots = when (p.shots.size) {
-                0 -> "nessuna ripresa"
-                1 -> "1 ripresa" + if (done == 1) ", girata" else ""
-                else -> "${p.shots.size} riprese" + if (done > 0) ", $done girate" else ""
-            }
-            val now = p.start != null && !today.isBefore(p.start) && !today.isAfter(p.end ?: p.start)
-            ui.menuRow(card, p.name, "${Dates.range(p.start, p.end)} · $shots", R.drawable.ic_movie, divider = i > 0,
-                tint = ui.color(if (now) R.color.rec else R.color.accent_text),
-                trail = if (now) ui.pill("Adesso", ui.color(R.color.rec), ui.color(R.color.on_header)) else null) {
-                ProjectActivity.open(this, p.id)
-            }
+        for (p in projects) projectCard(body, p)
+    }
+
+    /** La Sony in primo piano: scura nei due temi, col diaframma disegnato dietro. */
+    private fun sonyCard(body: LinearLayout) {
+        val white = ui.color(R.color.on_header)
+        val box = FrameLayout(this)
+        val back = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.color(R.color.stage_start), ui.color(R.color.stage_end)))
+            .apply { cornerRadius = ui.dpf(26f) }
+        box.background = RippleDrawable(ColorStateList.valueOf(ui.color(R.color.ripple)), back, ui.rounded(0xFFFFFFFF.toInt(), 26))
+        box.clipToOutline = true
+        box.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_aperture)
+            imageTintList = ColorStateList.valueOf(0x2EF2B441)
+        }, FrameLayout.LayoutParams(ui.dp(190), ui.dp(190), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -ui.dp(44) })
+        val texts = ui.column().apply { setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20)) }
+        texts.addView(ui.text("La tua Sony", 22f, white, bold = true))
+        texts.addView(ui.text("Video dal vivo, registrazione, impostazioni e clip, col cavo o col Wi-Fi", 14f, ui.color(R.color.on_header_muted)),
+            ui.lp(top = 4).apply { rightMargin = ui.dp(90) })
+        texts.addView(ui.pillButton("Collega", ui.color(R.color.on_primary), ui.color(R.color.primary)) { openSony() },
+            LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(16) })
+        box.addView(texts)
+        box.setOnClickListener { openSony() }
+        body.addView(box, ui.lp(bottom = 16))
+    }
+
+    private fun openSony() = startActivity(Intent(this, CameraActivity::class.java))
+
+    /** Un progetto: quando, quanto manca e quante riprese sono già girate. */
+    private fun projectCard(body: LinearLayout, p: Project) {
+        val card = ui.card(body)
+        card.foreground = RippleDrawable(ColorStateList.valueOf(ui.color(R.color.ripple)), null, ui.rounded(0xFFFFFFFF.toInt(), 22))
+        card.isClickable = true
+        card.setOnClickListener { ProjectActivity.open(this, p.id) }
+        val top = ui.row()
+        val texts = ui.column()
+        texts.addView(ui.text(p.name, 18f, bold = true))
+        texts.addView(ui.text(Dates.range(p.start, p.end), 13.5f, ui.color(R.color.muted)), ui.lp(top = 2))
+        top.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        val left = Dates.countdown(p.start, p.end, LocalDate.now())
+        if (left.isNotEmpty()) {
+            val now = left == "Adesso"
+            top.addView(ui.pill(left, ui.color(if (now) R.color.primary else R.color.selected), ui.color(if (now) R.color.on_primary else R.color.ink)),
+                LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(10) })
         }
-        card.addView(ui.button("Nuovo progetto") {
-            ProjectEditor.edit(this, null) { ProjectActivity.open(this, it.id) }
-        }, ui.lp(top = 12, bottom = 4))
+        card.addView(top, ui.lp())
+        val total = p.shots.size
+        val done = p.shots.count { p.isDone(it) }
+        if (total > 0) {
+            val bar = LinearLayout(this).apply { background = ui.rounded(ui.color(R.color.selected), 3) }
+            if (done > 0) bar.addView(View(this).apply { background = ui.rounded(ui.color(R.color.accent), 3) },
+                LinearLayout.LayoutParams(0, ui.match, done.toFloat()))
+            if (done < total) bar.addView(View(this), LinearLayout.LayoutParams(0, ui.match, (total - done).toFloat()))
+            card.addView(bar, ui.lp(height = ui.dp(6), top = 14))
+        }
+        card.addView(ui.text(when {
+            total == 0 -> "Ancora nessuna ripresa"
+            done == total -> "Tutto girato ($total)"
+            else -> "$done di $total girate"
+        }, 12.5f, ui.color(R.color.muted)), ui.lp(top = if (total > 0) 8 else 10))
     }
 }

@@ -323,6 +323,21 @@ class LogicTest {
     }
 
     @Test
+    fun countdownAndLightBar() {
+        val d = LocalDate.of(2026, 12, 20)
+        assertEquals("Fra 5 giorni", Dates.countdown(d, d.plusDays(3), LocalDate.of(2026, 12, 15)))
+        assertEquals("Domani", Dates.countdown(d, null, LocalDate.of(2026, 12, 19)))
+        assertEquals("Adesso", Dates.countdown(d, d.plusDays(3), LocalDate.of(2026, 12, 23)))
+        assertEquals("", Dates.countdown(d, d.plusDays(3), LocalDate.of(2026, 12, 24)))
+        assertEquals("", Dates.countdown(null, null, d))
+        val paris = LightBar.moments(Sun.day(d, 48.8566, 2.3522, ZoneId.of("Europe/Paris")))!!
+        assertEquals(6, paris.size)
+        assertTrue(paris.zipWithNext().all { (a, b) -> a < b })
+        // a Tromsø d'inverno il sole non sorge: niente barra
+        assertNull(LightBar.moments(Sun.day(d, 69.65, 18.96, ZoneId.of("Europe/Oslo"))))
+    }
+
+    @Test
     fun news() {
         // dalla più recente, senza doppioni
         assertTrue(News.ENTRIES.map { it.id }.zipWithNext().all { (a, b) -> News.newer(a, b) })
