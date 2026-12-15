@@ -57,9 +57,11 @@
         <activity
             android:name=".ClipsActivity"
             android:exported="false" />
-        <!-- la Sony col cavo: si apre da sola quando la si collega (sony_usb.xml) -->
+        <!-- la Sony col cavo: si apre da sola quando la si collega (sony_usb.xml); girando il telefono per
+             guardare il video non si ricrea, se no il collegamento cadrebbe -->
         <activity
             android:name=".CameraActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

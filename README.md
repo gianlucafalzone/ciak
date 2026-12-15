@@ -24,7 +24,8 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
 - **La Sony col cavo** (esperimento): il telefono fa da computer (USB host) e parla PTP sull'interfaccia
   «immagini». In «Remoto PC» fa la stretta di mano Sony (SDIOConnect 1, 2, GetExtDeviceInfo, 3), legge tutte le
   impostazioni ogni 2 secondi (batteria, ISO, tempo, diaframma, compensazione, bilanciamento del bianco) e prova a
-  far partire e fermare la registrazione (0xD2C8) e a scattare (0xD2C1/0xD2C2). In «MTP» legge le clip. Il
+  far partire e fermare la registrazione (0xD2C8) e a scattare (0xD2C1/0xD2C2). «Accendi il video» fa vedere dal
+  vivo quello che la fotocamera inquadra (solo col cavo). In «MTP» legge le clip. Il
   «Rapporto per Claude» dice cosa ha risposto la fotocamera (senza il numero di serie): va mandato per far
   funzionare meglio il collegamento. Quando si collega la Sony, Android propone di aprire Ciak.
 - **Menu dell'omino**: aggiornamento dell'app, idee e richieste da mandare su WhatsApp, link per un altro telefono.
@@ -70,6 +71,12 @@ ritaglio Super 35 (2 in 4K a 50p). Da trovare: Creative Look. Per trovarli c'è 
 raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
 misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 
+Il video dal vivo (da provare sulla A7 IV) è fatto come in libgphoto2: l'oggetto PTP 0xFFFFC002 (GetObjectInfo finché
+non c'è, poi GetObject) dà ogni volta un JPEG, l'inquadratura di adesso, con davanti un'intestazione che nei primi 4
+byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora, 0x200F che lo si è chiesto troppo
+presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
+rapporto dice quanti ne sono arrivati, quanti no e perché.
+
 Senza cavo: con «Remoto PC» col collegamento Wi-Fi la Sony parla PTP/IP (CIPA DC-005) sulla porta 15740, due
 collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si presenta col nome «Ciak» e un codice di
 16 byte sempre uguale (salvato), così l'accoppiamento vale anche le volte dopo. La fotocamera si cerca all'ultimo
@@ -79,7 +86,7 @@ Sony (SSH, dal firmware 2.00) non è ancora fatta: va spenta, e col punto di acc
 Sulla A7 IV il menu è Rete › Cnct./Remote Sht. › Remote Shoot Function (Remote Shooting, Pairing, Wi-Fi Direct Info.)
 e Rete › Network Option › Access Authen. Settings. Da provare.
 
-Prossimi passi possibili: la registrazione col «Ciak!», la visione dal vivo.
+Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 
 ## Cosa sta dove
 

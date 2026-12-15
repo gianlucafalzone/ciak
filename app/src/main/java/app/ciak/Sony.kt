@@ -132,6 +132,47 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return if (half != Ptp.OK) half else full
     }
 
+    // ---- l'immagine dal vivo
+
+    /** Un fotogramma: il JPEG comincia a [start]. */
+    class LiveImage(val data: ByteArray, val start: Int)
+
+    private var liveReady = false
+    @Volatile private var liveCount = 0
+    @Volatile private var liveSize = 0
+    @Volatile private var liveMissed = 0
+    /** Cosa ha risposto l'ultima volta che il fotogramma non è arrivato. */
+    @Volatile var liveProblem = ""
+        private set
+
+    private fun noImage(problem: String): LiveImage? {
+        liveMissed++
+        liveProblem = problem
+        return null
+    }
+
+    /** Il fotogramma di adesso; null se la fotocamera non ce l'ha (appena accesa, o chiesto troppo presto). */
+    fun liveImage(): LiveImage? {
+        if (!liveReady) {
+            // come libgphoto2: prima si chiede se c'è, all'inizio può metterci un secondo
+            val there = camera.call(Ptp.GET_OBJECT_INFO, Ptp.LIVE_VIEW, timeout = 2000)
+            if (there.code == Ptp.INVALID_HANDLE) return noImage(Ptp.hex(there.code))
+        }
+        val a = camera.call(Ptp.GET_OBJECT, Ptp.LIVE_VIEW, timeout = 2000)
+        liveReady = a.ok
+        if (!a.ok) return noImage(Ptp.hex(a.code))
+        val start = Ptp.jpegStart(a.data)
+        if (start < 0) return noImage("${a.data.size} byte senza JPEG: " + a.data.take(24).joinToString(" ") { "%02X".format(it) })
+        liveCount++
+        liveSize = a.data.size
+        return LiveImage(a.data, start)
+    }
+
+    /** L'immagine dal vivo nel rapporto, se è stata accesa. */
+    private fun liveReport(): String = if (liveCount == 0 && liveMissed == 0) "" else
+        "\nDal vivo: $liveCount fotogrammi" + (if (liveCount > 0) " (l'ultimo $liveSize byte)" else "") +
+            (if (liveMissed > 0) ", $liveMissed non arrivati (l'ultimo: $liveProblem)" else "") + "\n"
+
     // ---- le clip in MTP
 
     private fun handles(storage: Long, parent: Long): List<Long> {
@@ -229,6 +270,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
 
     /** Le prove: cosa è cambiato e gli scambi, con l'ora (restano nel rapporto anche dopo aver ricollegato). */
     fun trial(): String = buildString {
+        append(liveReport())
         val lines = moments(changeList())
         if (lines.isNotEmpty()) {
             append("\nCambiate (ora, codice prima→dopo, in esadecimale; senza i numeri che cambiano da soli):\n")

@@ -7,22 +7,29 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 
 /**
  * La Sony col cavo USB-C. Si apre da sola quando la si collega. In «Remoto PC» mostra le impostazioni e prova a
- * far partire la registrazione e a scattare; in «MTP» legge le clip. È un esperimento: il rapporto in fondo dice
- * cosa ha risposto la fotocamera.
+ * far partire la registrazione e a scattare, e col cavo fa vedere il video dal vivo; in «MTP» legge le clip. È un
+ * esperimento: il rapporto in fondo dice cosa ha risposto la fotocamera.
  */
 class CameraActivity : Activity() {
 
@@ -92,6 +99,14 @@ class CameraActivity : Activity() {
         super.onResume()
         resumed = true
         poll()
+        frameTime = SystemClock.elapsedRealtime()
+        nextFrame()
+    }
+
+    /** Girando il telefono la schermata resta la stessa (il collegamento non cade): cambia solo l'altezza del video. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        videoView?.maxHeight = videoHeight()
     }
 
     override fun onPause() {
@@ -235,6 +250,9 @@ class CameraActivity : Activity() {
     private fun disconnect() {
         val s = sony ?: return
         sony = null
+        videoOn = false
+        frame = null
+        videoError = ""
         val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
         earlier = (earlier + before).takeLast(6000)
         worker.execute { s.close() }
@@ -267,6 +285,110 @@ class CameraActivity : Activity() {
         main.postDelayed(tick, 2000)
     }
 
+    // ---- il video dal vivo (col cavo)
+
+    private var videoOn = false
+    private var videoView: ImageView? = null
+    private var videoText: TextView? = null
+    private var videoButton: TextView? = null
+    private var videoError = ""
+    /** L'ultimo fotogramma, e quando è arrivato. */
+    private var frame: Bitmap? = null
+    private var frameTime = 0L
+    private var framePending = false
+    /** Fotogrammi di fila finiti con un errore del cavo: dopo tre il video si spegne. */
+    private var frameErrors = 0
+
+    private val frameTick = Runnable { nextFrame() }
+
+    /** Al massimo quattro quinti dello schermo: col telefono in orizzontale il video si vede intero. */
+    private fun videoHeight() = resources.displayMetrics.heightPixels * 4 / 5
+
+    private fun videoCard(body: LinearLayout) {
+        val card = ui.card(body, "Dal vivo")
+        videoView = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            maxHeight = videoHeight()
+            setBackgroundColor(0xFF000000.toInt())
+            contentDescription = "Quello che vede la fotocamera"
+        }.also { card.addView(it, ui.lp(bottom = 8)) }
+        videoText = ui.text("", 13.5f, ui.color(R.color.muted)).also { card.addView(it, ui.lp(bottom = 8)) }
+        videoButton = ui.button("") { switchVideo(!videoOn) }.also { card.addView(it, ui.lp(bottom = 4)) }
+        renderVideo()
+    }
+
+    private fun switchVideo(on: Boolean) {
+        videoOn = on
+        videoError = ""
+        frame = null
+        frameErrors = 0
+        frameTime = SystemClock.elapsedRealtime()
+        renderVideo()
+        nextFrame()
+    }
+
+    private fun renderVideo() {
+        val view = videoView ?: return
+        val picture = frame
+        view.setImageBitmap(picture)
+        view.visibility = if (picture != null) View.VISIBLE else View.GONE
+        // mentre si guarda lo schermo non si spegne
+        videoButton?.keepScreenOn = videoOn
+        val label = if (videoOn) "Spegni il video" else "Accendi il video"
+        videoButton?.let { if (it.text.toString() != label) it.text = label }
+        val late = SystemClock.elapsedRealtime() - frameTime > 3000
+        val message = when {
+            videoError.isNotEmpty() -> videoError
+            !videoOn -> "Quello che la fotocamera sta inquadrando, anche mentre registra."
+            late -> "La fotocamera non manda l'immagine (${sony?.liveProblem.orEmpty().ifEmpty { "nessuna risposta" }}). " +
+                "Se è aperto il menu o la riproduzione, esci; se resta così manda il rapporto qui sotto."
+            picture == null -> "Aspetto l'immagine…"
+            else -> ""
+        }
+        videoText?.let {
+            if (it.text.toString() != message) it.text = message
+            it.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /**
+     * Chiede un fotogramma e, quando è sullo schermo, il prossimo. Passa per lo stesso filo dei comandi, uno alla
+     * volta: così la registrazione e le impostazioni trovano sempre il loro posto fra un fotogramma e l'altro.
+     */
+    private fun nextFrame() {
+        val s = sony ?: return
+        if (!videoOn || !resumed || framePending) return
+        framePending = true
+        worker.execute {
+            var picture: Bitmap? = null
+            var failure: String? = null
+            try {
+                picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start) }
+            } catch (e: Exception) {
+                failure = e.message ?: e.javaClass.simpleName
+            }
+            main.post {
+                framePending = false
+                if (sony === s && videoOn) {
+                    frameErrors = if (failure == null) 0 else frameErrors + 1
+                    if (picture != null) {
+                        frame = picture
+                        frameTime = SystemClock.elapsedRealtime()
+                    }
+                    if (frameErrors >= 3) {
+                        videoOn = false
+                        frame = null
+                        videoError = "Il video si è fermato: $failure"
+                    }
+                    renderVideo()
+                }
+                main.removeCallbacks(frameTick)
+                main.postDelayed(frameTick, if (picture != null) 10 else 50)
+            }
+        }
+    }
+
     private var live: android.widget.LinearLayout? = null
 
     private fun render() {
@@ -274,6 +396,9 @@ class CameraActivity : Activity() {
         body.removeAllViews()
         live = null
         liveKey = ""
+        videoView = null
+        videoText = null
+        videoButton = null
         val s = sony
 
         if (s == null) {
@@ -324,6 +449,7 @@ class CameraActivity : Activity() {
         if (error.isNotEmpty()) info.addView(ui.text(error, 14f, ui.color(R.color.error)), ui.lp(bottom = 4))
 
         if (s.remote) {
+            if (s.camera is UsbCamera) videoCard(body)
             val now = ui.card(body, "Adesso")
             live = now
             val found = ui.card(body, "Ultimi cambi")

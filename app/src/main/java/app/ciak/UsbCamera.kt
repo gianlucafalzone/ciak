@@ -118,6 +118,9 @@ class UsbCamera private constructor(
         if (send != null) write(Ptp.container(Ptp.DATA, code, id, payload = send))
         var data = ByteArray(0)
         var packet = read(timeout)
+        // la risposta in ritardo a una richiesta di prima (scaduta): si salta
+        var late = 0
+        while (packet.type != Ptp.EVENT && packet.transaction in 1 until id && late++ < 4) packet = read(timeout)
         if (packet.type == Ptp.DATA) {
             data = packet.payload
             packet = read(timeout)

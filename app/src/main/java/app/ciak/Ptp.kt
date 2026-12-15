@@ -41,6 +41,10 @@ object Ptp {
     const val SONY_SHUTTER = 0xD2C2
     const val SONY_MOVIE = 0xD2C8
 
+    /** L'immagine dal vivo: un «oggetto» con questo numero fisso, che a ogni lettura dà il fotogramma di adesso. */
+    const val LIVE_VIEW = 0xFFFFC002.toInt()
+    const val INVALID_HANDLE = 0x2009
+
     const val VENDOR_SONY = 0x11
     const val VENDOR_MICROSOFT = 0x6
 
@@ -150,6 +154,18 @@ object Ptp {
         val name = r.string()
         val captured = runCatching { r.string() }.getOrDefault("")
         return ObjectInfo(storage, format, size, parent, name, captured)
+    }
+
+    /**
+     * Dove comincia il JPEG nell'immagine dal vivo (-1 se non c'è): i primi 4 byte dicono dove; se lì non c'è si
+     * cerca, perché davanti ci sono altri dati (es. i riquadri della messa a fuoco).
+     */
+    fun jpegStart(data: ByteArray): Int {
+        fun at(i: Int) = data[i] == 0xFF.toByte() && data[i + 1] == 0xD8.toByte() && data[i + 2] == 0xFF.toByte()
+        if (data.size < 4) return -1
+        val offset = Reader(data).u32()
+        if (offset <= data.size - 3 && at(offset.toInt())) return offset.toInt()
+        return (0..data.size - 3).firstOrNull { at(it) } ?: -1
     }
 
     /** Le cartelle si riconoscono dal formato «Association». */
@@ -277,6 +293,7 @@ object Ptp {
         0xD249 to "Foto ancora sulla scheda",
         0xD24A to "Video ancora sulla scheda (secondi)",
         0xD222 to "Dove salvare le foto",
+        0xD221 to "Stato dell'immagine dal vivo",
         0xD21E to "ISO",
     )
 

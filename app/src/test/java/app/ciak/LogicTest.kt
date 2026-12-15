@@ -271,6 +271,21 @@ class LogicTest {
     }
 
     @Test
+    fun liveImage() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xDB.toByte(), 0, 1, 2)
+        // dice dove comincia, anche se nei dati davanti c'è qualcosa che sembra un JPEG
+        val fake = Le().u32(16).u32(7).bytes() + jpeg.copyOf(8)
+        assertEquals(16, Ptp.jpegStart(fake + jpeg))
+        // il numero non torna: si cerca
+        assertEquals(8, Ptp.jpegStart(Le().u32(0xFFFFFFFFL).u32(7).bytes() + jpeg))
+        assertEquals(0, Ptp.jpegStart(jpeg))
+        assertEquals(-1, Ptp.jpegStart(Le().u32(8).u32(0).u32(0).bytes()))
+        assertEquals(-1, Ptp.jpegStart(Le().u32(8).u32(0).u16(0xD8FF).bytes()))
+        assertEquals(-1, Ptp.jpegStart(ByteArray(0)))
+        assertEquals("0xFFFFC002", Ptp.hex(Ptp.LIVE_VIEW))
+    }
+
+    @Test
     fun objectInfo() {
         val payload = Le().u32(0x10001).u16(0x3000).u16(0).u32(2048).u16(0).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0)
             .u32(77).u16(0).u32(0).u32(0).str("C0012M01.XML").str("20261214T102345").bytes()
