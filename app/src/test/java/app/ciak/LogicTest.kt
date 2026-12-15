@@ -296,6 +296,23 @@ class LogicTest {
     }
 
     @Test
+    fun zebraAndLines() {
+        assertEquals(255, Zebra.luma(0xFFFFFFFF.toInt()))
+        assertEquals(0, Zebra.luma(0xFF000000.toInt()))
+        assertEquals(230, Zebra.limit(90))
+        assertEquals(252, Zebra.limit(100))
+        assertEquals(95, Zebra.next(90, true))
+        assertEquals(100, Zebra.next(100, true))
+        assertEquals(60, Zebra.next(60, false))
+        // quattro per due, metà destra bianca
+        val half = Zebra.mask(4, 2, 90, 2) { _, row -> for (x in row.indices) row[x] = if (x < 2) 0xFF808080.toInt() else -1 }
+        assertEquals(listOf(0, 0xFF000000.toInt()), half?.toList())
+        assertEquals(null, Zebra.mask(4, 2, 90, 2) { _, row -> row.fill(0xFF808080.toInt()) })
+        assertEquals(Lines.HORIZON, Lines.NONE.next())
+        assertEquals(Lines.NONE, Lines.THIRDS.next())
+    }
+
+    @Test
     fun anamorphic() {
         assertEquals(listOf("Normale", "1,33×", "1,6×"), Anamorphic.LENSES.map { Anamorphic.label(it) })
         assertEquals(2.364f, Anamorphic.aspect(1920, 1080, 1.33f), 0.001f)

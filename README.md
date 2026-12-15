@@ -77,7 +77,9 @@ byte dice dove comincia (`Ptp.jpegStart`). 0x2009 vuol dire che non c'è ancora,
 presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e non vanno fra gli «Scambi»: il
 rapporto dice quanti ne sono arrivati, quanti no e perché. Toccandolo (o girando il telefono) va a schermo intero in
 orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione, lo
-swipe verso destra apre il pannello con tutte (e − e +), l'occhio nasconde tutto.
+swipe verso destra apre il pannello con tutte (e − e +), l'occhio nasconde tutto. Sopra l'immagine ci sono le linee
+(`Lines`: orizzonte o terzi), il mirino e la zebra (`Zebra`, calcolata su ogni JPEG: 255 = 100%), solo sul telefono;
+mentre registra tutta la pagina ha il bordo rosso (`RecFrame`).
 
 Senza cavo: con «Remoto PC» col collegamento Wi-Fi la Sony parla PTP/IP (CIPA DC-005) sulla porta 15740, due
 collegamenti TCP (comandi ed eventi), con gli stessi comandi del cavo. Ciak si presenta col nome «Ciak» e un codice di
@@ -101,7 +103,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Ptp.kt` | i pacchetti PTP e le impostazioni Sony (senza Android, nei test) |
 | `Link.kt`, `UsbCamera.kt`, `WifiCamera.kt` | il filo con la fotocamera: cavo USB o Wi-Fi (PTP/IP) |
 | `Sony.kt` | la sessione con la Sony |
-| `Monitor.kt` | il video dal vivo con la lente anamorfica, il pulsante rosso |
+| `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
 | `Updater.kt` | l'aggiornamento dalle release di GitHub |

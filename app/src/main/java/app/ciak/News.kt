@@ -11,6 +11,15 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-15-7", "15 dicembre 2026", "Bordo rosso, linee e zebra", listOf(
+            "Mentre la fotocamera registra, tutta la pagina della Sony ha un <b>bordo rosso</b>, anche a schermo intero.",
+            "Sul video puoi mettere le <b>linee</b>: una orizzontale e una verticale in mezzo, per l'orizzonte, oppure quelle " +
+                "dei terzi. Tocca ancora e spariscono.",
+            "Il <b>mirino</b> segna gli angoli dell'inquadratura e il centro. Si toglie con un tocco.",
+            "La <b>zebra</b> mette le righe sulle parti troppo chiare. La soglia va dal 60 al 100%: in S-Log3 tienila sul 90, " +
+                "perché lì il bianco bruciato non arriva a 100.",
+            "Linee, mirino e zebra si vedono solo sul telefono: nella registrazione non ci sono.",
+        )),
         Entry("2026-12-15-6", "15 dicembre 2026", "Ciak tutta nuova", listOf(
             "Un aspetto nuovo in tutta l'app: nero da sala, l'<b>oro</b> per quello che si tocca e il <b>rosso</b> solo per la " +
                 "registrazione.",

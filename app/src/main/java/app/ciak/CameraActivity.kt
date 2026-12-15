@@ -45,6 +45,7 @@ class CameraActivity : Activity() {
     private lateinit var page: Ui.Page
     /** Nell'intestazione, accanto alla freccia: com'è collegata la fotocamera. */
     private lateinit var headerStatus: TextView
+    private lateinit var recFrame: RecFrame
     private lateinit var manager: UsbManager
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -91,6 +92,13 @@ class CameraActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) }
         }
         page = ui.page("La Sony", "", trail = headerStatus)
+        lines = Lines.entries.getOrElse(prefs.getInt("lines", Lines.HORIZON.ordinal)) { Lines.HORIZON }
+        reticle = prefs.getBoolean("reticle", true)
+        zebra = prefs.getBoolean("zebra", false)
+        zebraLevel = prefs.getInt("zebraLevel", Zebra.DEFAULT)
+        // sopra tutto, anche sopra il video a schermo intero; i tocchi passano
+        recFrame = RecFrame(this, ui.color(R.color.rec))
+        (window.decorView as ViewGroup).addView(recFrame, ViewGroup.LayoutParams(ui.match, ui.match))
         val filter = IntentFilter().apply {
             addAction(PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -275,8 +283,10 @@ class CameraActivity : Activity() {
         sony = null
         videoOn = false
         frame = null
+        frameZebra = null
         videoError = ""
         recGuess = false
+        recFrame.visibility = View.GONE
         closeMonitor()
         val before = runCatching { "\n--- Collegamento precedente (protocollo ${s.protocol}) ---" + s.trial() }.getOrDefault("")
         earlier = (earlier + before).takeLast(6000)
@@ -324,6 +334,8 @@ class CameraActivity : Activity() {
     private var videoError = ""
     /** L'ultimo fotogramma, e quando è arrivato. */
     private var frame: Bitmap? = null
+    /** Dove va la zebra su quel fotogramma. */
+    private var frameZebra: Bitmap? = null
     private var frameTime = 0L
     private var framePending = false
     /** Fotogrammi di fila finiti con un errore del cavo: dopo tre il video si spegne. */
@@ -358,7 +370,7 @@ class CameraActivity : Activity() {
         videoFull = ui.iconButton(R.drawable.ic_fullscreen, white, 0x80000000.toInt(), 40) { openMonitor(turn = true) }
             .apply { contentDescription = "Schermo intero" }
             .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.BOTTOM or Gravity.END).apply {
-                rightMargin = ui.dp(8); bottomMargin = ui.dp(8) }) }
+                rightMargin = ui.dp(20); bottomMargin = ui.dp(20) }) } // dentro l'angolo del mirino
         card.addView(stage, ui.lp(bottom = 12))
         shutterRow(card, power = true)
         val controls = ui.column()
@@ -367,9 +379,28 @@ class CameraActivity : Activity() {
         lensChips(cardLenses, 14f) { chip -> lenses.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
             leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
         controls.addView(lenses, ui.lp(bottom = 4))
+        ui.label(controls, "Sopra l'immagine")
+        val guides = ui.row()
+        guideChips(cardGuides, 14f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply {
+            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
+        controls.addView(guides, ui.lp(bottom = 4))
+        val level = ui.row().apply { setPadding(ui.dp(3), ui.dp(8), 0, ui.dp(4)) }
+        level.addView(ui.text("Zebra da", 14f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
+        cardZebra = ui.text("", 17f, bold = true).also { level.addView(it, LinearLayout.LayoutParams(0, ui.wrap, 1f)) }
+        for (up in listOf(false, true)) {
+            level.addView(ui.text(if (up) "+" else "−", 22f, ui.color(R.color.accent_text), bold = true).apply {
+                gravity = Gravity.CENTER
+                background = ui.rounded(ui.color(R.color.selected), 20)
+                contentDescription = "Soglia della zebra ${if (up) "più alta" else "più bassa"}"
+                setOnClickListener { moveZebra(up) }
+            }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(40)).apply { leftMargin = ui.dp(8) })
+        }
+        controls.addView(level, ui.lp())
+        cardZebraRow = level
         card.addView(controls, ui.lp())
         videoControls = controls
         paintLenses()
+        paintGuides()
         renderVideo()
         sony?.let { renderRec(it) }
     }
@@ -395,6 +426,7 @@ class CameraActivity : Activity() {
         videoOn = on
         videoError = ""
         frame = null
+        frameZebra = null
         frameErrors = 0
         frameTime = SystemClock.elapsedRealtime()
         renderVideo()
@@ -412,14 +444,15 @@ class CameraActivity : Activity() {
             picture == null -> "Aspetto l'immagine…"
             else -> ""
         }
-        videoView?.show(picture)
+        val stripes = if (zebra) frameZebra else null
+        videoView?.show(picture, stripes)
         videoFull?.visibility = if (picture != null) View.VISIBLE else View.GONE
         // mentre si guarda lo schermo non si spegne
         videoBox?.keepScreenOn = videoOn
         videoControls?.visibility = if (videoOn) View.VISIBLE else View.GONE
         videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
         put(videoText, message.ifEmpty { if (videoOn) "" else "Quello che la fotocamera sta inquadrando" })
-        monitorView?.show(picture)
+        monitorView?.show(picture, stripes)
         put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
     }
 
@@ -469,6 +502,66 @@ class CameraActivity : Activity() {
         }
     }
 
+    // ---- sopra l'immagine: le linee, il mirino e la zebra (solo sul telefono, si ricordano per la volta dopo)
+
+    private var lines = Lines.HORIZON
+    private var reticle = true
+    /** La legge anche il thread di lavoro, che la calcola su ogni fotogramma. */
+    @Volatile private var zebra = false
+    @Volatile private var zebraLevel = Zebra.DEFAULT
+    private val cardGuides = ArrayList<TextView>()
+    private val monitorGuides = ArrayList<TextView>()
+    private var cardZebra: TextView? = null
+    private var cardZebraRow: View? = null
+    private var panelZebra: TextView? = null
+
+    private fun guideChips(into: ArrayList<TextView>, size: Float, add: (TextView) -> Unit) {
+        into.clear()
+        val taps = listOf<() -> Unit>({ lines = lines.next() }, { reticle = !reticle }, { zebra = !zebra })
+        for (tap in taps) {
+            val chip = ui.chip("", 0, 0) { tap(); saveGuides() }.apply {
+                textSize = size
+                gravity = Gravity.CENTER
+                setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+            }
+            into += chip
+            add(chip)
+        }
+    }
+
+    private fun moveZebra(up: Boolean) {
+        zebraLevel = Zebra.next(zebraLevel, up)
+        zebra = true
+        saveGuides()
+    }
+
+    private fun saveGuides() {
+        prefs.edit().putInt("lines", lines.ordinal).putBoolean("reticle", reticle)
+            .putBoolean("zebra", zebra).putInt("zebraLevel", zebraLevel).apply()
+        paintGuides()
+        renderVideo()
+    }
+
+    private fun paintGuides() {
+        val labels = listOf(lines.label, "Mirino", if (zebra) "Zebra $zebraLevel%" else "Zebra")
+        val on = listOf(lines != Lines.NONE, reticle, zebra)
+        for ((chips, fg, bg) in listOf(Triple(cardGuides, ui.color(R.color.ink), ui.color(R.color.selected)),
+                Triple(monitorGuides, ui.color(R.color.on_header), 0x99000000.toInt()))) {
+            chips.forEachIndexed { i, chip ->
+                chip.text = labels[i]
+                chip.setTextColor(if (on[i]) ui.color(R.color.on_primary) else fg)
+                chip.background = ui.rounded(if (on[i]) ui.color(R.color.primary) else bg, 16)
+            }
+        }
+        cardZebra?.text = "$zebraLevel%"
+        cardZebraRow?.visibility = if (zebra) View.VISIBLE else View.GONE
+        panelZebra?.text = if (zebra) "$zebraLevel%" else "Spenta"
+        for (view in listOf(videoView, monitorView)) {
+            view?.lines = lines
+            view?.reticle = reticle
+        }
+    }
+
     // ---- a schermo intero
 
     private var monitor: View? = null
@@ -490,7 +583,7 @@ class CameraActivity : Activity() {
             isClickable = true // i tocchi non passano alla pagina sotto
         }
         val stage = SwipeLayout(this) { right -> showPanel(right) }
-        monitorView = LiveView(this).apply { squeeze = lens }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
+        monitorView = LiveView(this).apply { squeeze = lens; covered = ui.dp(48) }.also { stage.addView(it, FrameLayout.LayoutParams(ui.match, ui.match)) }
         monitorText = ui.text("", 15f, white).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
@@ -532,6 +625,7 @@ class CameraActivity : Activity() {
         bars(false)
         if (turn) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         paintLenses()
+        paintGuides()
         renderVideo()
         renderInfoVisibility()
         sony?.let { renderRec(it); renderInfo(it) }
@@ -550,6 +644,9 @@ class CameraActivity : Activity() {
         infoRight = null
         infoValues.clear()
         infoHandle = null
+        infoGuides = null
+        monitorGuides.clear()
+        panelZebra = null
         infoEye = null
         panel = null
         panelList = null
@@ -571,6 +668,8 @@ class CameraActivity : Activity() {
     private val infoValues = LinkedHashMap<Int, TextView>()
     /** La linguetta a sinistra, per chi non sa dello swipe. */
     private var infoHandle: View? = null
+    /** In basso: linee, mirino e zebra. */
+    private var infoGuides: View? = null
     private var infoEye: android.widget.ImageView? = null
     /** Tutto nascosto, resta l'immagine (coi comandi a destra, che non la coprono). */
     private var infoHidden = false
@@ -632,6 +731,12 @@ class CameraActivity : Activity() {
             .apply { contentDescription = "Apri le altre informazioni" }
             .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 leftMargin = ui.dp(6) }) }
+        val guides = ui.row()
+        guideChips(monitorGuides, 12.5f) { chip -> guides.addView(chip, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply {
+            leftMargin = ui.dp(3); rightMargin = ui.dp(3) }) }
+        infoGuides = guides
+        stage.addView(guides, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = ui.dp(10) })
         val list = ui.column().apply { setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(14)) }
         panelList = list
         panel = android.widget.ScrollView(this).apply {
@@ -665,6 +770,8 @@ class CameraActivity : Activity() {
         val shown = if (infoHidden) View.GONE else View.VISIBLE
         infoBar?.visibility = shown
         infoHandle?.visibility = shown
+        infoGuides?.visibility = shown
+        monitorView?.plain = infoHidden
         if (infoHidden) showPanel(false)
         infoEye?.setImageResource(if (infoHidden) R.drawable.ic_eye else R.drawable.ic_eye_off)
         infoEye?.contentDescription = if (infoHidden) "Mostra le informazioni" else "Nascondi le informazioni"
@@ -713,7 +820,9 @@ class CameraActivity : Activity() {
             for (info in onRight) if (props.any { it.code == info.code }) infoItem(right, info)
             panelRows.clear()
             list.removeAllViews()
+            panelZebra = panelLine(list, R.drawable.ic_contrast, "Zebra, solo sul telefono", "Soglia della zebra") { moveZebra(it) }.value
             for (p in props) panelRow(list, p, changeable(p), automatic(s, p.code))
+            paintGuides()
         }
         for (p in props) {
             infoValues[p.code]?.let { value ->
@@ -725,32 +834,37 @@ class CameraActivity : Activity() {
     }
 
     private fun panelRow(list: LinearLayout, p: Ptp.Prop, changeable: Boolean, automatic: Boolean) {
-        val white = ui.color(R.color.on_header)
-        val row = ui.row().apply { setPadding(0, ui.dp(6), 0, ui.dp(6)) }
-        row.addView(android.widget.ImageView(this).apply {
-            setImageResource(infoIcon(p.code))
-            imageTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.accent))
-        }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { rightMargin = ui.dp(10) })
-        val texts = ui.column()
         val name = when (p.code) {
             0xD24A -> "Spazio per i video"
             0xD249 -> "Spazio per le foto"
             else -> Ptp.propNames[p.code] ?: Ptp.hex(p.code)
         }
-        texts.addView(ui.text(if (automatic) "$name · automatico" else name, 11.5f, ui.color(R.color.on_header_muted)))
-        val value = ui.text("", 15f, white, bold = true)
+        panelRows[p.code] = panelLine(list, infoIcon(p.code), if (automatic) "$name · automatico" else name, name,
+            if (changeable) { up -> nudge(p.code, up) } else null)
+    }
+
+    /** Una riga del pannello: icona, etichetta, valore e, se si può cambiare, − e +. */
+    private fun panelLine(list: LinearLayout, icon: Int, label: String, name: String, change: ((Boolean) -> Unit)?): PanelRow {
+        val row = ui.row().apply { setPadding(0, ui.dp(6), 0, ui.dp(6)) }
+        row.addView(android.widget.ImageView(this).apply {
+            setImageResource(icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.accent))
+        }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { rightMargin = ui.dp(10) })
+        val texts = ui.column()
+        texts.addView(ui.text(label, 11.5f, ui.color(R.color.on_header_muted)))
+        val value = ui.text("", 15f, ui.color(R.color.on_header), bold = true)
         texts.addView(value)
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        if (changeable) for (up in listOf(false, true)) {
+        if (change != null) for (up in listOf(false, true)) {
             row.addView(ui.text(if (up) "+" else "−", 20f, ui.color(R.color.accent), bold = true).apply {
                 gravity = Gravity.CENTER
                 background = ui.rounded(ui.color(R.color.on_header_chip), 18)
                 contentDescription = "$name ${if (up) "avanti" else "indietro"}"
-                setOnClickListener { nudge(p.code, up) }
+                setOnClickListener { change(up) }
             }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(36)).apply { leftMargin = ui.dp(6) })
         }
         list.addView(row, ui.lp())
-        panelRows[p.code] = PanelRow(row, value)
+        return PanelRow(row, value)
     }
 
     /** Le barre di Android: a schermo intero spariscono (tornano un momento strisciando dal bordo). */
@@ -826,9 +940,11 @@ class CameraActivity : Activity() {
         framePending = true
         worker.execute {
             var picture: Bitmap? = null
+            var stripes: Bitmap? = null
             var failure: String? = null
             try {
                 picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start) }
+                if (zebra) stripes = picture?.let { Zebra.of(it, zebraLevel) }
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
             }
@@ -838,6 +954,7 @@ class CameraActivity : Activity() {
                     frameErrors = if (failure == null) 0 else frameErrors + 1
                     if (picture != null) {
                         frame = picture
+                        frameZebra = stripes
                         frameTime = SystemClock.elapsedRealtime()
                     }
                     if (frameErrors >= 3) {
@@ -874,6 +991,9 @@ class CameraActivity : Activity() {
         videoFull = null
         videoRec = null
         cardLenses.clear()
+        cardGuides.clear()
+        cardZebra = null
+        cardZebraRow = null
         videoText = null
         videoButton = null
         changes = null
@@ -1057,6 +1177,7 @@ class CameraActivity : Activity() {
         val recording = recording(s)
         videoRec?.recording = recording
         monitorRec?.recording = recording
+        recFrame.visibility = if (recording) View.VISIBLE else View.GONE
         // 0xD261: i secondi contati dalla fotocamera; arrivano ogni 2 secondi, in mezzo conta il telefono
         val counted = s.prop(0xD261)?.value ?: 0L
         val now = System.currentTimeMillis()

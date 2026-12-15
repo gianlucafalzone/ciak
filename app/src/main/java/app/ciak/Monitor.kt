@@ -3,11 +3,19 @@ package app.ciak
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Build
 import android.view.MotionEvent
+import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import kotlin.math.abs
 
@@ -32,11 +40,100 @@ object Anamorphic {
 /** Il tempo di registrazione come su una fotocamera: «00:04:12». */
 fun timecode(seconds: Long): String = "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
 
-/** Il video dal vivo: il fotogramma intero, in mezzo, allargato di [squeeze] se la lente è anamorfica. */
+/**
+ * La zebra: le righe sulle parti più luminose di una soglia. I conti sono sul JPEG del video dal vivo (255 = 100%),
+ * senza Android, per le prove.
+ */
+object Zebra {
+    private const val MIN = 60
+    private const val MAX = 100
+    private const val STEP = 5
+    /** In S-Log3 il bianco bruciato sta sul 94%: con 100 non si vedrebbe mai. */
+    const val DEFAULT = 90
+
+    fun next(level: Int, up: Boolean): Int = (level + if (up) STEP else -STEP).coerceIn(MIN, MAX)
+
+    /** La luminosità da 0 a 255 (BT.709). */
+    fun luma(argb: Int): Int = (54 * (argb shr 16 and 255) + 183 * (argb shr 8 and 255) + 19 * (argb and 255)) shr 8
+
+    /** Da quale luminosità partono le righe; al 100% si lascia un filo di gioco per la compressione del JPEG. */
+    fun limit(level: Int): Int = minOf(252, (255 * level + 99) / 100)
+
+    /**
+     * Un punto ogni [step] in orizzontale e in verticale: opaco dove va la zebra, trasparente altrove; null se non
+     * c'è niente sopra la soglia. [read] riempie una riga dell'immagine.
+     */
+    fun mask(width: Int, height: Int, level: Int, step: Int, read: (y: Int, row: IntArray) -> Unit): IntArray? {
+        val w = width / step
+        val h = height / step
+        val limit = limit(level)
+        val row = IntArray(width)
+        val out = IntArray(w * h)
+        var any = false
+        for (y in 0 until h) {
+            read(y * step, row)
+            for (x in 0 until w) if (luma(row[x * step]) >= limit) {
+                out[y * w + x] = 0xFF000000.toInt()
+                any = true
+            }
+        }
+        return if (any) out else null
+    }
+
+    /** La zebra di un fotogramma, grande la metà (si fa nel thread di lavoro). */
+    fun of(image: Bitmap, level: Int): Bitmap? =
+        mask(image.width, image.height, level, 2) { y, row -> image.getPixels(row, 0, image.width, 0, y, image.width, 1) }
+            ?.let { Bitmap.createBitmap(it, image.width / 2, image.height / 2, Bitmap.Config.ARGB_8888) }
+}
+
+/** Le linee sopra il video: nessuna, una orizzontale e una verticale in mezzo, o quelle dei terzi. */
+enum class Lines(val label: String) {
+    NONE("Linee"), HORIZON("Orizzonte"), THIRDS("Terzi");
+
+    fun next(): Lines = entries[(ordinal + 1) % entries.size]
+
+    /** Dove passano, in parti della larghezza e dell'altezza. */
+    val at: List<Float> get() = when (this) {
+        NONE -> emptyList()
+        HORIZON -> listOf(1 / 2f)
+        THIRDS -> listOf(1 / 3f, 2 / 3f)
+    }
+}
+
+/**
+ * Il video dal vivo: il fotogramma intero, in mezzo, allargato di [squeeze] se la lente è anamorfica. Sopra, se si
+ * vuole, la zebra, le linee e il mirino: stanno sull'immagine, non sui bordi neri.
+ */
 class LiveView(context: Context) : View(context) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val target = RectF()
     private var image: Bitmap? = null
+    private var zebra: Bitmap? = null
+
+    private val density = resources.displayMetrics.density
+    private val path = Path()
+    private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    /** Righe nere oblique: sul bianco si vedono bene, e fra una e l'altra si vede l'immagine. */
+    private val stripes = Paint().apply {
+        val side = 5 * density
+        shader = LinearGradient(0f, 0f, side, side, intArrayOf(0xE6000000.toInt(), 0xE6000000.toInt(), 0, 0),
+            floatArrayOf(0f, 0.5f, 0.5f, 1f), Shader.TileMode.REPEAT)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+    }
+
+    var lines = Lines.NONE
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    /** Il mirino: gli angoli dell'inquadratura e il riquadro in mezzo. */
+    var reticle = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    /** Solo l'immagine, senza niente sopra. */
+    var plain = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    /** Quanto è coperto in alto e in basso dalle informazioni: gli angoli del mirino restano fuori da lì. */
+    var covered = 0
 
     /** Quanto può essere alto quando l'altezza la decide lui (nella scheda). */
     var maxHeight = Int.MAX_VALUE
@@ -52,9 +149,10 @@ class LiveView(context: Context) : View(context) {
 
     private fun aspect(): Float = image?.let { Anamorphic.aspect(it.width, it.height, squeeze) } ?: (16f / 9f * squeeze)
 
-    fun show(bitmap: Bitmap?) {
+    fun show(bitmap: Bitmap?, zebra: Bitmap? = null) {
         val before = aspect()
         image = bitmap
+        this.zebra = zebra
         if (aspect() != before) requestLayout()
         invalidate()
     }
@@ -74,6 +172,110 @@ class LiveView(context: Context) : View(context) {
         val top = (height - h) / 2
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
+        if (plain) return
+        zebra?.let {
+            val layer = canvas.saveLayer(target, null)
+            canvas.drawBitmap(it, null, target, paint)
+            canvas.drawRect(target, stripes)
+            canvas.restoreToCount(layer)
+        }
+        if (lines != Lines.NONE) {
+            path.rewind()
+            for (part in lines.at) {
+                line(target.left, target.top + h * part, target.right, target.top + h * part)
+                line(target.left + w * part, target.top, target.left + w * part, target.bottom)
+            }
+            // non passano sopra i valori in alto
+            val before = canvas.save()
+            canvas.clipRect(0f, covered.toFloat(), width.toFloat(), height.toFloat())
+            trace(canvas, 1f, 0xB3FFFFFF.toInt())
+            canvas.restoreToCount(before)
+        }
+        if (reticle) {
+            path.rewind()
+            val cx = target.centerX()
+            val cy = target.centerY()
+            val edge = 12 * density
+            val halfHeight = minOf(h / 2, height / 2f - covered) - edge
+            corners(cx, cy, w / 2 - edge, halfHeight, h * 0.07f)
+            corners(cx, cy, h * 0.2f, h * 0.13f, h * 0.045f)
+            corners(cx, cy, h * 0.075f, h * 0.05f, h * 0.02f)
+            val arm = h * 0.018f
+            line(cx - arm, cy, cx + arm, cy)
+            line(cx, cy - arm, cx, cy + arm)
+            // le tacche ai lati del riquadro
+            for (i in -3..3) {
+                val tick = h * if (i == 0) 0.022f else 0.011f
+                val dx = i * h * 0.028f
+                val dy = i * h * 0.02f
+                line(cx + dx, cy - h * 0.13f, cx + dx, cy - h * 0.13f + tick)
+                line(cx + dx, cy + h * 0.13f, cx + dx, cy + h * 0.13f - tick)
+                line(cx - h * 0.2f, cy + dy, cx - h * 0.2f + tick, cy + dy)
+                line(cx + h * 0.2f, cy + dy, cx + h * 0.2f - tick, cy + dy)
+            }
+            trace(canvas, 1.4f, 0xE6FFFFFF.toInt())
+        }
+    }
+
+    private fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+        path.moveTo(x1, y1)
+        path.lineTo(x2, y2)
+    }
+
+    /** I quattro angoli di un riquadro in mezzo a ([cx], [cy]). */
+    private fun corners(cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, arm: Float) {
+        for (sx in SIDES) for (sy in SIDES) {
+            val x = cx + sx * halfWidth
+            val y = cy + sy * halfHeight
+            path.moveTo(x - sx * arm, y)
+            path.lineTo(x, y)
+            path.lineTo(x, y - sy * arm)
+        }
+    }
+
+    /** Bianco con un'ombra sotto: si vede sul chiaro e sullo scuro. */
+    private fun trace(canvas: Canvas, width: Float, color: Int) {
+        pen.strokeWidth = (width + 1.4f) * density
+        pen.color = 0x59000000
+        canvas.drawPath(path, pen)
+        pen.strokeWidth = width * density
+        pen.color = color
+        canvas.drawPath(path, pen)
+    }
+
+    private companion object {
+        val SIDES = floatArrayOf(-1f, 1f)
+    }
+}
+
+/** Il bordo rosso attorno a tutta l'app mentre la fotocamera registra; segue gli angoli tondi dello schermo. */
+class RecFrame(context: Context, red: Int) : View(context) {
+    private val stroke = 4 * resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = stroke
+        color = red
+    }
+    private var radius = 0f
+
+    init {
+        visibility = GONE
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= 31) {
+            radius = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
+            invalidate()
+        }
+        return insets
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val half = stroke / 2
+        val r = (radius - half).coerceAtLeast(0f)
+        canvas.drawRoundRect(half, half, width - half, height - half, r, r, paint)
     }
 }
 
