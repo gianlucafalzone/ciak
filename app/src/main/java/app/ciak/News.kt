@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-6", "16 dicembre 2026", "Esposizione, gamma sul telefono e Impost. registraz.", listOf(
+            "Sotto il video c'è la <b>scala dell'esposizione</b>, misurata dalla Sony: 0 è giusta, sotto zero è sottoesposta, sopra zero è sovraesposta. " +
+                "A schermo intero sta sopra l'istogramma.",
+            "Quella che si chiamava «EV» è la compensazione, un'altra cosa: ora si chiama <b>COMP.</b>",
+            "<b>Gamma</b>: accendendola i colori diventano normali anche <b>sul telefono</b>. Zebra e istogramma continuano a misurare il Log, cioè quello che registri.",
+            "<b>Impost. registraz.</b>: 200M 4:2:2 10 bit e le altre, quelle che la Sony permette col formato e i fotogrammi scelti.",
+        )),
         Entry("2026-12-16-5", "16 dicembre 2026", "Mappa messa a fuoco", listOf(
             "Terzo interruttore accanto a Super 35 e Gamma: <b>Mappa fuoco</b>. Accende la «Mappa messa a fuoco» della Sony: puntini freddi su quello che è " +
                 "<b>dietro</b> il fuoco, caldi su quello che è <b>davanti</b>, niente dove è a fuoco.",

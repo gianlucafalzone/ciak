@@ -469,8 +469,11 @@ class LogicTest {
         assertEquals(false, on(Ptp.GAMMA))
         s.set(s.prop(Ptp.GAMMA)!!, 2)
         assertEquals(true, on(Ptp.GAMMA))
-        s.liveImage()
-        assertEquals(true, look!!.assist)
+        // l'esposizione misurata e l'impostazione di registrazione
+        assertEquals(2000L, value(Ptp.MEASURED))
+        assertEquals("+2,0 (sovraesposta)", Ptp.format(s.prop(Ptp.MEASURED)!!))
+        assertEquals("140M 4:2:2 10 bit", Ptp.format(s.prop(Ptp.RECORDING)!!))
+        assertEquals("140M 4:2:2", Ptp.brief(s.prop(Ptp.RECORDING)!!))
         assertEquals(false, Ptp.on(s.prop(Ptp.GAMMA)!!.copy(value = 1), 2))
         assertEquals(0.5f, DemoScene.inside(0.5f, true), 0.001f)
         assertEquals(0.1667f, DemoScene.inside(0f, true), 0.001f)
@@ -633,6 +636,51 @@ class LogicTest {
             {"tag_name":"viaggi-40","assets":[{"name":"viaggi.apk","browser_download_url":"v"}]}]"""
         assertEquals(Release.Offer("1.12", "u12"), Release.parse(json))
         assertTrue(Release.newer("1.12", "1.9"))
+    }
+
+    @Test fun exposure() {
+        assertEquals(listOf("0,0", "−0,7", "+1,3", "0,0", "−3,0"), listOf(0L, -700, 1300, -40, -3000).map { Exposure.number(it) })
+        assertEquals(listOf("giusta", "sottoesposta", "sovraesposta", "giusta"), listOf(0L, -300, 300, 100).map { Exposure.word(it) })
+        assertEquals(listOf(0f, 0.5f, 1f, 1f), listOf(-3000L, 0, 3000, 5000).map { Exposure.place(it) })
+        // i nomi di Sony per l'impostazione di registrazione
+        assertEquals(listOf("600M 4:2:2 10 bit", "200M 4:2:2 10 bit", "100M 4:2:0 8 bit", "60M 4:2:0 8 bit", "260M 4:2:2 10 bit"),
+            listOf(0x26L, 0x2E, 0x38, 0x3C, 0x45).map { Ptp.format(Ptp.RECORDING, it) })
+        assertEquals("60M", Ptp.format(Ptp.RECORDING, 0x25))
+    }
+
+    @Test fun gamma() {
+        // i punti che dà Sony: il grigio al 18% e il bianco al 90%, in parti del segnale
+        assertEquals(0.18, Gamma.light(Gamma.Curve.SLOG3, (420 - 64) / 876.0), 0.0001)
+        assertEquals(0.9, Gamma.light(Gamma.Curve.SLOG3, (598 - 64) / 876.0), 0.01)
+        assertEquals(0.18, Gamma.light(Gamma.Curve.SLOG2, 0.323), 0.002)
+        assertEquals(0.9, Gamma.light(Gamma.Curve.SLOG2, 0.591), 0.01)
+        assertEquals(0.9, Gamma.light(Gamma.Curve.HLG, 0.75), 0.01)
+        for (curve in Gamma.Curve.entries) for (x in listOf(0.0, 0.005, 0.02, 0.18, 0.9, 2.5))
+            assertEquals(x, Gamma.light(curve, Gamma.level(curve, x)), 0.0005)
+        // sullo schermo: sale sempre, senza salti, e il bianco non è ancora bruciato
+        assertEquals(0.409, Gamma.shown(0.18), 0.002)
+        assertEquals(0.80, Gamma.shown(0.9), 0.02)
+        assertEquals(1.0, Gamma.shown(9.0), 0.0)
+        var before = 0.0
+        for (i in 1..8000) Gamma.shown(i / 1000.0).let { assertTrue(it >= before && it - before < 0.01); before = it }
+        // il grigio resta grigio, il rosso Sony diventa più acceso
+        for (g in Gamma.Gamut.entries) Gamma.matrix(g, Gamma.Gamut.BT709).let { m -> for (r in 0..2) assertEquals(1f, m[r * 3] + m[r * 3 + 1] + m[r * 3 + 2], 0.001f) }
+        assertEquals(1.6605f, Gamma.matrix(Gamma.Gamut.BT2020, Gamma.Gamut.BT709)[0], 0.002f)
+        assertEquals(Gamma.Look(Gamma.Curve.SLOG3, Gamma.Gamut.SGAMUT3), Gamma.look(8, 1))
+        assertEquals(Gamma.Look(Gamma.Curve.SLOG3, Gamma.Gamut.SGAMUT3_CINE), Gamma.look(9, 0x303))
+        assertEquals(null, Gamma.look(11, 1))
+        val look = Gamma.look(8, null)!!
+        val grey = Math.round((420 - 64) / 876.0 * 255).toInt()
+        val pixels = intArrayOf(0xFF000000.toInt() or (grey * 0x10101), 0xFF000000.toInt() or (180 shl 16) or (100 shl 8) or 60)
+        Gamma.develop(pixels, look)
+        assertEquals(104f, (pixels[0] and 255).toFloat(), 2f)
+        assertEquals(pixels[0] and 255, pixels[0] shr 16 and 255)
+        // andata e ritorno, con colori non troppo accesi
+        val scene = intArrayOf(0xFF6E7FA8.toInt(), 0xFFC8A078.toInt(), 0xFF303840.toInt())
+        val log = scene.copyOf().also { Gamma.develop(it, look, back = true) }
+        Gamma.develop(log, look)
+        for (i in scene.indices) for (shift in listOf(0, 8, 16))
+            assertEquals((scene[i] shr shift and 255).toFloat(), (log[i] shr shift and 255).toFloat(), 4f)
     }
 
     @Test fun changesByMoment() {

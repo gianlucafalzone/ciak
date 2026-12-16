@@ -59,6 +59,11 @@ object Ptp {
     const val CROPPING = 0xD219
     /** Assistenza visualizzazione gamma (1 no, 2 sì): il Log si vede coi colori normali, il file resta Log. */
     const val GAMMA = 0xD1FE
+    const val GAMMA_TYPE = 0xD1FF
+    /** L'esposizione misurata, in millesimi di stop (il «M.M.» della Sony), vedi [Exposure]. */
+    const val MEASURED = 0xD1B5
+    /** L'impostazione di registrazione: quanti megabit, il colore (4:2:2 o 4:2:0) e i bit. */
+    const val RECORDING = 0xD242
     /** Mappa messa a fuoco (1 no, 2 sì): puntini freddi su quello che è dietro il fuoco, caldi su quello che è davanti. Solo in video. */
     const val FOCUS_MAP = 0xD1B9
     // le altre voci di «Assist. mes. a fuo.» che si cambiano da fuori: quanto dura l'ingranditore, l'AF mentre ingrandisce, da quanto parte (foto)
@@ -326,7 +331,8 @@ object Ptp {
         0xD197 to "Registrazione",
         0xD23F to "Picture Profile",
         0xD241 to "Formato file",
-        0xD242 to "Impostazione di registrazione",
+        RECORDING to "Impostazione di registrazione",
+        MEASURED to "Esposizione misurata",
         SUPER35 to "Ripresa APS-C / Super 35",
         CROPPING to "Ritaglio Super 35 in uso",
         GAMMA to "Assistenza gamma",
@@ -334,7 +340,7 @@ object Ptp {
         MAGNIFIER_TIME to "Durata dell'ingranditore",
         MAGNIFIER_AF to "AF nell'ingranditore",
         MAGNIFIER_START to "Ingrandimento iniziale (foto)",
-        0xD1FF to "Tipo di assistenza gamma",
+        GAMMA_TYPE to "Tipo di assistenza gamma",
         0xD286 to "Fotogrammi",
         0xD0D0 to "Fotogrammi",
         0xD249 to "Foto ancora sulla scheda",
@@ -353,6 +359,15 @@ object Ptp {
     )
 
     private val FRAMES = mapOf(1L to "120p", 2L to "100p", 3L to "60p", 4L to "50p", 5L to "30p", 6L to "25p", 7L to "24p")
+
+    /** Dal «Camera Control PTP 3 Reference» di Sony, in fila da 0x26: megabit, colore, bit. Prima ci sono quelli delle fotocamere vecchie. */
+    private val RATES = ("600 422 10,500 422 10,400 420 10,300 422 10,280 422 10,250 422 10,240 422 10,222 422 10,200 422 10,200 420 10," +
+        "200 420 8,185 422 10,150 420 10,150 420 8,140 422 10,111 422 10,100 422 10,100 420 10,100 420 8,93 422 10,89 422 10," +
+        "75 420 10,60 420 8,50 422 10,50 420 10,50 420 8,45 420 10,30 420 10,25 420 8,16 420 8,520 422 10,260 422 10")
+        .split(",").mapIndexed { i, text ->
+            val (rate, colour, bits) = text.split(" ")
+            0x26L + i to "${rate}M ${colour.toList().joinToString(":")} $bits bit"
+        }.toMap() + (1L..5L).associateWith { "50M" } + (0x18L..0x25L).zip(listOf(25, 25, 16, 16, 100, 100, 60, 60, 100, 100, 100, 60, 60, 60)) { v, m -> v to "${m}M" }
 
     /** I valori con un nome (dai codici PTP e Sony, come in libgphoto2). */
     val valueNames: Map<Int, Map<Long, String>> = mapOf(
@@ -387,7 +402,8 @@ object Ptp {
         FOCUS_MAP to mapOf(1L to "No", 2L to "Sì"),
         MAGNIFIER_AF to mapOf(1L to "No", 2L to "Sì"),
         MAGNIFIER_TIME to mapOf(0xFFL to "Senza limite"),
-        0xD1FF to mapOf(1L to "Auto", 0x302L to "S-Log2 → 709", 0x303L to "S-Log3 → 709", 0x401L to "HLG (BT.2020)", 0x402L to "HLG (709)"),
+        RECORDING to RATES,
+        GAMMA_TYPE to mapOf(1L to "Auto", 0x302L to "S-Log2 → 709", 0x303L to "S-Log3 → 709", 0x401L to "HLG (BT.2020)", 0x402L to "HLG (709)"),
         0xD286 to FRAMES,
         0xD0D0 to FRAMES,
         // Picture Profile (provato sulla A7 IV: 0 spento, n = PPn); fra parentesi quello che c'è di fabbrica
@@ -418,6 +434,7 @@ object Ptp {
         p.code == 0xD20D -> shutter(p.value)
         p.code == 0xD21E -> iso(p.value)
         p.code == 0x5010 -> String.format(Locale.ITALIAN, "%+.1f EV", p.value.toShort() / 1000.0)
+        p.code == MEASURED -> "${Exposure.number(p.value)} (${Exposure.word(p.value)})"
         p.code == 0xD218 || p.code == 0x5001 -> if (p.value < 0) "—" else "${p.value}%"
         p.code == 0xD20F -> "${p.value} K"
         p.code == MAGNIFIER_TIME -> "${p.value} s"
@@ -433,6 +450,8 @@ object Ptp {
         0xD23F -> format(p).replace(" (", " ").substringBefore(",").removeSuffix(")")
         0xD21E -> format(p).removePrefix("ISO ")
         0x5010 -> format(p).removeSuffix(" EV")
+        0x5005 -> format(p).replace("Luce del giorno", "Giorno").replace("Fluorescente", "Fluor.").replace("Temperatura colore", "Kelvin")
+        RECORDING -> format(p).substringBefore(" 10 bit").substringBefore(" 8 bit")
         0xD24A -> "${p.value / 60} min"
         0xD249 -> "${p.value}"
         else -> format(p)

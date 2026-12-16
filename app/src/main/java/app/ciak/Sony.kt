@@ -544,7 +544,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
          * Numeri che cambiano da soli (esposizione misurata, batteria, secondi di registrazione, spazio, menu
          * aperto): nei cambi coprirebbero quelli che contano.
          */
-        val noisy = setOf(0xD1B5, 0xD218, 0xD261, 0xD24A, 0xD249, 0xD20C)
+        val noisy = setOf(Ptp.MEASURED, 0xD218, 0xD261, 0xD24A, 0xD249, 0xD20C)
 
         private fun short(v: Long) = Integer.toHexString(v.toInt()).uppercase()
 

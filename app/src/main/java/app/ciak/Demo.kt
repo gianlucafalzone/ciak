@@ -29,8 +29,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
 
     /** Com'è l'immagine adesso. [exposure] in stop (0 = giusta), [focus] da 0 (il ciak, vicino) a 1 (il mare, lontano). */
     class Look(val seconds: Float, val exposure: Float, val focus: Float, val profile: Int, val white: Int,
-               val zoom: Float, val x: Float, val y: Float, val blink: Boolean, val cropped: Boolean, val assist: Boolean,
-               val map: Boolean)
+               val zoom: Float, val x: Float, val y: Float, val blink: Boolean, val cropped: Boolean, val map: Boolean)
 
     private class Setting(val type: Int, var value: Long, val choices: List<Long> = emptyList(), val writable: Boolean = choices.isNotEmpty())
 
@@ -42,6 +41,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         0x500E to Setting(6, VIDEO),
         0xD23F to Setting(2, 11, (0L..11L).toList()),
         0xD241 to Setting(2, 8, listOf(0xB, 8, 9, 0xE, 0xF)),
+        Ptp.RECORDING to Setting(4, 0x34, listOf(0x34, 0x38, 0x3C)),
         0xD286 to Setting(2, 6, listOf(4, 6)),
         0xD20D to Setting(6, shutter(50), listOf(25, 30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 1000).map { shutter(it) }),
         0x5007 to Setting(4, 400, listOf(280, 320, 350, 400, 450, 500, 560, 630, 710, 800, 900, 1000, 1100, 1300, 1400, 1600)),
@@ -185,7 +185,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         val now = clock()
         return Look((now - started) / 1000f, exposure(), focus(), settings.getValue(0xD23F).value.toInt(),
             settings.getValue(0x5005).value.toInt(), (zoom ushr 32) / 10f, (zoom ushr 16 and 0xFFFF) / 640f, (zoom and 0xFFFF) / 480f,
-            now - shot < 150, cropped(), settings.getValue(Ptp.GAMMA).value == 2L,
+            now - shot < 150, cropped(),
             !photo && settings.getValue(Ptp.FOCUS_MAP).value == 2L)
     }
 
@@ -209,6 +209,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         val all = settings + mapOf(
             0xD0D0 to Setting(2, settings.getValue(0xD286).value),
             Ptp.CROPPING to Setting(2, if (cropped()) 2 else 1),
+            Ptp.MEASURED to Setting(3, Math.round(exposure() * 10) * 100L),
             0xD197 to Setting(2, if (recording < 0) 1 else 2),
             0xD261 to Setting(6, seconds),
             0xD24A to Setting(6, (ROOM - spent - seconds).coerceAtLeast(0)),
@@ -344,6 +345,8 @@ object DemoScene {
         val shown = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         Canvas(shown).drawBitmap(raw, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(develop(look)) })
         raw.recycle()
+        // coi Log l'immagine esce slavata, come dalla Sony: i colori normali li rimette l'app, con l'assistenza gamma
+        Gamma.look(look.profile.toLong(), null)?.let { Gamma.develop(shown, it, back = true) }
         return shown
     }
 
@@ -366,7 +369,7 @@ object DemoScene {
         small.recycle()
     }
 
-    /** L'esposizione, il bianco e il profilo: coi Log l'immagine è slavata, come dal vero, se non c'è l'assistenza gamma. */
+    /** L'esposizione e il bianco. */
     private fun develop(look: DemoCamera.Look): ColorMatrix {
         val light = 2f.pow(look.exposure / 2.2f).coerceIn(0.05f, 6f)
         val (red, blue) = when (look.white) {
@@ -376,14 +379,11 @@ object DemoScene {
             0x8001 -> 0.82f to 1.2f
             else -> 1f to 1f
         }
-        val log = look.profile in 7..10 && !look.assist
-        val matrix = ColorMatrix().apply { setSaturation(if (log) 0.5f else if (look.profile == 0) 1.1f else 1f) }
-        val contrast = if (log) 0.6f else 1f
-        val lift = if (log) 62f else 0f
+        val matrix = ColorMatrix().apply { setSaturation(if (look.profile == 0) 1.1f else 1f) }
         matrix.postConcat(ColorMatrix(floatArrayOf(
-            light * red * contrast, 0f, 0f, 0f, lift,
-            0f, light * contrast, 0f, 0f, lift,
-            0f, 0f, light * blue * contrast, 0f, lift,
+            light * red, 0f, 0f, 0f, 0f,
+            0f, light, 0f, 0f, 0f,
+            0f, 0f, light * blue, 0f, 0f,
             0f, 0f, 0f, 1f, 0f)))
         return matrix
     }

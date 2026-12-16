@@ -592,7 +592,11 @@ class CameraActivity : CiakActivity() {
     private val manual = HashMap<Int, Long>()
 
     private val onDeck = listOf(Info(0xD286, "FPS", 0.8f), Info(0xD0D0, "FPS", 0.8f), Info(0xD20D, "TEMPO", 1f), Info(0x5007, "DIAFR.", 0.95f),
-        Info(0xD21E, "ISO", 1f), Info(0x5010, "EV", 0.85f), Info(0x5005, "WB", 1.2f), Info(0xD23F, "PROFILO", 1.35f))
+        Info(0xD21E, "ISO", 1f), Info(0x5010, "COMP.", 0.95f), Info(0x5005, "WB", 1.2f), Info(0xD23F, "PROFILO", 1.35f))
+    /** La seconda fila: cosa finisce sulla scheda. */
+    private val onDeckBelow = listOf(Info(0xD241, "FORMATO FILE", 1f), Info(Ptp.RECORDING, "IMPOST. REGISTRAZ.", 1.2f))
+    private var deckBelow: LinearLayout? = null
+    private var deckExposure: ExposureMeter? = null
 
     private fun dropDeck() {
         for (view in listOfNotNull(deck, nav)) (view.parent as? ViewGroup)?.removeView(view)
@@ -609,6 +613,8 @@ class CameraActivity : CiakActivity() {
         deckFocus = null
         deckZoom = null
         deckRow = null
+        deckBelow = null
+        deckExposure = null
         deckKey = ""
         deckValues.clear()
         deckTools.clear()
@@ -662,6 +668,10 @@ class CameraActivity : CiakActivity() {
             setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(8)) }, ui.lp())
         content.addView(deckStage(white), ui.lp())
 
+        // se l'immagine è scura o chiara, secondo l'esposimetro della Sony
+        deckExposure = ExposureMeter(this).also { content.addView(it, ui.lp(height = ui.dp(38)).apply {
+            leftMargin = ui.dp(10); rightMargin = ui.dp(10); topMargin = ui.dp(8) }) }
+
         // l'istogramma, il pulsante e il suono
         val middle = ui.row().apply { setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)) }
         histogram = HistogramView(this).apply { setOnClickListener { switchGraph() } }.also { middle.addView(it, LinearLayout.LayoutParams(0, ui.dp(54), 1f)) }
@@ -677,7 +687,8 @@ class CameraActivity : CiakActivity() {
         content.addView(middle, ui.lp())
 
         // i valori: si tocca quello da cambiare, e va sul righello
-        deckRow = ui.row().apply { setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(6)) }.also { content.addView(it, ui.lp()) }
+        deckRow = ui.row().apply { setPadding(ui.dp(6), 0, ui.dp(6), ui.dp(4)) }.also { content.addView(it, ui.lp()) }
+        deckBelow = ui.row().apply { setPadding(ui.dp(6), 0, ui.dp(6), ui.dp(6)) }.also { content.addView(it, ui.lp()) }
 
         // i tre interruttori della fotocamera: si toccano e basta
         val switches = ui.row().apply { setPadding(ui.dp(8), ui.dp(2), ui.dp(8), ui.dp(6)) }
@@ -905,14 +916,17 @@ class CameraActivity : CiakActivity() {
     private fun renderDeck(s: Sony) {
         val row = deckRow ?: return
         val props = liveProps(s)
-        val key = onDeck.filter { i -> props.any { it.code == i.code } }.joinToString { "${it.code}" }
+        val below = deckBelow ?: return
+        val key = (onDeck + onDeckBelow).filter { i -> props.any { it.code == i.code } }.joinToString { "${it.code}" }
         if (key != deckKey) {
             deckKey = key
             deckValues.clear()
             row.removeAllViews()
-            for (info in onDeck) if (props.any { it.code == info.code }) deckValues[info.code] = stripItem(row, info.label, info.weight) { select(info.code) }.value
+            below.removeAllViews()
+            for ((into, list) in listOf(row to onDeck, below to onDeckBelow)) for (info in list) if (props.any { it.code == info.code })
+                deckValues[info.code] = stripItem(into, info.label, info.weight) { select(info.code) }.value
         }
-        for (p in props) deckValues[p.code]?.let { view -> Ptp.brief(p).let { if (view.text.toString() != it) view.text = it } }
+        for (p in props) deckValues[p.code]?.let { view -> choice(p).let { if (view.text.toString() != it) view.text = it } }
         val battery = s.prop(0xD218) ?: s.prop(0x5001)
         (deckBattery?.parent as? View)?.visibility = if (battery != null) View.VISIBLE else View.INVISIBLE
         if (battery != null) {
@@ -985,6 +999,34 @@ class CameraActivity : CiakActivity() {
         }
         turned(p.code, p.choices.indexOf(target), stopped = true)
         renderDial()
+    }
+
+    /** Le scelte sulla ghiera: in breve, se così restano tutte diverse (200M 4:2:0 c'è a 8 e a 10 bit). */
+    private fun choices(p: Ptp.Prop): List<String> {
+        val all = p.choices.map { p.copy(value = it) }
+        return all.map { Ptp.brief(it) }.takeIf { it.distinct().size == it.size } ?: all.map { choice(it) }
+    }
+
+    /** Un valore della schermata verticale: in breve, ma per la registrazione c'è posto anche per i bit. */
+    private fun choice(p: Ptp.Prop) = if (p.code == Ptp.RECORDING) Ptp.format(p) else Ptp.brief(p)
+
+    // ---- l'esposizione misurata dalla Sony
+
+    private var monitorExposure: ExposureMeter? = null
+    private var exposureRead = 0L
+
+    /** Senza il dato (Wi-Fi, protocollo 200) sparisce; se la Sony adesso non misura lo dice. */
+    private fun paintExposure(s: Sony) {
+        val p = s.prop(Ptp.MEASURED)
+        val v = p?.value?.takeIf { p.enabled || it != 0L }
+        deckExposure?.let {
+            it.visibility = if (p != null) View.VISIBLE else View.GONE
+            it.show(v)
+        }
+        monitorExposure?.let {
+            it.visibility = if (p != null && !infoHidden) View.VISIBLE else View.GONE
+            it.show(v)
+        }
     }
 
     /** Cambia la scritta solo se è diversa (si passa di qui a ogni fotogramma); vuota, sparisce. */
@@ -1188,6 +1230,7 @@ class CameraActivity : CiakActivity() {
         meter = null
         monitorGraph = null
         gauges = null
+        monitorExposure = null
         underBar = null
         under.clear()
         monitorSelector = null
@@ -1454,6 +1497,13 @@ class CameraActivity : CiakActivity() {
         }, 4500)
     }
 
+    /** Con l'assistenza gamma accesa la Sony manda lo stesso il Log: i colori normali li rimette l'app. null se non serve. */
+    private fun developing(s: Sony): Gamma.Look? {
+        val props = liveProps(s)
+        if (props.none { it.code == Ptp.GAMMA && it.value == 2L }) return null
+        return Gamma.look(props.find { it.code == 0xD23F }?.value, s.prop(Ptp.GAMMA_TYPE)?.value)
+    }
+
     /** La mappa è accesa, e si può vedere: ingrandendo la Sony la toglie. */
     private fun mapped(s: Sony) = s.zoomNow <= 10 && liveProps(s).any { it.code == Ptp.FOCUS_MAP && it.value == 2L }
 
@@ -1520,6 +1570,7 @@ class CameraActivity : CiakActivity() {
     private fun paintGraph() {
         histogram?.on = graph
         monitorGraph?.visibility = if (graph && !infoHidden) View.VISIBLE else View.GONE
+        sony?.let { paintExposure(it) }
     }
 
     // ---- il livello del suono, dal microfono del telefono
@@ -1620,8 +1671,8 @@ class CameraActivity : CiakActivity() {
 
     private val onLeft = listOf(Info(0xD23F, "PROFILO", 1.9f), Info(0xD286, "FPS", 1f), Info(0xD0D0, "FPS", 1f),
         Info(0xD20D, "TEMPO", 1.2f), Info(0x5007, "DIAFR.", 1.1f))
-    private val onRight = listOf(Info(0xD21E, "ISO", 1.1f), Info(0x5010, "EV", 1.1f), Info(0x5005, "WB", 1.4f),
-        Info(0xD241, "FORMATO", 1.8f), Info(0xD218, "BAT.", 1.2f), Info(0x5001, "BAT.", 1.2f))
+    private val onRight = listOf(Info(0xD21E, "ISO", 1.05f), Info(0x5010, "COMP.", 1.3f), Info(0x5005, "WB", 1.2f),
+        Info(0xD241, "FORMATO", 1.65f), Info(Ptp.RECORDING, "REGISTR.", 1.6f), Info(0xD218, "BAT.", 1.2f), Info(0x5001, "BAT.", 1.2f))
 
     private fun infoIcon(code: Int): Int = when (code) {
         0x500E -> R.drawable.ic_videocam
@@ -1631,7 +1682,8 @@ class CameraActivity : CiakActivity() {
         0xD20D -> R.drawable.ic_shutter
         0x5007 -> R.drawable.ic_aperture
         0xD21E -> R.drawable.ic_iso
-        0x5010 -> R.drawable.ic_exposure
+        0x5010, Ptp.MEASURED -> R.drawable.ic_exposure
+        Ptp.RECORDING -> R.drawable.ic_sd
         0x5005, 0xD20F -> R.drawable.ic_sun
         0x500A -> R.drawable.ic_focus
         0x500B -> R.drawable.ic_metering
@@ -1704,6 +1756,8 @@ class CameraActivity : CiakActivity() {
         zoomPill = zoomChip()
         // l'istogramma e il suono, uno sopra l'altro in basso a destra
         val column = ui.column()
+        monitorExposure = ExposureMeter(this, glass = true).also {
+            column.addView(it, LinearLayout.LayoutParams(ui.dp(176), ui.dp(38)).apply { bottomMargin = ui.dp(6) }) }
         monitorGraph = HistogramView(this, glass = true).also { column.addView(it, LinearLayout.LayoutParams(ui.dp(176), ui.dp(58))) }
         meter = SoundMeter(this).apply { visibility = View.GONE }.also {
             column.addView(it, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(6) }) }
@@ -2023,6 +2077,10 @@ class CameraActivity : CiakActivity() {
         val map = mapped(s)
         val asking = map && SystemClock.elapsedRealtime() - screenAsked > 300
         if (asking) screenAsked = SystemClock.elapsedRealtime()
+        // l'esposizione si guarda mentre si gira il diaframma: ogni due secondi sarebbe troppo tardi
+        val metering = s.prop(Ptp.MEASURED) != null && (deckShown || !infoHidden) && SystemClock.elapsedRealtime() - exposureRead > 500
+        if (metering) exposureRead = SystemClock.elapsedRealtime()
+        val look = developing(s)
         worker.execute {
             var picture: Bitmap? = null
             var stripes: Bitmap? = null
@@ -2030,9 +2088,13 @@ class CameraActivity : CiakActivity() {
             var screen: Bitmap? = null
             var failure: String? = null
             try {
-                picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start) }
+                picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start,
+                    BitmapFactory.Options().apply { inMutable = look != null }) }
                 if (zebra) stripes = picture?.let { Zebra.of(it, zebraLevel) }
                 if (measure) colors = picture?.let { Histogram.of(it) }
+                // dopo la zebra e l'istogramma, che devono misurare quello che si registra
+                if (look != null) picture?.let { Gamma.develop(it, look) }
+                if (metering) runCatching { s.readProps() }
                 if (asking && picture != null) screen = readScreen(s)
                 else if (!map) s.screenOff()
             } catch (e: Exception) {
@@ -2040,6 +2102,7 @@ class CameraActivity : CiakActivity() {
             }
             main.post {
                 framePending = false
+                if (metering && sony === s) paintExposure(s)
                 if (sony === s && videoOn) {
                     frameErrors = if (failure == null) 0 else frameErrors + 1
                     if (picture != null) {
@@ -2226,7 +2289,7 @@ class CameraActivity : CiakActivity() {
     /** Quello che segue il tempo nella scheda («restano 69 min»): fra una lettura e l'altra cambia solo il tempo. */
     private var recRest = ""
 
-    private val shown = listOf(0x500E, 0xD23F, Ptp.GAMMA, 0xD241, Ptp.SUPER35, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A,
+    private val shown = listOf(0x500E, 0xD23F, Ptp.GAMMA, 0xD241, Ptp.RECORDING, Ptp.SUPER35, 0xD286, 0xD20D, 0x5007, 0xD21E, Ptp.MEASURED, 0x5010, 0x5005, 0xD20F, 0x500A,
         Ptp.FOCUS_MAP, Ptp.MAGNIFIER_TIME, Ptp.MAGNIFIER_AF, Ptp.MAGNIFIER_START, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
@@ -2282,6 +2345,7 @@ class CameraActivity : CiakActivity() {
         renderRec(s)
         renderInfo(s)
         renderDeck(s)
+        paintExposure(s)
         paintSwitches()
         renderSelector()
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
@@ -2404,7 +2468,7 @@ class CameraActivity : CiakActivity() {
         val p = liveProps(s).find { it.code == code } ?: return null
         val name = Ptp.propNames[code] ?: Ptp.hex(code)
         return when {
-            choosable(s, p) -> Source(name, infoIcon(code), p.choices.map { Ptp.brief(p.copy(value = it)) }, Ptp.position(p), fullValue(name, p))
+            choosable(s, p) -> Source(name, infoIcon(code), choices(p), Ptp.position(p), fullValue(name, p))
             code in s.steps && !automatic(s, code) -> Source(name, infoIcon(code), null, 0, fullValue(name, p))
             else -> null
         }
@@ -2561,7 +2625,7 @@ class CameraActivity : CiakActivity() {
             rows[code]?.value?.text = Ptp.format(now)
             panelRows[code]?.value?.text = Ptp.format(now)
             infoValues[code]?.text = Ptp.brief(now)
-            deckValues[code]?.text = Ptp.brief(now)
+            deckValues[code]?.text = choice(now)
             open.forEach { it.value.text = fullValue(it.name.text.toString(), now) }
         }
         main.removeCallbacks(sendPick)

@@ -67,10 +67,15 @@ registrazione). In video con l'S-Log3 gli ISO arrivano con un segno in più (0x1
 il numero. I fotogrammi si cambiano dal telefono (SetControlDeviceA su 0xD286); a 100p 0xD286 = 2 ma 0xD0D0 = 4,
 quindi i fotogrammi veri sono in 0xD286. Il formato file è 0xD241 (8 = XAVC S 4K, 9 = XAVC S HD, 0xB = XAVC HS 4K,
 0xE = XAVC S-I 4K, 0xF = XAVC S-I HD; 3 = AVCHD sulla RX100 VII): ogni formato si ricorda i suoi fotogrammi, quindi
-cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione (bitrate; valori da capire), 0xD219 dice
+cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione, 0xD219 dice
 se sta ritagliando in Super 35 (2 in 4K a 50p) e si legge soltanto. Si cambiano invece, secondo il «Camera Control PTP 3 Reference» di Sony che
 li dà per la A7 IV (da provare), la ripresa APS-C/Super 35, 0xD1C7 (1 no, 2 sì, 3 auto), e l'assistenza gamma, 0xD1FE (1 no, 2 sì; il tipo è
 0xD1FF): sono interruttori (`SWITCHES` in `CameraActivity`), e dopo 4 secondi e mezzo si guarda se la fotocamera l'ha fatto.
+L'assistenza gamma accesa dal telefono funziona (provato sulla A7 IV), ma cambia solo lo schermo della fotocamera: il video dal vivo resta in Log. Quindi lo
+sviluppa l'app (`Gamma.kt`: curve S-Log2, S-Log3 e HLG, gamut Sony → BT.709, alte luci arrotondate fino all'800%), scegliendo dal tipo 0xD1FF o dal
+Picture Profile; zebra e istogramma si calcolano prima, sul Log. L'esposizione misurata (il «M.M.» della Sony) è 0xD1B5, in millesimi di stop
+(`Exposure.kt`), e col video acceso si rilegge due volte al secondo. 0xD242, «Impost. registraz.», ha i nomi del «Reference» (0x2E = 200M 4:2:2 10 bit,
+0x34 = 140M 4:2:2 10 bit, 0x38 = 100M 4:2:0 8 bit, 0x3C = 60M 4:2:0 8 bit…); le scelte le dà la fotocamera e dipendono da formato e fotogrammi.
 Il terzo è la mappa messa a fuoco, 0xD1B9 (1 no, 2 sì): il codice viene dall'SDK di Sony, il «Reference» non lo elenca, quindi sulla A7 IV è
 tutto da provare. Sony la dà solo in video, e non con l'ingranditore, gli adattatori o obiettivi senza rilevamento di fase. Per vederla sul telefono
 (anche questo da provare) si chiede lo schermo della fotocamera: 0xD207 = 1, poi l'operazione 0x9238, che secondo il «Reference» dà un PNG
