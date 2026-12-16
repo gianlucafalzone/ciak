@@ -67,8 +67,10 @@ registrazione). In video con l'S-Log3 gli ISO arrivano con un segno in più (0x1
 il numero. I fotogrammi si cambiano dal telefono (SetControlDeviceA su 0xD286); a 100p 0xD286 = 2 ma 0xD0D0 = 4,
 quindi i fotogrammi veri sono in 0xD286. Il formato file è 0xD241 (8 = XAVC S 4K, 9 = XAVC S HD, 0xB = XAVC HS 4K,
 0xE = XAVC S-I 4K, 0xF = XAVC S-I HD; 3 = AVCHD sulla RX100 VII): ogni formato si ricorda i suoi fotogrammi, quindi
-cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione (bitrate; valori da capire), 0xD219 il
-ritaglio Super 35 (2 in 4K a 50p). Da trovare: Creative Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
+cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione (bitrate; valori da capire), 0xD219 dice
+se sta ritagliando in Super 35 (2 in 4K a 50p) e si legge soltanto. Si cambiano invece, secondo il «Camera Control PTP 3 Reference» di Sony che
+li dà per la A7 IV (da provare), la ripresa APS-C/Super 35, 0xD1C7 (1 no, 2 sì, 3 auto), e l'assistenza gamma, 0xD1FE (1 no, 2 sì; il tipo è
+0xD1FF): sono due interruttori (`SWITCHES` in `CameraActivity`), e dopo 4 secondi e mezzo si guarda se la fotocamera l'ha fatto. Da trovare: Creative Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
 raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
 misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 

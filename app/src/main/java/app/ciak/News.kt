@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-4", "16 dicembre 2026", "Super 35 e assistenza gamma", listOf(
+            "Due interruttori nuovi, che cambiano l'impostazione <b>sulla Sony</b>: sotto i valori col telefono dritto, in fondo alla striscia in basso a schermo intero.",
+            "<b>Super 35</b>: la ripresa APS-C / S35, che usa solo il centro del sensore. In «Valori» si può mettere anche su Auto.",
+            "<b>Assistenza gamma</b>: coi profili S-Log e HLG la Sony fa vedere i colori normali; il file registrato resta com'è.",
+            "Si provano anche senza fotocamera: per la gamma scegli prima il profilo PP8.",
+        )),
         Entry("2026-12-16-3", "16 dicembre 2026", "Esci, gira e istogramma", listOf(
             "In alto ci sono due pulsanti chiari: <b>Esci</b> a sinistra e <b>Gira</b> a destra, per passare da verticale a orizzontale e ritorno.",
             "Dalla prova si esce con un tocco, e si torna da dove si era partiti.",

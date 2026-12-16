@@ -54,6 +54,11 @@ object Ptp {
     const val FOCUS_AREA = 0xD22C
     /** L'ingranditore per mettere a fuoco a mano: un numero solo con quanto (in decimi) e dove, vedi [magnifier]. */
     const val MAGNIFIER = 0xD254
+    /** Ripresa APS-C/Super 35 (1 no, 2 sì, 3 auto) e se adesso ritaglia davvero (2 sì), che si legge soltanto. */
+    const val SUPER35 = 0xD1C7
+    const val CROPPING = 0xD219
+    /** Assistenza visualizzazione gamma (1 no, 2 sì): il Log si vede coi colori normali, il file resta Log. */
+    const val GAMMA = 0xD1FE
     /** 1 = niente; 2 (AF-S) e 6 (AF-C) = a fuoco; 3 e 7 = non a fuoco; 5 = sta cercando. */
     const val FOCUS_FOUND = 0xD213
     /** Le aree che non si spostano: ampia e centro, anche con l'inseguimento. */
@@ -313,7 +318,10 @@ object Ptp {
         0xD23F to "Picture Profile",
         0xD241 to "Formato file",
         0xD242 to "Impostazione di registrazione",
-        0xD219 to "Ritaglio Super 35",
+        SUPER35 to "Ripresa APS-C / Super 35",
+        CROPPING to "Ritaglio Super 35 in uso",
+        GAMMA to "Assistenza gamma",
+        0xD1FF to "Tipo di assistenza gamma",
         0xD286 to "Fotogrammi",
         0xD0D0 to "Fotogrammi",
         0xD249 to "Foto ancora sulla scheda",
@@ -359,7 +367,11 @@ object Ptp {
         0xD241 to mapOf(3L to "AVCHD", 8L to "XAVC S 4K", 9L to "XAVC S HD", 0xBL to "XAVC HS 4K",
             0xEL to "XAVC S-I 4K", 0xFL to "XAVC S-I HD"),
         // in 4K a 50p la A7 IV usa solo una parte del sensore
-        0xD219 to mapOf(1L to "No", 2L to "Sì"),
+        CROPPING to mapOf(1L to "No", 2L to "Sì"),
+        // dal «Camera Control PTP 3 Reference» di Sony, che li dà modificabili sulla A7 IV
+        SUPER35 to mapOf(1L to "No", 2L to "Sì", 3L to "Auto"),
+        GAMMA to mapOf(1L to "No", 2L to "Sì"),
+        0xD1FF to mapOf(1L to "Auto", 0x302L to "S-Log2 → 709", 0x303L to "S-Log3 → 709", 0x401L to "HLG (BT.2020)", 0x402L to "HLG (709)"),
         0xD286 to FRAMES,
         0xD0D0 to FRAMES,
         // Picture Profile (provato sulla A7 IV: 0 spento, n = PPn); fra parentesi quello che c'è di fabbrica
@@ -394,6 +406,9 @@ object Ptp {
         p.code == 0xD20F -> "${p.value} K"
         else -> "${p.value} (${hex(p.value.toInt(), 2)})"
     }
+
+    /** Un interruttore della fotocamera è acceso. Il Super 35 anche quando il ritaglio ([cropping]) lo decide lei, come in 4K a 50p. */
+    fun on(p: Prop, cropping: Long? = null) = p.value == 2L || (p.code == SUPER35 && cropping == 2L)
 
     /** Il valore in breve, sotto la sua etichetta a schermo intero: «PP8 S-Log3», «1250», «+0,3», «45 min». */
     fun brief(p: Prop): String = when (p.code) {

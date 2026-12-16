@@ -28,7 +28,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
 
     /** Com'è l'immagine adesso. [exposure] in stop (0 = giusta), [focus] da 0 (il ciak, vicino) a 1 (il mare, lontano). */
     class Look(val seconds: Float, val exposure: Float, val focus: Float, val profile: Int, val white: Int,
-               val zoom: Float, val x: Float, val y: Float, val blink: Boolean)
+               val zoom: Float, val x: Float, val y: Float, val blink: Boolean, val cropped: Boolean, val assist: Boolean)
 
     private class Setting(val type: Int, var value: Long, val choices: List<Long> = emptyList(), val writable: Boolean = choices.isNotEmpty())
 
@@ -53,7 +53,8 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         Ptp.FOCUS_AREA to Setting(4, 1, listOf(1, 2, 3, 0x101, 0x102, 0x103)),
         Ptp.MAGNIFIER to Setting(8, ONE, listOf(ONE, 59L shl 32, 117L shl 32)),
         0xD218 to Setting(1, 87),
-        0xD219 to Setting(2, 1),
+        Ptp.SUPER35 to Setting(2, 1, listOf(1, 2, 3)),
+        Ptp.GAMMA to Setting(2, 1, listOf(1, 2)),
         0xD249 to Setting(6, 3596),
     )
 
@@ -124,7 +125,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
                 val y = r.u16() / 480f
                 val x = r.u16() / 640f
                 touched = code == Ptp.SONY_TOUCH
-                aim(if (DemoScene.near(x, y)) 0f else 1f)
+                aim(if (DemoScene.near(DemoScene.inside(x, cropped()), DemoScene.inside(y, cropped()))) 0f else 1f)
             }
             Ptp.SONY_TOUCH_CANCEL -> if (r.u16() == 2) {
                 touched = false
@@ -133,6 +134,10 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         }
         return done()
     }
+
+    /** Usa solo il centro del sensore: se lo si chiede, o in 4K a 50p, come la A7 IV. */
+    private fun cropped() = settings.getValue(Ptp.SUPER35).value == 2L ||
+        (settings.getValue(0xD286).value == 4L && settings.getValue(0xD241).value in listOf(8L, 0xBL, 0xEL))
 
     private fun stop() {
         if (recording >= 0) spent += (clock() - recording) / 1000
@@ -172,7 +177,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         val now = clock()
         val jpeg = paint(Look((now - started) / 1000f, exposure(), focus(), settings.getValue(0xD23F).value.toInt(),
             settings.getValue(0x5005).value.toInt(), (zoom ushr 32) / 10f, (zoom ushr 16 and 0xFFFF) / 640f, (zoom and 0xFFFF) / 480f,
-            now - shot < 150))
+            now - shot < 150, cropped(), settings.getValue(Ptp.GAMMA).value == 2L))
         return Out().u32(16).u32(jpeg.size.toLong()).u32(0).u32(0).raw(jpeg).bytes()
     }
 
@@ -185,6 +190,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         val seconds = if (recording < 0) 0 else (clock() - recording) / 1000
         val all = settings + mapOf(
             0xD0D0 to Setting(2, settings.getValue(0xD286).value),
+            Ptp.CROPPING to Setting(2, if (cropped()) 2 else 1),
             0xD197 to Setting(2, if (recording < 0) 1 else 2),
             0xD261 to Setting(6, seconds),
             0xD24A to Setting(6, (ROOM - spent - seconds).coerceAtLeast(0)),
@@ -256,6 +262,11 @@ object DemoScene {
     /** Quel punto (da 0 a 1) è sul ciak, che è vicino, o sullo sfondo. */
     fun near(x: Float, y: Float) = x * W in Slate.left..Slate.right && y * H in Slate.top..Slate.bottom
 
+    /** Un punto dell'inquadratura ritagliata, su quella intera: il Super 35 tiene il centro, 1,5 volte più stretto. */
+    fun inside(v: Float, cropped: Boolean) = if (cropped) 0.5f + (v - 0.5f) / CROP else v
+
+    private const val CROP = 1.5f
+
     fun jpeg(look: DemoCamera.Look): ByteArray {
         val picture = draw(look)
         val out = ByteArrayOutputStream(120_000)
@@ -268,9 +279,14 @@ object DemoScene {
         val raw = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(raw)
         // l'ingranditore: si ridisegna più grande, quindi resta nitido come quello vero
-        val zoom = max(1f, look.zoom)
-        val left = (look.x * W - W / zoom / 2).coerceIn(0f, W - W / zoom)
-        val top = (look.y * H - H / zoom / 2).coerceIn(0f, H - H / zoom)
+        val crop = if (look.cropped) CROP else 1f
+        val zoom = max(1f, look.zoom) * crop
+        fun start(at: Float, size: Int): Float {
+            val margin = (size - size / crop) / 2
+            return (inside(at, look.cropped) * size - size / zoom / 2).coerceIn(margin, size - margin - size / zoom)
+        }
+        val left = start(look.x, W)
+        val top = start(look.y, H)
         fun view(c: Canvas) {
             c.scale(zoom, zoom)
             c.translate(-left, -top)
@@ -304,7 +320,7 @@ object DemoScene {
         small.recycle()
     }
 
-    /** L'esposizione, il bianco e il profilo: coi Log l'immagine è slavata, come dal vero. */
+    /** L'esposizione, il bianco e il profilo: coi Log l'immagine è slavata, come dal vero, se non c'è l'assistenza gamma. */
     private fun develop(look: DemoCamera.Look): ColorMatrix {
         val light = 2f.pow(look.exposure / 2.2f).coerceIn(0.05f, 6f)
         val (red, blue) = when (look.white) {
@@ -314,7 +330,7 @@ object DemoScene {
             0x8001 -> 0.82f to 1.2f
             else -> 1f to 1f
         }
-        val log = look.profile in 7..10
+        val log = look.profile in 7..10 && !look.assist
         val matrix = ColorMatrix().apply { setSaturation(if (log) 0.5f else if (look.profile == 0) 1.1f else 1f) }
         val contrast = if (log) 0.6f else 1f
         val lift = if (log) 62f else 0f

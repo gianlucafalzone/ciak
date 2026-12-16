@@ -41,6 +41,9 @@ class CameraActivity : CiakActivity() {
         private const val PERMISSION = "app.ciak.USB_PERMISSION"
         /** Nella ghiera, al posto del codice di un'impostazione: la soglia della zebra. */
         private const val ZEBRA = -1
+        /** Gli interruttori della fotocamera, e il posto del primo nella striscia in basso. */
+        private val SWITCHES = listOf(Ptp.SUPER35, Ptp.GAMMA)
+        private const val UNDER = 7
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
         private const val MICROPHONE = 71
@@ -563,6 +566,8 @@ class CameraActivity : CiakActivity() {
     private var deckKey = ""
     private val deckValues = LinkedHashMap<Int, TextView>()
     private val deckTools = ArrayList<Pair<android.widget.ImageView, TextView>>()
+    private var deckSwitches: View? = null
+    private val deckSwitch = HashMap<Int, SwitchPill>()
     private var deckSelector: Selector? = null
     /** Al posto del righello, quando quel valore non si può cambiare. */
     private var deckNote: TextView? = null
@@ -599,6 +604,8 @@ class CameraActivity : CiakActivity() {
         deckKey = ""
         deckValues.clear()
         deckTools.clear()
+        deckSwitches = null
+        deckSwitch.clear()
         deckSelector = null
         deckNote = null
         deckAuto = null
@@ -664,6 +671,11 @@ class CameraActivity : CiakActivity() {
         // i valori: si tocca quello da cambiare, e va sul righello
         deckRow = ui.row().apply { setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(6)) }.also { content.addView(it, ui.lp()) }
 
+        // i due interruttori della fotocamera: si toccano e basta
+        val switches = ui.row().apply { setPadding(ui.dp(8), ui.dp(2), ui.dp(8), ui.dp(6)) }
+        for (code in SWITCHES) deckSwitch[code] = switchPill(switches, code)
+        deckSwitches = switches.also { content.addView(it, ui.lp()) }
+
         // le icone: quello che cambia solo sul telefono
         val tools = ui.row().apply { setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(6)) }
         val taps: List<() -> Unit> = listOf(nextLines, switchReticle, switchZebra, nextLens, nextZoom, { toggleVideo() })
@@ -703,6 +715,7 @@ class CameraActivity : CiakActivity() {
         paintPill()
         paintZoom()
         paintGraph()
+        paintSwitches()
         hear()
     }
 
@@ -1372,6 +1385,90 @@ class CameraActivity : CiakActivity() {
 
     private val nextZoom = { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
 
+    // ---- Super 35 e assistenza gamma: due interruttori che stanno sulla fotocamera, non sul telefono
+
+    private class SwitchPill(val view: View, val icon: android.widget.ImageView, val name: TextView, val value: TextView)
+
+    /** L'ultimo interruttore toccato: la A7 IV risponde OK anche a quello che poi non fa, quindi dopo si guarda. */
+    private var asked: Pick? = null
+
+    private fun switchPill(into: LinearLayout, code: Int): SwitchPill {
+        val row = ui.row().apply {
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            setOnClickListener { switchCamera(code) }
+        }
+        val icon = android.widget.ImageView(this).apply { setImageResource(infoIcon(code)) }
+        row.addView(icon, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { rightMargin = ui.dp(8) })
+        val name = ui.text(if (code == Ptp.SUPER35) "Super 35" else "Assist. gamma", 13f, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        row.addView(name, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        val value = ui.text("", 13f, bold = true).apply { maxLines = 1 }
+        row.addView(value, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
+        into.addView(row, LinearLayout.LayoutParams(0, ui.dp(42), 1f).apply { leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
+        return SwitchPill(row, icon, name, value)
+    }
+
+    /** Il ritaglio letto dalla fotocamera; appena toccato l'interruttore è ancora quello di prima, e non conta. */
+    private fun cropping(s: Sony) = if (picked()?.code == Ptp.SUPER35) null else s.prop(Ptp.CROPPING)?.value
+
+    private fun switchCamera(code: Int) {
+        val s = sony ?: return
+        val name = if (code == Ptp.SUPER35) "Super 35" else "Assistenza gamma"
+        fun say(what: String) = Toast.makeText(this, "$name: $what", Toast.LENGTH_LONG).show()
+        val p = liveProps(s).find { it.code == code } ?: return say("la fotocamera adesso non lo dà")
+        if (!choosable(s, p)) return say(if (recording(s)) "mentre registra la fotocamera non lo lascia cambiare" else "adesso la fotocamera non lo lascia cambiare")
+        val target = if (Ptp.on(p, cropping(s))) 1L else 2L
+        if (p.value == target) return say("con questo formato il ritaglio lo decide la fotocamera")
+        val index = p.choices.indexOf(target)
+        if (index < 0) return say("la fotocamera non lo propone")
+        val pick = Pick(code, target)
+        asked = pick
+        turned(code, index, stopped = true)
+        paintSwitches()
+        main.postDelayed({
+            if (sony === s && asked === pick) {
+                asked = null
+                if (s.prop(code)?.value != target) say("la fotocamera non l'ha cambiato")
+            }
+        }, 4500)
+    }
+
+    /** Azzurro quello acceso; col protocollo 200 non ci sono, e spariscono. */
+    private fun paintSwitches() {
+        val s = sony ?: return
+        val there = s.protocol >= 300
+        deckSwitches?.visibility = if (there) View.VISIBLE else View.GONE
+        val props = liveProps(s)
+        SWITCHES.forEachIndexed { i, code ->
+            val p = props.find { it.code == code }
+            val on = p != null && Ptp.on(p, cropping(s))
+            val text = when {
+                p == null -> "—"
+                p.value == 3L -> "Auto"
+                on -> "Sì"
+                else -> "No"
+            }
+            val free = p != null && choosable(s, p)
+            val spoken = "${Ptp.propNames[code]}: ${if (p == null) "la fotocamera non lo dà" else text}"
+            deckSwitch[code]?.let { pill ->
+                val ink = ui.color(if (on) R.color.accent else if (free) R.color.on_header else R.color.on_header_muted)
+                pill.view.background = ui.rounded(if (on) 0x333DA9FF else 0xFF141B27.toInt(), 10)
+                pill.icon.imageTintList = android.content.res.ColorStateList.valueOf(ink)
+                pill.name.setTextColor(ink)
+                pill.value.setTextColor(if (on) ink else ui.color(R.color.on_header_muted))
+                if (pill.value.text.toString() != text) pill.value.text = text
+                pill.view.contentDescription = spoken
+            }
+            under.getOrNull(UNDER + i)?.let { item ->
+                item.view.visibility = if (there) View.VISIBLE else View.GONE
+                paintItem(item, infoIcon(code), text, on)
+                item.view.contentDescription = spoken
+            }
+        }
+    }
+
     // ---- l'istogramma del video: si accende e si spegne come il suono
 
     private var graph = true
@@ -1506,7 +1603,8 @@ class CameraActivity : CiakActivity() {
         0x500B -> R.drawable.ic_metering
         0xD201 -> R.drawable.ic_contrast
         0xD218, 0x5001 -> R.drawable.ic_battery
-        0xD219 -> R.drawable.ic_crop
+        Ptp.SUPER35, Ptp.CROPPING -> R.drawable.ic_crop
+        Ptp.GAMMA -> R.drawable.ic_gamma
         0xD249 -> R.drawable.ic_camera
         0xD24A -> R.drawable.ic_sd
         else -> R.drawable.ic_info
@@ -1559,6 +1657,8 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "ZOOM", 1f, nextZoom)
         under += stripItem(below, "SUONO", 1f) { switchSound() }
         under += stripItem(below, "ISTOGR.", 1f) { switchGraph() }
+        under += stripItem(below, "SUPER 35", 1.1f) { switchCamera(Ptp.SUPER35) }
+        under += stripItem(below, "GAMMA", 1f) { switchCamera(Ptp.GAMMA) }
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
@@ -1711,13 +1811,8 @@ class CameraActivity : CiakActivity() {
     /** La striscia in basso a schermo intero: azzurra l'icona di quello che è acceso, spento tutto grigio. */
     private fun paintUnder() {
         paintTools()
-        if (under.size < 7) return
-        fun paint(item: Item, icon: Int, text: String, on: Boolean) {
-            lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
-            item.value.text = text
-            item.value.setTextColor(ui.color(if (on) R.color.on_header else R.color.on_header_muted))
-            item.view.contentDescription = "${item.label.text}: $text"
-        }
+        if (under.size < UNDER) return
+        fun paint(item: Item, icon: Int, text: String, on: Boolean) = paintItem(item, icon, text, on)
         paint(under[0], linesIcon(), if (lines == Lines.NONE) "No" else lines.label, lines != Lines.NONE)
         paint(under[1], R.drawable.ic_reticle, if (reticle) "Sì" else "No", reticle)
         paint(under[2], R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "No", zebra)
@@ -1725,6 +1820,14 @@ class CameraActivity : CiakActivity() {
         paint(under[4], R.drawable.ic_zoom, Magnify.label(zoom), zoom != Magnify.OFF)
         paint(under[5], R.drawable.ic_mic, if (sound) "Sì" else "No", sound)
         paint(under[6], R.drawable.ic_histogram, if (graph) "Sì" else "No", graph)
+        paintSwitches()
+    }
+
+    private fun paintItem(item: Item, icon: Int, text: String, on: Boolean) {
+        lead(item.label, icon, ui.color(if (on) R.color.accent else R.color.on_header_muted), 14, 4)
+        if (item.value.text.toString() != text) item.value.text = text
+        item.value.setTextColor(ui.color(if (on) R.color.on_header else R.color.on_header_muted))
+        item.view.contentDescription = "${item.label.text}: $text"
     }
 
     /** Un valore della striscia; toccandolo si apre la sua ghiera (o il pannello, se non si può cambiare). */
@@ -1741,7 +1844,7 @@ class CameraActivity : CiakActivity() {
         val left = infoLeft ?: return
         val right = infoRight ?: return
         val list = panelList ?: return
-        val props = liveProps(s) + listOf(0xD219, 0xD24A, 0xD249).mapNotNull { s.prop(it) }
+        val props = liveProps(s) + listOf(Ptp.CROPPING, 0xD24A, 0xD249).mapNotNull { s.prop(it) }
         fun changeable(p: Ptp.Prop) = choosable(s, p) || (p.code in s.steps && !automatic(s, p.code))
         val key = props.joinToString { "${it.code}:${changeable(it)}:${automatic(s, it.code)}" }
         if (key != panelKey) {
@@ -2070,7 +2173,7 @@ class CameraActivity : CiakActivity() {
     /** Quello che segue il tempo nella scheda («restano 69 min»): fra una lettura e l'altra cambia solo il tempo. */
     private var recRest = ""
 
-    private val shown = listOf(0x500E, 0xD23F, 0xD241, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+    private val shown = listOf(0x500E, 0xD23F, Ptp.GAMMA, 0xD241, Ptp.SUPER35, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
     private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&
@@ -2125,6 +2228,7 @@ class CameraActivity : CiakActivity() {
         renderRec(s)
         renderInfo(s)
         renderDeck(s)
+        paintSwitches()
         renderSelector()
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
             .ifEmpty { "Ancora nessun cambio." }
@@ -2445,6 +2549,7 @@ class CameraActivity : CiakActivity() {
                 if (pick != null) heldUntil = SystemClock.elapsedRealtime() + 1200
                 if (answer != Ptp.OK) {
                     if (wanted == null) held = null
+                    asked = null // lo dice già la scritta qui sotto
                     turns = 0
                     Toast.makeText(this, "${Ptp.propNames[code] ?: Ptp.hex(code)}: la fotocamera risponde ${Ptp.hex(answer)}", Toast.LENGTH_SHORT).show()
                 }

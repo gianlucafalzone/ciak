@@ -446,7 +446,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         if (known.isNotEmpty()) {
             append("\nAdesso:\n")
             known.forEach { p ->
-                append(Ptp.propNames[p.code]).append(" (").append(Ptp.hex(p.code)).append(if (p.writable) " rw" else " r")
+                append(Ptp.propNames[p.code]).append(" (").append(Ptp.hex(p.code)).append(if (!p.writable) " r" else if (p.enabled) " rw" else " rw, adesso bloccata")
                     .append(if (p.code in steps) " a scatti" else "").append("): ").append(Ptp.format(p))
                 if (p.choices.isNotEmpty()) append(" [").append(p.choices.take(10).joinToString(" ") { Ptp.hex(it.toInt(), 2) })
                     .append(if (p.choices.size > 10) " …" else "").append(']')

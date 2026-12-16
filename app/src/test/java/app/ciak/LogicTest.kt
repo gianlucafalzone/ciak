@@ -452,6 +452,28 @@ class LogicTest {
         now += 700
         s.liveImage()
         assertEquals(0f, look!!.focus, 0.001f)
+        // gli interruttori: il Super 35 tiene il centro, e in 4K a 50p ritaglia comunque
+        fun on(code: Int) = s.readProps().let { Ptp.on(s.prop(code)!!, s.prop(Ptp.CROPPING)?.value) }
+        assertEquals(false, on(Ptp.SUPER35))
+        s.set(s.prop(Ptp.SUPER35)!!, 2)
+        assertEquals(true, on(Ptp.SUPER35))
+        assertEquals(2L, value(Ptp.CROPPING))
+        s.liveImage()
+        assertEquals(true, look!!.cropped)
+        s.set(s.prop(Ptp.SUPER35)!!, 1)
+        assertEquals(false, on(Ptp.SUPER35))
+        s.set(s.prop(0xD286)!!, 4)
+        assertEquals(1L, value(Ptp.SUPER35))
+        assertEquals(true, on(Ptp.SUPER35))
+        s.set(s.prop(0xD286)!!, 6)
+        assertEquals(false, on(Ptp.GAMMA))
+        s.set(s.prop(Ptp.GAMMA)!!, 2)
+        assertEquals(true, on(Ptp.GAMMA))
+        s.liveImage()
+        assertEquals(true, look!!.assist)
+        assertEquals(false, Ptp.on(s.prop(Ptp.GAMMA)!!.copy(value = 1), 2))
+        assertEquals(0.5f, DemoScene.inside(0.5f, true), 0.001f)
+        assertEquals(0.1667f, DemoScene.inside(0f, true), 0.001f)
         // in foto scatta, e non registra
         camera.photo = true
         s.photo()
