@@ -8,6 +8,8 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.View
 
 /** L'istogramma del video dal vivo: quanti punti scuri (a sinistra) e chiari (a destra) ci sono, per rosso, verde e blu. */
@@ -38,14 +40,26 @@ object Histogram {
         of(image.width, image.height, 6) { y, row -> image.getPixels(row, 0, image.width, 0, y, image.width, 1) }
 }
 
-/** Il disegno dell'istogramma: dove i colori si sovrappongono diventa grigio, come sulle cineprese. */
-class HistogramView(context: Context) : View(context) {
+/** Il disegno dell'istogramma: dove i colori si sovrappongono diventa chiaro, come sulle cineprese. [glass]: sopra il video. */
+class HistogramView(context: Context, private val glass: Boolean = false) : View(context) {
+    /** Spento resta vuoto e lo dice. */
+    var on = true
+        set(value) {
+            field = value
+            contentDescription = "Istogramma del video: ${if (value) "acceso" else "spento"}"
+            invalidate()
+        }
     private var curves: Array<FloatArray>? = null
     private val density = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val colour = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
     private val box = RectF()
     private val path = Path()
+    private val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFF2F5FA.toInt()
+    }
 
     init {
         contentDescription = "Istogramma del video"
@@ -58,19 +72,23 @@ class HistogramView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        fill.color = 0xFF141B27.toInt()
+        fill.color = if (glass) 0xB3060A10.toInt() else 0xFF141B27.toInt()
         box.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRoundRect(box, 6 * density, 6 * density, fill)
         val left = 8 * density
         val right = width - 8 * density
-        val top = 8 * density
-        val bottom = height - 8 * density
+        val title = if (on) "Istogramma" else "Istogramma spento"
+        text.textSize = 10 * sp
+        text.measureText(title).let { if (it > right - left) text.textSize *= (right - left) / it }
+        canvas.drawText(title, left + 2 * density, 3 * density + 9 * sp, text)
+        val top = 6 * density + 10 * sp
+        val bottom = height - 7 * density
         // i quarti, per orientarsi
         fill.color = 0x26FFFFFF
         for (i in 0..4) (left + (right - left) * i / 4).let { canvas.drawRect(it - density / 2, top, it + density / 2, bottom, fill) }
         fill.color = 0x80FFFFFF.toInt()
         canvas.drawRect(left, bottom, right, bottom + density, fill)
-        val values = curves ?: return
+        val values = curves.takeIf { on } ?: return
         val layer = canvas.saveLayer(left, top, right, bottom, null)
         for ((i, tint) in TINTS.withIndex()) {
             path.rewind()

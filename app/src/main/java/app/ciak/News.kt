@@ -11,6 +11,14 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-3", "16 dicembre 2026", "Esci, gira e istogramma", listOf(
+            "In alto ci sono due pulsanti chiari: <b>Esci</b> a sinistra e <b>Gira</b> a destra, per passare da verticale a orizzontale e ritorno.",
+            "Dalla prova si esce con un tocco, e si torna da dove si era partiti.",
+            "<b>Mentre registri non si esce</b>: prima va fermata la registrazione.",
+            "L'<b>istogramma</b> c'è anche a schermo intero. Si calcola dal video vero: a sinistra lo scuro, a destra il chiaro. Toccandolo si spegne e si " +
+                "riaccende, come il suono.",
+            "Mentre vedi il video o registri <b>lo schermo resta acceso</b>; si può togliere nelle Impostazioni.",
+        )),
         Entry("2026-12-16-2", "16 dicembre 2026", "La fotocamera in verticale, tutta nuova", listOf(
             "Col telefono dritto la Sony sta <b>tutta in una schermata</b>: il tempo, il video largo quanto lo schermo, il pulsante rosso con " +
                 "l'<b>istogramma</b> e i livelli del suono accanto, i valori, le icone e lo spazio sulla scheda.",

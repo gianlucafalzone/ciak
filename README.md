@@ -79,8 +79,9 @@ presto. I fotogrammi si chiedono uno alla volta sullo stesso filo dei comandi e 
 rapporto dice quanti ne sono arrivati, quanti no e perché. In verticale la fotocamera è una schermata sola (`deck` in
 `CameraActivity`), sopra la pagina: tempo, video, istogramma (`Histogram.kt`), pulsante, suono, valori, icone, righello (`Dial` con
 `ruler`) e scheda; la barra in fondo passa ai valori (la pagina di prima), ai progetti (la fotocamera resta collegata sotto,
-FLAG_ACTIVITY_REORDER_TO_FRONT) e alle impostazioni. Con «Intero», o girando il telefono, va a schermo intero in
-orizzontale, coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione
+FLAG_ACTIVITY_REORDER_TO_FRONT) e alle impostazioni. Con «Gira», o girando il telefono, va a schermo intero in
+orizzontale (`pin`: l'orientamento resta quello scelto finché il telefono non è girato allo stesso modo). Mentre registra «Esci», indietro e
+«Progetti» chiedono prima di fermare (`stopFirst`), e lo schermo resta acceso (FLAG_KEEP_SCREEN_ON), coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione
 coi millesimi (`RecClock`: li conta il telefono, corretto a ogni lettura coi secondi interi di 0xD261), lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
 Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee, mirino, zebra,
