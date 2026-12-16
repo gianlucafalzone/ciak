@@ -160,6 +160,24 @@ object Magnify {
         if (size <= room) (room - size) / 2 else (room / 2 - centre * size).coerceIn(room - size, 0f)
 }
 
+/** Lo schermo della fotocamera messo sopra il video: ci sono i puntini della mappa della messa a fuoco. */
+object Overlay {
+    /** Si vede attraverso? Se no coprirebbe il video. */
+    fun clear(bitmap: Bitmap): Boolean {
+        if (!bitmap.hasAlpha()) return false
+        var empty = 0
+        for (i in 0 until 16) for (j in 0 until 9)
+            if (bitmap.getPixel((i * 2 + 1) * bitmap.width / 32, (j * 2 + 1) * bitmap.height / 18) ushr 24 < 128) empty++
+        return empty >= 36
+    }
+
+    /**
+     * Quanto è grande rispetto al video, in larghezza e in altezza: il monitor della Sony è 3:2 e il video ci sta in mezzo,
+     * con le bande nere, quindi lo schermo può essere più alto (o più largo) del fotogramma.
+     */
+    fun scale(video: Float, screen: Float): Pair<Float, Float> = if (screen < video) 1f to video / screen else screen / video to 1f
+}
+
 /**
  * Il video dal vivo: il fotogramma intero, in mezzo, allargato di [squeeze] se la lente è anamorfica. Sopra, se si
  * vuole, la zebra, le linee e il mirino: stanno sull'immagine, non sui bordi neri.
@@ -169,6 +187,8 @@ class LiveView(context: Context) : View(context) {
     private val target = RectF()
     private var image: Bitmap? = null
     private var zebra: Bitmap? = null
+    private var screen: Bitmap? = null
+    private val wider = RectF()
 
     private val density = resources.displayMetrics.density
     private val path = Path()
@@ -380,10 +400,11 @@ class LiveView(context: Context) : View(context) {
 
     private fun aspect(): Float = image?.let { Anamorphic.aspect(it.width, it.height, squeeze) } ?: (16f / 9f * squeeze)
 
-    fun show(bitmap: Bitmap?, zebra: Bitmap? = null) {
+    fun show(bitmap: Bitmap?, zebra: Bitmap? = null, screen: Bitmap? = null) {
         val before = aspect()
         image = bitmap
         this.zebra = zebra
+        this.screen = screen
         if (aspect() != before) requestLayout()
         invalidate()
     }
@@ -405,9 +426,23 @@ class LiveView(context: Context) : View(context) {
         val top = Magnify.start(height.toFloat(), h, centre.y)
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
+        drawScreen(canvas, bitmap)
         drawGuides(canvas, w, h)
         drawFocus(canvas)
         if (zoomed) drawMap(canvas, fitW / fitH)
+    }
+
+    /** Lo schermo della Sony, sopra l'immagine intera: con l'ingranditore della fotocamera la mappa non c'è. */
+    private fun drawScreen(canvas: Canvas, bitmap: Bitmap) {
+        val layer = screen ?: return
+        if (outside > 0f) return
+        val (x, y) = Overlay.scale(bitmap.width.toFloat() / bitmap.height, layer.width.toFloat() / layer.height)
+        wider.set(target)
+        wider.inset(-target.width() * (x - 1) / 2, -target.height() * (y - 1) / 2)
+        val before = canvas.save()
+        canvas.clipRect(target)
+        canvas.drawBitmap(layer, null, wider, paint)
+        canvas.restoreToCount(before)
     }
 
     /** In alto a destra, in piccolo: quale parte dell'inquadratura si sta guardando. */

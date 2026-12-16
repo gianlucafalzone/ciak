@@ -42,8 +42,9 @@ class CameraActivity : CiakActivity() {
         /** Nella ghiera, al posto del codice di un'impostazione: la soglia della zebra. */
         private const val ZEBRA = -1
         /** Gli interruttori della fotocamera, e il posto del primo nella striscia in basso. */
-        private val SWITCHES = listOf(Ptp.SUPER35, Ptp.GAMMA)
+        private val SWITCHES = listOf(Ptp.SUPER35, Ptp.GAMMA, Ptp.FOCUS_MAP)
         private const val UNDER = 7
+        private const val NO_MAP = "la Sony adesso non la cambia. Vuole un obiettivo con l'autofocus a rilevamento di fase, senza adattatori"
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
         private const val MICROPHONE = 71
@@ -410,6 +411,7 @@ class CameraActivity : CiakActivity() {
         videoOn = false
         frame = null
         frameZebra = null
+        frameScreen = null
         videoError = ""
         recGuess = false
         wanted = null
@@ -464,6 +466,11 @@ class CameraActivity : CiakActivity() {
     private var frame: Bitmap? = null
     /** Dove va la zebra su quel fotogramma. */
     private var frameZebra: Bitmap? = null
+    /** Lo schermo della fotocamera coi puntini della mappa, quando è arrivato, e se si è già detto che non arriva. */
+    private var frameScreen: Bitmap? = null
+    private var screenTime = 0L
+    private var screenAsked = 0L
+    private var screenTold = false
     private var frameColors: Array<FloatArray>? = null
     private var frameTime = 0L
     private var framePending = false
@@ -505,6 +512,7 @@ class CameraActivity : CiakActivity() {
         videoError = ""
         frame = null
         frameZebra = null
+        frameScreen = null
         frameColors = null
         frameErrors = 0
         frameTime = SystemClock.elapsedRealtime()
@@ -535,13 +543,13 @@ class CameraActivity : CiakActivity() {
         val stripes = if (zebra) frameZebra else null
         stayAwake()
         if (monitor == null) {
-            videoView?.show(picture, stripes)
+            videoView?.show(picture, stripes, frameScreen)
             histogram?.show(if (graph) frameColors else null)
             videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
             put(videoText, message.ifEmpty { if (videoOn) "" else "Il video è spento" })
             return
         }
-        monitorView?.show(picture, stripes)
+        monitorView?.show(picture, stripes, frameScreen)
         monitorGraph?.show(if (graph) frameColors else null)
         put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
     }
@@ -671,7 +679,7 @@ class CameraActivity : CiakActivity() {
         // i valori: si tocca quello da cambiare, e va sul righello
         deckRow = ui.row().apply { setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(6)) }.also { content.addView(it, ui.lp()) }
 
-        // i due interruttori della fotocamera: si toccano e basta
+        // i tre interruttori della fotocamera: si toccano e basta
         val switches = ui.row().apply { setPadding(ui.dp(8), ui.dp(2), ui.dp(8), ui.dp(6)) }
         for (code in SWITCHES) deckSwitch[code] = switchPill(switches, code)
         deckSwitches = switches.also { content.addView(it, ui.lp()) }
@@ -1385,7 +1393,7 @@ class CameraActivity : CiakActivity() {
 
     private val nextZoom = { if (videoOn) setZoom(Magnify.next(zoom, sony?.zooms.orEmpty())) }
 
-    // ---- Super 35 e assistenza gamma: due interruttori che stanno sulla fotocamera, non sul telefono
+    // ---- Super 35, assistenza gamma e mappa della messa a fuoco: tre interruttori che stanno sulla fotocamera, non sul telefono
 
     private class SwitchPill(val view: View, val icon: android.widget.ImageView, val name: TextView, val value: TextView)
 
@@ -1394,19 +1402,22 @@ class CameraActivity : CiakActivity() {
 
     private fun switchPill(into: LinearLayout, code: Int): SwitchPill {
         val row = ui.row().apply {
-            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            setPadding(ui.dp(9), 0, ui.dp(9), 0)
             setOnClickListener { switchCamera(code) }
         }
         val icon = android.widget.ImageView(this).apply { setImageResource(infoIcon(code)) }
-        row.addView(icon, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { rightMargin = ui.dp(8) })
-        val name = ui.text(if (code == Ptp.SUPER35) "Super 35" else "Assist. gamma", 13f, bold = true).apply {
+        row.addView(icon, LinearLayout.LayoutParams(ui.dp(17), ui.dp(17)).apply { rightMargin = ui.dp(6) })
+        val name = ui.text(when (code) { Ptp.SUPER35 -> "Super 35"; Ptp.GAMMA -> "Gamma"; else -> "Mappa fuoco" }, 12.5f, bold = true).apply {
             maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
-        row.addView(name, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        val value = ui.text("", 13f, bold = true).apply { maxLines = 1 }
-        row.addView(value, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
-        into.addView(row, LinearLayout.LayoutParams(0, ui.dp(42), 1f).apply { leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
+        // tre in una riga: con le scritte grandi o lo schermo stretto si toglie l'icona e il nome si rimpicciolisce
+        if (resources.configuration.run { screenWidthDp / fontScale } < 340) icon.visibility = View.GONE
+        row.addView(name, LinearLayout.LayoutParams(0, ui.match, 1f))
+        val value = ui.text("", 12f, bold = true).apply { maxLines = 1 }
+        row.addView(value, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(4) })
+        into.addView(row, LinearLayout.LayoutParams(0, ui.dp(42), when (code) { Ptp.SUPER35 -> 1f; Ptp.GAMMA -> 0.9f; else -> 1.25f }).apply { leftMargin = ui.dp(4); rightMargin = ui.dp(4) })
         return SwitchPill(row, icon, name, value)
     }
 
@@ -1415,10 +1426,18 @@ class CameraActivity : CiakActivity() {
 
     private fun switchCamera(code: Int) {
         val s = sony ?: return
-        val name = if (code == Ptp.SUPER35) "Super 35" else "Assistenza gamma"
+        val map = code == Ptp.FOCUS_MAP
+        val name = if (code == Ptp.SUPER35) "Super 35" else Ptp.propNames[code]
         fun say(what: String) = Toast.makeText(this, "$name: $what", Toast.LENGTH_LONG).show()
-        val p = liveProps(s).find { it.code == code } ?: return say("la fotocamera adesso non lo dà")
-        if (!choosable(s, p)) return say(if (recording(s)) "mentre registra la fotocamera non lo lascia cambiare" else "adesso la fotocamera non lo lascia cambiare")
+        val p = liveProps(s).find { it.code == code } ?: return say(
+            if (map) "la Sony da qui non la fa cambiare. Accendila dal suo menu: Messa a fuoco › Assist. mes. a fuo." else "la fotocamera adesso non lo dà")
+        if (!choosable(s, p)) return say(when {
+            map && zoom != Magnify.OFF -> "prima togli lo zoom"
+            map && !videoMode(s) -> "c'è solo in video"
+            recording(s) -> "mentre registra la fotocamera non lo lascia cambiare"
+            map -> NO_MAP
+            else -> "adesso la fotocamera non lo lascia cambiare"
+        })
         val target = if (Ptp.on(p, cropping(s))) 1L else 2L
         if (p.value == target) return say("con questo formato il ritaglio lo decide la fotocamera")
         val index = p.choices.indexOf(target)
@@ -1430,9 +1449,24 @@ class CameraActivity : CiakActivity() {
         main.postDelayed({
             if (sony === s && asked === pick) {
                 asked = null
-                if (s.prop(code)?.value != target) say("la fotocamera non l'ha cambiato")
+                if (s.prop(code)?.value != target) say(if (map) NO_MAP else "la fotocamera non l'ha cambiato")
             }
         }, 4500)
+    }
+
+    /** La mappa è accesa, e si può vedere: ingrandendo la Sony la toglie. */
+    private fun mapped(s: Sony) = s.zoomNow <= 10 && liveProps(s).any { it.code == Ptp.FOCUS_MAP && it.value == 2L }
+
+    /** Lo schermo della Sony per la mappa, dal filo di lavoro; null se non c'è. */
+    private fun readScreen(s: Sony): Bitmap? {
+        val image = s.screenImage() ?: return null
+        val picture = BitmapFactory.decodeByteArray(image.data, image.start, image.data.size - image.start)
+        s.screenSize = if (picture == null) "illeggibile" else "${picture.width}×${picture.height}${if (picture.hasAlpha()) "" else " opaco"}"
+        if (picture == null || !Overlay.clear(picture)) {
+            s.noScreen(if (picture == null) "non è un'immagine" else "copre il video")
+            return null
+        }
+        return picture
     }
 
     /** Azzurro quello acceso; col protocollo 200 non ci sono, e spariscono. */
@@ -1605,6 +1639,8 @@ class CameraActivity : CiakActivity() {
         0xD218, 0x5001 -> R.drawable.ic_battery
         Ptp.SUPER35, Ptp.CROPPING -> R.drawable.ic_crop
         Ptp.GAMMA -> R.drawable.ic_gamma
+        Ptp.FOCUS_MAP -> R.drawable.ic_focus_map
+        Ptp.MAGNIFIER_TIME, Ptp.MAGNIFIER_AF, Ptp.MAGNIFIER_START -> R.drawable.ic_zoom
         0xD249 -> R.drawable.ic_camera
         0xD24A -> R.drawable.ic_sd
         else -> R.drawable.ic_info
@@ -1659,6 +1695,7 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "ISTOGR.", 1f) { switchGraph() }
         under += stripItem(below, "SUPER 35", 1.1f) { switchCamera(Ptp.SUPER35) }
         under += stripItem(below, "GAMMA", 1f) { switchCamera(Ptp.GAMMA) }
+        under += stripItem(below, "MAPPA", 1f) { switchCamera(Ptp.FOCUS_MAP) }
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
@@ -1982,15 +2019,22 @@ class CameraActivity : CiakActivity() {
         if (!videoOn || !resumed || framePending || (listTab && monitor == null)) return
         framePending = true
         val measure = graph && (deckShown || (monitor != null && !infoHidden))
+        // la mappa si chiede tre volte al secondo: in mezzo resta quella di prima
+        val map = mapped(s)
+        val asking = map && SystemClock.elapsedRealtime() - screenAsked > 300
+        if (asking) screenAsked = SystemClock.elapsedRealtime()
         worker.execute {
             var picture: Bitmap? = null
             var stripes: Bitmap? = null
             var colors: Array<FloatArray>? = null
+            var screen: Bitmap? = null
             var failure: String? = null
             try {
                 picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start) }
                 if (zebra) stripes = picture?.let { Zebra.of(it, zebraLevel) }
                 if (measure) colors = picture?.let { Histogram.of(it) }
+                if (asking && picture != null) screen = readScreen(s)
+                else if (!map) s.screenOff()
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
             }
@@ -2003,6 +2047,15 @@ class CameraActivity : CiakActivity() {
                         frameZebra = stripes
                         frameColors = colors
                         frameTime = SystemClock.elapsedRealtime()
+                    }
+                    if (screen != null) {
+                        frameScreen = screen
+                        screenTime = SystemClock.elapsedRealtime()
+                    } else if (!map || SystemClock.elapsedRealtime() - screenTime > 2000) frameScreen = null
+                    if (!map) screenTold = false
+                    else if (s.screenLost && !screenTold) {
+                        screenTold = true
+                        Toast.makeText(this, "La mappa è accesa, ma la Sony non la manda al telefono: guardala sul suo schermo.", Toast.LENGTH_LONG).show()
                     }
                     if (frameErrors >= 3) {
                         videoOn = false
@@ -2173,7 +2226,8 @@ class CameraActivity : CiakActivity() {
     /** Quello che segue il tempo nella scheda («restano 69 min»): fra una lettura e l'altra cambia solo il tempo. */
     private var recRest = ""
 
-    private val shown = listOf(0x500E, 0xD23F, Ptp.GAMMA, 0xD241, Ptp.SUPER35, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A, 0x500B, 0xD201, 0xD218, 0x5001)
+    private val shown = listOf(0x500E, 0xD23F, Ptp.GAMMA, 0xD241, Ptp.SUPER35, 0xD286, 0xD20D, 0x5007, 0xD21E, 0x5010, 0x5005, 0xD20F, 0x500A,
+        Ptp.FOCUS_MAP, Ptp.MAGNIFIER_TIME, Ptp.MAGNIFIER_AF, Ptp.MAGNIFIER_START, 0x500B, 0xD201, 0xD218, 0x5001)
 
     /** Si sceglie fra i valori della fotocamera (protocollo 300) o si va a scatti (200). Il modo lo decide la ghiera della fotocamera. */
     private fun choosable(s: Sony, p: Ptp.Prop) = p.code != 0x500E && p.writable && p.enabled && p.choices.size > 1 &&

@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-5", "16 dicembre 2026", "Mappa messa a fuoco", listOf(
+            "Terzo interruttore accanto a Super 35 e Gamma: <b>Mappa fuoco</b>. Accende la «Mappa messa a fuoco» della Sony: puntini freddi su quello che è " +
+                "<b>dietro</b> il fuoco, caldi su quello che è <b>davanti</b>, niente dove è a fuoco.",
+            "Con la mappa accesa l'app chiede alla Sony il suo schermo e lo mette sopra il video: si vedono anche le scritte della fotocamera.",
+            "Secondo la Sony c'è <b>solo in video</b>, e non con l'ingranditore, con gli adattatori o con obiettivi senza autofocus a rilevamento di fase.",
+            "In «Valori» ci sono anche le altre voci di quel menu: durata dell'ingranditore, AF nell'ingranditore e ingrandimento iniziale per le foto.",
+        )),
         Entry("2026-12-16-4", "16 dicembre 2026", "Super 35 e assistenza gamma", listOf(
             "Due interruttori nuovi, che cambiano l'impostazione <b>sulla Sony</b>: sotto i valori col telefono dritto, in fondo alla striscia in basso a schermo intero.",
             "<b>Super 35</b>: la ripresa APS-C / S35, che usa solo il centro del sensore. In «Valori» si può mettere anche su Auto.",

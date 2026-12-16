@@ -70,7 +70,13 @@ quindi i fotogrammi veri sono in 0xD286. Il formato file è 0xD241 (8 = XAVC S 4
 cambiandolo cambia anche 0xD286. 0xD242 è l'impostazione di registrazione (bitrate; valori da capire), 0xD219 dice
 se sta ritagliando in Super 35 (2 in 4K a 50p) e si legge soltanto. Si cambiano invece, secondo il «Camera Control PTP 3 Reference» di Sony che
 li dà per la A7 IV (da provare), la ripresa APS-C/Super 35, 0xD1C7 (1 no, 2 sì, 3 auto), e l'assistenza gamma, 0xD1FE (1 no, 2 sì; il tipo è
-0xD1FF): sono due interruttori (`SWITCHES` in `CameraActivity`), e dopo 4 secondi e mezzo si guarda se la fotocamera l'ha fatto. Da trovare: Creative Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
+0xD1FF): sono interruttori (`SWITCHES` in `CameraActivity`), e dopo 4 secondi e mezzo si guarda se la fotocamera l'ha fatto.
+Il terzo è la mappa messa a fuoco, 0xD1B9 (1 no, 2 sì): il codice viene dall'SDK di Sony, il «Reference» non lo elenca, quindi sulla A7 IV è
+tutto da provare. Sony la dà solo in video, e non con l'ingranditore, gli adattatori o obiettivi senza rilevamento di fase. Per vederla sul telefono
+(anche questo da provare) si chiede lo schermo della fotocamera: 0xD207 = 1, poi l'operazione 0x9238, che secondo il «Reference» dà un PNG
+(`Sony.screenImage`, tre volte al secondo; `Overlay` in `Monitor.kt` lo mette sul video). Se non arriva o copre il video l'app lo dice, e il rapporto
+scrive perché. Le altre voci di quel menu: 0xD17B durata dell'ingranditore (secondi, 0xFF senza limite), 0xD1BA AF nell'ingranditore, 0xD1BD
+ingrandimento iniziale per le foto (in decimi). Da trovare: Creative Look. Per trovarli c'è «Segna cosa stai cambiando» negli «Ultimi cambi»: mette un segno fra i cambi, e il rapporto li
 raccoglie per momento («20:11:47 D286 6→4 · D0D0 6→4»), senza i numeri che cambiano da soli (0xD1B5 esposizione
 misurata, 0xD218 batteria, 0xD261, 0xD24A, 0xD249, 0xD20C menu).
 

@@ -39,7 +39,7 @@ abstract class PtpLink : Closeable {
     /** Annota lo scambio; le letture ripetute (ogni 2 secondi) diventano una riga sola: «… ×12». */
     protected fun record(code: Int, params: IntArray, send: ByteArray?, answer: Answer) {
         // i fotogrammi dal vivo sono tanti al secondo e coprirebbero tutto il resto: li conta la Sony ([Sony.liveReport])
-        if (params.firstOrNull() == Ptp.LIVE_VIEW) return
+        if (params.firstOrNull() == Ptp.LIVE_VIEW || code == Ptp.SCREEN) return
         val name = Ptp.opNames[code] ?: Ptp.hex(code)
         val line = "$name${if (params.isEmpty()) "" else params.joinToString(", ", "(", ")") { Ptp.hex(it) }}" +
             "${if (send != null) " [" + send.joinToString(" ") { "%02X".format(it) } + "]" else ""} → " +

@@ -313,10 +313,14 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
         return "\nFuoco e zoom:\n" + lines.joinToString("") { it + "\n" } +
             state(listOf(0xD047, 0xD283, 0xE083, Ptp.TOUCH_READY, Ptp.TOUCH_ACTIVE, Ptp.FOCUS_AREA, Ptp.FOCUS_FOUND)) +
             // l'ingranditore: stato, quanto, dove, quanto dura; e la qualità dell'immagine dal vivo
-            state(listOf(Ptp.MAGNIFIER, 0xD22D, 0xD22F, 0xD230, 0xD17B, 0xD26A)) +
+            state(listOf(Ptp.MAGNIFIER, 0xD22D, 0xD22F, 0xD230, Ptp.MAGNIFIER_TIME, 0xD26A)) +
+            // la mappa della messa a fuoco, e se lo schermo della fotocamera arriva
+            state(listOf(Ptp.FOCUS_MAP, Ptp.MAGNIFIER_AF, Ptp.MAGNIFIER_START)) +
+            "Schermo della fotocamera: $screenCount arrivati${if (screenSize.isEmpty()) "" else " ($screenSize)"}" +
+            "${if (screenProblem.isEmpty()) "" else ", problema: $screenProblem"}\n" +
             // il suono: registrazione, indicatore sullo schermo, livelli; 0x9238 è l'immagine delle scritte sullo schermo
             "Suono, 0x9238 ${if (this::info.isInitialized && 0x9238 in info.operations) "sì" else "no"}:\n" +
-            state(listOf(0xD0D2, 0xD172, 0xE050, 0xE04C, 0xE04D, 0xD207))
+            state(listOf(0xD0D2, 0xD172, 0xE050, 0xE04C, 0xE04D, Ptp.SCREEN_MODE))
     }
 
     // ---- l'immagine dal vivo
@@ -362,6 +366,61 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
                 a.data.copyOfRange(from.toInt(), (from + minOf(size, 112L)).toInt()) else null
         }
         return LiveImage(a.data, start)
+    }
+
+    // ---- lo schermo della fotocamera: le scritte e la mappa della messa a fuoco, su fondo trasparente
+
+    /** L'ha acceso l'app: finito, si rimette com'era. */
+    private var screenSet = false
+    private var screenMissed = 0
+    @Volatile private var screenCount = 0
+    @Volatile private var screenProblem = ""
+    /** Quanto è grande l'ultimo, per il rapporto. */
+    @Volatile var screenSize = ""
+    /** Non arriva: non si chiede più, finché non si passa da [screenOff]. */
+    @Volatile var screenLost = false
+        private set
+
+    /** Lo schermo di adesso; null se non c'è ancora o non si può avere (allora [screenLost]). */
+    fun screenImage(): LiveImage? {
+        if (screenLost) return null
+        if (!screenSet) {
+            val mode = prop(Ptp.SCREEN_MODE) ?: return noScreen("manca 0xD207", forGood = true)
+            if (mode.value != 1L) {
+                val answer = set(mode, 1)
+                if (answer != Ptp.OK) return noScreen("non si accende, ${Ptp.hex(answer)}")
+                screenSet = true
+            }
+        }
+        val a = try {
+            camera.call(Ptp.SCREEN, timeout = 2000)
+        } catch (e: Exception) {
+            return noScreen(e.message ?: e.javaClass.simpleName, forGood = true)
+        }
+        if (!a.ok) return noScreen(Ptp.hex(a.code))
+        if (a.data.size < 16) return noScreen("${a.data.size} byte")
+        val r = Ptp.Reader(a.data)
+        val from = r.u32()
+        val size = r.u32()
+        if (size == 0L || from + size > a.data.size) return noScreen("vuoto, ${a.data.size} byte")
+        screenMissed = 0
+        screenCount++
+        return LiveImage(a.data, from.toInt())
+    }
+
+    /** Appena acceso può non essere pronto: si lascia perdere dopo otto volte di fila. */
+    fun noScreen(problem: String, forGood: Boolean = false): LiveImage? {
+        screenProblem = problem
+        if (++screenMissed >= 8 || forGood) screenLost = true
+        return null
+    }
+
+    fun screenOff() {
+        screenMissed = 0
+        screenLost = false
+        if (!screenSet) return
+        screenSet = false
+        prop(Ptp.SCREEN_MODE)?.let { set(it, 0) }
     }
 
     /** L'immagine dal vivo nel rapporto, se è stata accesa. */
@@ -425,6 +484,7 @@ class Sony(val camera: PtpLink, private val newer: Boolean = true) {
     fun close() {
         runCatching { focusStop() }
         runCatching { if (magnified) zoom(0, 0.5f, 0.5f) }
+        runCatching { screenOff() }
         runCatching { camera.call(Ptp.CLOSE_SESSION) }
         camera.close()
     }

@@ -24,11 +24,13 @@ import kotlin.math.sin
  * [paint] disegna l'inquadratura (un JPEG) com'è adesso; [clock] dà i millisecondi.
  */
 class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) },
-                 private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) : PtpLink() {
+                 private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+                 private val dots: (Look) -> ByteArray = { DemoScene.map(it) }) : PtpLink() {
 
     /** Com'è l'immagine adesso. [exposure] in stop (0 = giusta), [focus] da 0 (il ciak, vicino) a 1 (il mare, lontano). */
     class Look(val seconds: Float, val exposure: Float, val focus: Float, val profile: Int, val white: Int,
-               val zoom: Float, val x: Float, val y: Float, val blink: Boolean, val cropped: Boolean, val assist: Boolean)
+               val zoom: Float, val x: Float, val y: Float, val blink: Boolean, val cropped: Boolean, val assist: Boolean,
+               val map: Boolean)
 
     private class Setting(val type: Int, var value: Long, val choices: List<Long> = emptyList(), val writable: Boolean = choices.isNotEmpty())
 
@@ -55,6 +57,11 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         0xD218 to Setting(1, 87),
         Ptp.SUPER35 to Setting(2, 1, listOf(1, 2, 3)),
         Ptp.GAMMA to Setting(2, 1, listOf(1, 2)),
+        Ptp.FOCUS_MAP to Setting(2, 1, listOf(1, 2)),
+        Ptp.MAGNIFIER_TIME to Setting(2, 0xFF, listOf(2, 5, 0xFF)),
+        Ptp.MAGNIFIER_AF to Setting(2, 2, listOf(1, 2)),
+        Ptp.MAGNIFIER_START to Setting(4, 10, listOf(10, 59, 117)),
+        Ptp.SCREEN_MODE to Setting(2, 0, listOf(0, 1)),
         0xD249 to Setting(6, 3596),
     )
 
@@ -87,6 +94,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
             Ptp.SONY_ALL_PROPS -> done(props())
             Ptp.GET_OBJECT_INFO -> done()
             Ptp.GET_OBJECT -> done(frame())
+            Ptp.SCREEN -> if (settings.getValue(Ptp.SCREEN_MODE).value == 1L) done(screen()) else Answer(0x200F, IntArray(0), ByteArray(0))
             Ptp.SONY_SET_A -> set(params[0], send ?: ByteArray(0))
             Ptp.SONY_SET_B -> press(params[0], send ?: ByteArray(0))
             else -> Answer(0x2005, IntArray(0), ByteArray(0))
@@ -172,12 +180,22 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         return log2(iso / 800f) + 2 * log2(400f / settings.getValue(0x5007).value) + log2(50f / time)
     }
 
-    private fun frame(): ByteArray {
+    private fun look(): Look {
         val zoom = settings.getValue(Ptp.MAGNIFIER).value
         val now = clock()
-        val jpeg = paint(Look((now - started) / 1000f, exposure(), focus(), settings.getValue(0xD23F).value.toInt(),
+        return Look((now - started) / 1000f, exposure(), focus(), settings.getValue(0xD23F).value.toInt(),
             settings.getValue(0x5005).value.toInt(), (zoom ushr 32) / 10f, (zoom ushr 16 and 0xFFFF) / 640f, (zoom and 0xFFFF) / 480f,
-            now - shot < 150, cropped(), settings.getValue(Ptp.GAMMA).value == 2L))
+            now - shot < 150, cropped(), settings.getValue(Ptp.GAMMA).value == 2L,
+            !photo && settings.getValue(Ptp.FOCUS_MAP).value == 2L)
+    }
+
+    private fun screen(): ByteArray {
+        val png = dots(look())
+        return Out().u32(16).u32(png.size.toLong()).u32(0).u32(0).raw(png).bytes()
+    }
+
+    private fun frame(): ByteArray {
+        val jpeg = paint(look())
         return Out().u32(16).u32(jpeg.size.toLong()).u32(0).u32(0).raw(jpeg).bytes()
     }
 
@@ -200,7 +218,7 @@ class DemoCamera(private val paint: (Look) -> ByteArray = { DemoScene.jpeg(it) }
         )
         val out = Out().u32(all.size.toLong()).u32(0)
         for ((code, s) in all) {
-            out.u16(code).u16(s.type).u8(if (s.writable) 1 else 0).u8(1)
+            out.u16(code).u16(s.type).u8(if (s.writable) 1 else 0).u8(if (code == Ptp.FOCUS_MAP && photo) 0 else 1)
             repeat(2) { out.raw(Ptp.value(s.type, s.value)) }
             if (s.choices.isEmpty()) out.u8(0)
             else {
@@ -273,6 +291,34 @@ object DemoScene {
         picture.compress(Bitmap.CompressFormat.JPEG, 85, out)
         picture.recycle()
         return out.toByteArray()
+    }
+
+    /**
+     * Lo schermo della fotocamera finta: solo i puntini della mappa. Azzurri dietro il fuoco, arancioni davanti, niente dove è
+     * a fuoco; ingrandendo non ci sono, come sulla Sony.
+     */
+    fun map(look: DemoCamera.Look): ByteArray {
+        val picture = Bitmap.createBitmap(W / 2, H / 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        val step = 12f
+        if (look.map && look.zoom <= 1f) for (i in 0 until (picture.width / step).toInt()) for (j in 0 until (picture.height / step).toInt()) {
+            val x = (i + 0.5f) * step
+            val y = (j + 0.5f) * step
+            when (depth(inside(x / picture.width, look.cropped), inside(y / picture.height, look.cropped), look.focus)) {
+                1 -> canvas.drawCircle(x, y, 1.9f, fill(0xFF35B6FF))
+                -1 -> canvas.drawCircle(x, y, 1.9f, fill(0xFFFF8A3C))
+            }
+        }
+        val out = ByteArrayOutputStream(20_000)
+        picture.compress(Bitmap.CompressFormat.PNG, 100, out)
+        picture.recycle()
+        return out.toByteArray()
+    }
+
+    /** Quel punto è dietro il fuoco (1), davanti (−1) o a fuoco (0). */
+    fun depth(x: Float, y: Float, focus: Float): Int = when {
+        near(x, y) -> if (focus > 0.2f) -1 else 0
+        else -> if (focus < 0.8f) 1 else 0
     }
 
     private fun draw(look: DemoCamera.Look): Bitmap {

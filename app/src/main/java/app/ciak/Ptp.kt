@@ -59,6 +59,15 @@ object Ptp {
     const val CROPPING = 0xD219
     /** Assistenza visualizzazione gamma (1 no, 2 sì): il Log si vede coi colori normali, il file resta Log. */
     const val GAMMA = 0xD1FE
+    /** Mappa messa a fuoco (1 no, 2 sì): puntini freddi su quello che è dietro il fuoco, caldi su quello che è davanti. Solo in video. */
+    const val FOCUS_MAP = 0xD1B9
+    // le altre voci di «Assist. mes. a fuo.» che si cambiano da fuori: quanto dura l'ingranditore, l'AF mentre ingrandisce, da quanto parte (foto)
+    const val MAGNIFIER_TIME = 0xD17B
+    const val MAGNIFIER_AF = 0xD1BA
+    const val MAGNIFIER_START = 0xD1BD
+    /** Lo schermo della fotocamera senza l'immagine: un PNG trasparente con le scritte; prima va acceso con [SCREEN_MODE] = 1. */
+    const val SCREEN = 0x9238
+    const val SCREEN_MODE = 0xD207
     /** 1 = niente; 2 (AF-S) e 6 (AF-C) = a fuoco; 3 e 7 = non a fuoco; 5 = sta cercando. */
     const val FOCUS_FOUND = 0xD213
     /** Le aree che non si spostano: ampia e centro, anche con l'inseguimento. */
@@ -321,6 +330,10 @@ object Ptp {
         SUPER35 to "Ripresa APS-C / Super 35",
         CROPPING to "Ritaglio Super 35 in uso",
         GAMMA to "Assistenza gamma",
+        FOCUS_MAP to "Mappa messa a fuoco",
+        MAGNIFIER_TIME to "Durata dell'ingranditore",
+        MAGNIFIER_AF to "AF nell'ingranditore",
+        MAGNIFIER_START to "Ingrandimento iniziale (foto)",
         0xD1FF to "Tipo di assistenza gamma",
         0xD286 to "Fotogrammi",
         0xD0D0 to "Fotogrammi",
@@ -371,6 +384,9 @@ object Ptp {
         // dal «Camera Control PTP 3 Reference» di Sony, che li dà modificabili sulla A7 IV
         SUPER35 to mapOf(1L to "No", 2L to "Sì", 3L to "Auto"),
         GAMMA to mapOf(1L to "No", 2L to "Sì"),
+        FOCUS_MAP to mapOf(1L to "No", 2L to "Sì"),
+        MAGNIFIER_AF to mapOf(1L to "No", 2L to "Sì"),
+        MAGNIFIER_TIME to mapOf(0xFFL to "Senza limite"),
         0xD1FF to mapOf(1L to "Auto", 0x302L to "S-Log2 → 709", 0x303L to "S-Log3 → 709", 0x401L to "HLG (BT.2020)", 0x402L to "HLG (709)"),
         0xD286 to FRAMES,
         0xD0D0 to FRAMES,
@@ -404,6 +420,8 @@ object Ptp {
         p.code == 0x5010 -> String.format(Locale.ITALIAN, "%+.1f EV", p.value.toShort() / 1000.0)
         p.code == 0xD218 || p.code == 0x5001 -> if (p.value < 0) "—" else "${p.value}%"
         p.code == 0xD20F -> "${p.value} K"
+        p.code == MAGNIFIER_TIME -> "${p.value} s"
+        p.code == MAGNIFIER_START -> String.format(Locale.ITALIAN, "%.1f", p.value / 10.0).removeSuffix(",0") + "×"
         else -> "${p.value} (${hex(p.value.toInt(), 2)})"
     }
 
@@ -422,7 +440,7 @@ object Ptp {
 
     /** Il valore di una scelta, col nome se c'è. */
     fun format(code: Int, value: Long): String = name(code, value) ?: when (code) {
-        0x5007, 0xD20D, 0xD21E, 0xD218, 0x5001, 0xD20F, 0x5010 -> format(Prop(code, 0, false, true, value))
+        0x5007, 0xD20D, 0xD21E, 0xD218, 0x5001, 0xD20F, 0x5010, MAGNIFIER_TIME, MAGNIFIER_START -> format(Prop(code, 0, false, true, value))
         else -> "${hex(value.toInt(), 2)}"
     }
 

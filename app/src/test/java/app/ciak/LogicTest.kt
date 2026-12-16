@@ -413,7 +413,7 @@ class LogicTest {
     fun demo() {
         var now = 1000L
         var look: DemoCamera.Look? = null
-        val camera = DemoCamera({ look = it; byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2) }, { now })
+        val camera = DemoCamera({ look = it; byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2) }, { now }, { look = it; byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2) })
         val s = Sony(camera)
         s.start()
         assertEquals(true, s.remote)
@@ -474,8 +474,36 @@ class LogicTest {
         assertEquals(false, Ptp.on(s.prop(Ptp.GAMMA)!!.copy(value = 1), 2))
         assertEquals(0.5f, DemoScene.inside(0.5f, true), 0.001f)
         assertEquals(0.1667f, DemoScene.inside(0f, true), 0.001f)
+        // la mappa della messa a fuoco: i puntini arrivano con lo schermo della fotocamera, che l'app accende e poi spegne
+        assertEquals(false, on(Ptp.FOCUS_MAP))
+        s.set(s.prop(Ptp.FOCUS_MAP)!!, 2)
+        assertEquals(true, on(Ptp.FOCUS_MAP))
+        assertEquals(0L, value(Ptp.SCREEN_MODE))
+        assertEquals(16, s.screenImage()?.start)
+        assertEquals(true, look!!.map)
+        assertEquals(1L, value(Ptp.SCREEN_MODE))
+        s.screenOff()
+        assertEquals(0L, value(Ptp.SCREEN_MODE))
+        repeat(8) { s.noScreen("prova") }
+        assertEquals(true, s.screenLost)
+        assertEquals(null, s.screenImage())
+        s.screenOff()
+        assertEquals(false, s.screenLost)
+        assertEquals(1, DemoScene.depth(0.1f, 0.1f, 0f))
+        assertEquals(0, DemoScene.depth(0.7f, 0.7f, 0f))
+        assertEquals(0, DemoScene.depth(0.1f, 0.1f, 1f))
+        assertEquals(-1, DemoScene.depth(0.7f, 0.7f, 1f))
+        assertEquals("Senza limite", Ptp.format(s.prop(Ptp.MAGNIFIER_TIME)!!))
+        assertEquals("5 s", Ptp.format(Ptp.MAGNIFIER_TIME, 5))
+        assertEquals("5,9×", Ptp.format(Ptp.MAGNIFIER_START, 59))
+        // il monitor 3:2 attorno al video 16:9 sporge sopra e sotto
+        assertEquals(1f, Overlay.scale(16f / 9, 1.5f).first, 0.001f)
+        assertEquals(1.185f, Overlay.scale(16f / 9, 1.5f).second, 0.001f)
+        assertEquals(1f to 1f, Overlay.scale(1.5f, 1.5f))
         // in foto scatta, e non registra
         camera.photo = true
+        s.readProps()
+        assertEquals(false, s.prop(Ptp.FOCUS_MAP)!!.enabled)
         s.photo()
         assertEquals(3595L, value(0xD249))
         s.movie(true)
