@@ -648,6 +648,31 @@ class LogicTest {
         assertEquals("60M", Ptp.format(Ptp.RECORDING, 0x25))
     }
 
+    @Test fun peaking() {
+        // un bordo verticale, dal nero al chiaro, sfocato di [blur] punti
+        fun picture(contrast: Int, blur: Double) = IntArray(64 * 16) { i ->
+            val v = 40 + (contrast / (1 + Math.exp(-((i % 64) - 32) / blur * 1.7))).toInt()
+            0xFF000000.toInt() or (v * 0x10101)
+        }
+        fun count(contrast: Int, blur: Double, level: Peaking.Level, flat: Boolean = false) =
+            Peaking.mask(picture(contrast, blur), 64, 16, level, Peaking.Tint.RED.color, flat)?.count { it != 0 } ?: 0
+        for (level in Peaking.Level.entries) {
+            assertTrue(count(180, 0.6, level) > 0)
+            assertEquals(0, count(180, 4.0, level)) // forte ma sfocato
+            assertEquals(0, count(0, 1.0, level))
+        }
+        // debole ma nitido: si vede dal livello medio; in Log, dove il contrasto è meno, anche prima
+        assertEquals(0, count(45, 0.6, Peaking.Level.LOW))
+        assertTrue(count(45, 0.6, Peaking.Level.LOW, flat = true) > 0)
+        assertTrue(count(45, 0.6, Peaking.Level.HIGH) > 0)
+        // col livello alto passa anche un bordo un po' morbido
+        assertTrue(count(180, 1.7, Peaking.Level.HIGH) > count(180, 1.7, Peaking.Level.LOW))
+        assertEquals(listOf(Peaking.Mode.AUTO, Peaking.Mode.ON, Peaking.Mode.OFF), Peaking.Mode.entries.map { it.next() })
+        assertEquals(listOf(false, true, true), Peaking.Mode.entries.map { it.shown(manual = true) })
+        assertEquals(listOf(false, false, true), Peaking.Mode.entries.map { it.shown(manual = false) })
+        assertEquals(listOf(true, true, false, false, false), listOf(1L, 0x8006L, 0x8004L, 2L, null).map { Peaking.manual(it) })
+    }
+
     @Test fun gamma() {
         // i punti che dà Sony: il grigio al 18% e il bianco al 90%, in parti del segnale
         assertEquals(0.18, Gamma.light(Gamma.Curve.SLOG3, (420 - 64) / 876.0), 0.0001)

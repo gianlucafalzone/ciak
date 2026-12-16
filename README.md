@@ -76,6 +76,9 @@ sviluppa l'app (`Gamma.kt`: curve S-Log2, S-Log3 e HLG, gamut Sony → BT.709, a
 Picture Profile; zebra e istogramma si calcolano prima, sul Log. L'esposizione misurata (il «M.M.» della Sony) è 0xD1B5, in millesimi di stop
 (`Exposure.kt`), e col video acceso si rilegge due volte al secondo. 0xD242, «Impost. registraz.», ha i nomi del «Reference» (0x2E = 200M 4:2:2 10 bit,
 0x34 = 140M 4:2:2 10 bit, 0x38 = 100M 4:2:0 8 bit, 0x3C = 60M 4:2:0 8 bit…); le scelte le dà la fotocamera e dipendono da formato e fotogrammi.
+L'effetto contorno (peaking) lo calcola l'app (`Peaking.kt`): nel «Reference» i codici ci sono (0xE11A acceso, 0xE11B livello, 0xE11C colore), ma non per la
+A7 IV. Un punto è nitido se il salto di luce sta quasi tutto in due punti invece che in sei, quindi non dipende dal contrasto. In «Auto» si vede con 0x500A
+manuale (1) o DMF (0x8006). Le soglie sono da provare sul video vero, che può essere più morbido di quello finto.
 Il terzo è la mappa messa a fuoco, 0xD1B9 (1 no, 2 sì): il codice viene dall'SDK di Sony, il «Reference» non lo elenca, quindi sulla A7 IV è
 tutto da provare. Sony la dà solo in video, e non con l'ingranditore, gli adattatori o obiettivi senza rilevamento di fase. Per vederla sul telefono
 (anche questo da provare) si chiede lo schermo della fotocamera: 0xD207 = 1, poi l'operazione 0x9238, che secondo il «Reference» dà un PNG

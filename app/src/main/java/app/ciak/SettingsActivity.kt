@@ -101,6 +101,15 @@ class SettingsActivity : CiakActivity() {
             if (it > 0) edit.putInt("zebraLevel", it)
             edit.apply()
         }
+        pick(video, "Effetto contorno", listOf("No" to 0, "Con la messa a fuoco manuale" to 1, "Sempre" to 2), prefs.getInt("contorno", Peaking.Mode.AUTO.ordinal)) {
+            prefs.edit().putInt("contorno", it).apply()
+        }
+        pick(video, "Livello del contorno", Peaking.Level.entries.map { it.label to it.ordinal }, prefs.getInt("contornoLivello", Peaking.Level.MID.ordinal)) {
+            prefs.edit().putInt("contornoLivello", it).apply()
+        }
+        pick(video, "Colore del contorno", Peaking.Tint.entries.map { it.label to it.ordinal }, prefs.getInt("contornoColore", 0)) {
+            prefs.edit().putInt("contornoColore", it).apply()
+        }
         ui.menuGap(video)
         toggle(video, "Mirino", "Gli angoli dell'inquadratura e il centro", R.drawable.ic_reticle, "reticle")
         toggle(video, "Tocca per mettere a fuoco", "Sul video, in autofocus; in manuale il tocco ingrandisce", R.drawable.ic_focus, "touchFocus")

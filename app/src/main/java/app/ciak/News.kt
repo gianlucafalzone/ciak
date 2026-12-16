@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-7", "16 dicembre 2026", "Effetto contorno", listOf(
+            "Con le <b>lenti manuali</b> i bordi di quello che è a fuoco si colorano: gira la ghiera dell'obiettivo finché il contorno sta dove vuoi tu.",
+            "Il pulsante <b>Contorno</b> ha tre posizioni: <b>Auto</b> (si vede solo con la messa a fuoco manuale), <b>Sì</b> (sempre) e <b>No</b>.",
+            "Accendendolo si apre la ghiera del livello: Basso, Medio o Alto. Il colore (rosso, giallo, blu o bianco) è nelle Impostazioni e nel menu laterale.",
+            "Lo calcola l'app dal video: sul file registrato non c'è.",
+        )),
         Entry("2026-12-16-6", "16 dicembre 2026", "Esposizione, gamma sul telefono e Impost. registraz.", listOf(
             "Sotto il video c'è la <b>scala dell'esposizione</b>, misurata dalla Sony: 0 è giusta, sotto zero è sottoesposta, sopra zero è sovraesposta. " +
                 "A schermo intero sta sopra l'istogramma.",

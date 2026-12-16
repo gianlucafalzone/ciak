@@ -41,9 +41,12 @@ class CameraActivity : CiakActivity() {
         private const val PERMISSION = "app.ciak.USB_PERMISSION"
         /** Nella ghiera, al posto del codice di un'impostazione: la soglia della zebra. */
         private const val ZEBRA = -1
+        /** Lo stesso per l'effetto contorno: il livello e il colore. */
+        private const val PEAK = -2
+        private const val PEAK_TINT = -3
         /** Gli interruttori della fotocamera, e il posto del primo nella striscia in basso. */
         private val SWITCHES = listOf(Ptp.SUPER35, Ptp.GAMMA, Ptp.FOCUS_MAP)
-        private const val UNDER = 7
+        private const val UNDER = 8
         private const val NO_MAP = "la Sony adesso non la cambia. Vuole un obiettivo con l'autofocus a rilevamento di fase, senza adattatori"
         /** A schermo intero la ghiera sta in piedi a sinistra, larga così (in dp). */
         private const val DIAL_WIDTH = 184
@@ -127,6 +130,9 @@ class CameraActivity : CiakActivity() {
         reticle = prefs.getBoolean("reticle", true)
         zebra = prefs.getBoolean("zebra", false)
         zebraLevel = prefs.getInt("zebraLevel", Zebra.DEFAULT)
+        peak = Peaking.Mode.entries.getOrElse(prefs.getInt("contorno", Peaking.Mode.AUTO.ordinal)) { Peaking.Mode.AUTO }
+        peakLevel = Peaking.Level.entries.getOrElse(prefs.getInt("contornoLivello", Peaking.Level.MID.ordinal)) { Peaking.Level.MID }
+        peakTint = Peaking.Tint.entries.getOrElse(prefs.getInt("contornoColore", 0)) { Peaking.Tint.RED }
         graph = prefs.getBoolean("istogramma", true)
         deckCode = prefs.getInt("righello", 0xD21E)
     }
@@ -412,6 +418,7 @@ class CameraActivity : CiakActivity() {
         frame = null
         frameZebra = null
         frameScreen = null
+        frameEdges = null
         videoError = ""
         recGuess = false
         wanted = null
@@ -466,6 +473,8 @@ class CameraActivity : CiakActivity() {
     private var frame: Bitmap? = null
     /** Dove va la zebra su quel fotogramma. */
     private var frameZebra: Bitmap? = null
+    /** I contorni di quello che è nitido in quel fotogramma. */
+    private var frameEdges: Bitmap? = null
     /** Lo schermo della fotocamera coi puntini della mappa, quando è arrivato, e se si è già detto che non arriva. */
     private var frameScreen: Bitmap? = null
     private var screenTime = 0L
@@ -513,6 +522,7 @@ class CameraActivity : CiakActivity() {
         frame = null
         frameZebra = null
         frameScreen = null
+        frameEdges = null
         frameColors = null
         frameErrors = 0
         frameTime = SystemClock.elapsedRealtime()
@@ -543,13 +553,13 @@ class CameraActivity : CiakActivity() {
         val stripes = if (zebra) frameZebra else null
         stayAwake()
         if (monitor == null) {
-            videoView?.show(picture, stripes, frameScreen)
+            videoView?.show(picture, stripes, frameScreen, frameEdges)
             histogram?.show(if (graph) frameColors else null)
             videoButton?.visibility = if (videoOn) View.GONE else View.VISIBLE
             put(videoText, message.ifEmpty { if (videoOn) "" else "Il video è spento" })
             return
         }
-        monitorView?.show(picture, stripes, frameScreen)
+        monitorView?.show(picture, stripes, frameScreen, frameEdges)
         monitorGraph?.show(if (graph) frameColors else null)
         put(monitorText, message.ifEmpty { if (videoOn) "" else "Video spento" })
     }
@@ -585,9 +595,9 @@ class CameraActivity : CiakActivity() {
     private var deckBattery: TextView? = null
     private var deckBar: android.widget.ProgressBar? = null
 
-    /** Il valore che sta sul righello; con [deckZebra] c'è la soglia della zebra, e poi si torna a lui. */
+    /** Il valore che sta sul righello; con [deckPhone] (ZEBRA o PEAK) c'è una cosa del telefono, e poi si torna a lui. */
     private var deckCode = 0xD21E
-    private var deckZebra = false
+    private var deckPhone = 0
     /** L'ultimo valore scelto a mano, per quando si toglie AUTO. */
     private val manual = HashMap<Int, Long>()
 
@@ -697,7 +707,7 @@ class CameraActivity : CiakActivity() {
 
         // le icone: quello che cambia solo sul telefono
         val tools = ui.row().apply { setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(6)) }
-        val taps: List<() -> Unit> = listOf(nextLines, switchReticle, switchZebra, nextLens, nextZoom, { toggleVideo() })
+        val taps: List<() -> Unit> = listOf(nextLines, switchReticle, switchZebra, switchPeak, nextLens, nextZoom, { toggleVideo() })
         for (tap in taps) deckTools += iconItem(tools, 22, 10f, tap)
         content.addView(tools, ui.lp())
         content.addView(deckRuler(white, muted), ui.lp())
@@ -943,7 +953,7 @@ class CameraActivity : CiakActivity() {
         val props = liveProps(s)
         // i fotogrammi sono in due impostazioni: c'è quella che si può cambiare
         if (deckCode == 0xD286 || deckCode == 0xD0D0) props.find { it.code == 0xD286 || it.code == 0xD0D0 }?.let { deckCode = it.code }
-        val code = if (deckZebra) ZEBRA else deckCode
+        val code = if (deckPhone != 0) deckPhone else deckCode
         val source = source(code)
         sel.dial.visibility = if (source != null) View.VISIBLE else View.GONE
         if (source == null) {
@@ -1050,7 +1060,7 @@ class CameraActivity : CiakActivity() {
         paintUnder()
     }
 
-    // ---- sopra l'immagine: le linee, il mirino e la zebra (solo sul telefono, si ricordano per la volta dopo)
+    // ---- sopra l'immagine: le linee, il mirino, la zebra e il contorno (solo sul telefono, si ricordano per la volta dopo)
 
     private var lines = Lines.HORIZON
     private var reticle = true
@@ -1065,9 +1075,34 @@ class CameraActivity : CiakActivity() {
     private val switchZebra = {
         zebra = !zebra
         if (deckShown) {
-            deckZebra = zebra
+            deckPhone = if (zebra) ZEBRA else 0
             renderDial()
         } else if (zebra != (selecting == ZEBRA)) select(ZEBRA)
+        saveGuides()
+    }
+
+    @Volatile private var peak = Peaking.Mode.AUTO
+    @Volatile private var peakLevel = Peaking.Level.MID
+    @Volatile private var peakTint = Peaking.Tint.RED
+    private var panelPeak: TextView? = null
+    /** Com'era l'ultima volta che si sono colorate le icone. */
+    private var peakPainted = false
+    private var panelTint: TextView? = null
+
+    /** Il contorno adesso si vede: sempre, o in automatico se la messa a fuoco è manuale. */
+    private fun peaking() = peak.shown(Peaking.manual(sony?.prop(0x500A)?.value))
+
+    /** No, Auto, Sì: accendendolo si apre la ghiera del livello, spegnendolo si chiude. */
+    private val switchPeak = {
+        peak = peak.next()
+        val on = peak != Peaking.Mode.OFF
+        if (deckShown) {
+            deckPhone = if (on) PEAK else 0
+            renderDial()
+        } else if (on != (selecting == PEAK)) select(PEAK)
+        if (peak == Peaking.Mode.AUTO && !peaking())
+            Toast.makeText(this, "Contorno automatico: si vede quando la messa a fuoco è manuale. Tocca ancora per averlo sempre.", Toast.LENGTH_LONG).show()
+        if (!on) frameEdges = null
         saveGuides()
     }
 
@@ -1075,7 +1110,8 @@ class CameraActivity : CiakActivity() {
 
     private fun saveGuides() {
         prefs.edit().putInt("lines", lines.ordinal).putBoolean("reticle", reticle)
-            .putBoolean("zebra", zebra).putInt("zebraLevel", zebraLevel).apply()
+            .putBoolean("zebra", zebra).putInt("zebraLevel", zebraLevel)
+            .putInt("contorno", peak.ordinal).putInt("contornoLivello", peakLevel.ordinal).putInt("contornoColore", peakTint.ordinal).apply()
         paintGuides()
         renderVideo()
     }
@@ -1083,6 +1119,8 @@ class CameraActivity : CiakActivity() {
     private fun paintGuides() {
         paintUnder()
         panelZebra?.text = if (zebra) "$zebraLevel%" else "Spenta"
+        panelPeak?.text = if (peak == Peaking.Mode.OFF) "No" else "${peak.label}, livello ${peakLevel.label.lowercase()}"
+        panelTint?.text = peakTint.label
         for (view in listOf(videoView, monitorView)) {
             view?.lines = lines
             view?.reticle = reticle
@@ -1235,6 +1273,8 @@ class CameraActivity : CiakActivity() {
         under.clear()
         monitorSelector = null
         panelZebra = null
+        panelPeak = null
+        panelTint = null
         infoEye = null
         panel = null
         panelList = null
@@ -1741,6 +1781,7 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "LINEE", 1f, nextLines)
         under += stripItem(below, "MIRINO", 1f, switchReticle)
         under += stripItem(below, "ZEBRA", 1f, switchZebra)
+        under += stripItem(below, "CONTORNO", 1f, switchPeak)
         under += stripItem(below, "LENTE", 1f, nextLens)
         under += stripItem(below, "ZOOM", 1f, nextZoom)
         under += stripItem(below, "SUONO", 1f) { switchSound() }
@@ -1748,6 +1789,7 @@ class CameraActivity : CiakActivity() {
         under += stripItem(below, "SUPER 35", 1.1f) { switchCamera(Ptp.SUPER35) }
         under += stripItem(below, "GAMMA", 1f) { switchCamera(Ptp.GAMMA) }
         under += stripItem(below, "MAPPA", 1f) { switchCamera(Ptp.FOCUS_MAP) }
+        fitLabels(below)
         underBar = below
         stage.addView(below, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.BOTTOM))
         val strip = ui.dp(48)
@@ -1870,6 +1912,22 @@ class CameraActivity : CiakActivity() {
         return Item(item, name, value)
     }
 
+    /** Tante voci in fila: ognuna prende lo spazio della sua etichetta, e se non ci stanno tutte le etichette si stringono un po'. */
+    private fun fitLabels(strip: LinearLayout) {
+        val icon = ui.dp(14 + 4)
+        val gap = ui.dp(4)
+        val metrics = resources.displayMetrics
+        // il lato lungo: qui si sta in orizzontale, o ci si sta per girare. Accanto c'è la colonna dei pulsanti
+        val room = maxOf(metrics.widthPixels, metrics.heightPixels) - ui.dp(92 + 16)
+        val widths = under.map { it.label.paint.measureText(it.label.text.toString()) }
+        val shrink = ((room - under.size * (icon + gap)) / widths.sum()).coerceIn(0.6f, 1f)
+        under.forEachIndexed { i, item ->
+            item.label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, item.label.textSize * shrink)
+            (item.view.layoutParams as LinearLayout.LayoutParams).weight = widths[i] * shrink + icon
+        }
+        strip.requestLayout()
+    }
+
     /** L'icona davanti a una scritta. */
     private fun lead(view: TextView, icon: Int, tint: Int, size: Int, gap: Int) {
         val image = getDrawable(icon)?.mutate() ?: return
@@ -1894,23 +1952,26 @@ class CameraActivity : CiakActivity() {
         paint(0, linesIcon(), if (lines == Lines.NONE) "Linee" else lines.label, lines != Lines.NONE, "Linee: ${lines.label}")
         paint(1, R.drawable.ic_reticle, "Mirino", reticle, "Mirino: ${state(reticle)}")
         paint(2, R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "Zebra", zebra, "Zebra: ${if (zebra) "$zebraLevel%" else "no"}")
-        paint(3, R.drawable.ic_lens, if (lens == 1f) "Lente" else Anamorphic.label(lens), lens != 1f, "Lente: ${Anamorphic.label(lens)}")
-        paint(4, R.drawable.ic_zoom, if (zoom == Magnify.OFF) "Zoom" else Magnify.label(zoom), zoom != Magnify.OFF, "Zoom: ${Magnify.label(zoom)}")
-        paint(5, R.drawable.ic_power, "Video", videoOn, "Video: ${state(videoOn)}")
+        paint(3, R.drawable.ic_peaking, if (peak == Peaking.Mode.AUTO) "Cont. auto" else "Contorno", peaking(), "Effetto contorno: ${peak.label}")
+        paint(4, R.drawable.ic_lens, if (lens == 1f) "Lente" else Anamorphic.label(lens), lens != 1f, "Lente: ${Anamorphic.label(lens)}")
+        paint(5, R.drawable.ic_zoom, if (zoom == Magnify.OFF) "Zoom" else Magnify.label(zoom), zoom != Magnify.OFF, "Zoom: ${Magnify.label(zoom)}")
+        paint(6, R.drawable.ic_power, "Video", videoOn, "Video: ${state(videoOn)}")
     }
 
     /** La striscia in basso a schermo intero: azzurra l'icona di quello che è acceso, spento tutto grigio. */
     private fun paintUnder() {
+        peakPainted = peaking()
         paintTools()
         if (under.size < UNDER) return
         fun paint(item: Item, icon: Int, text: String, on: Boolean) = paintItem(item, icon, text, on)
         paint(under[0], linesIcon(), if (lines == Lines.NONE) "No" else lines.label, lines != Lines.NONE)
         paint(under[1], R.drawable.ic_reticle, if (reticle) "Sì" else "No", reticle)
         paint(under[2], R.drawable.ic_zebra, if (zebra) "$zebraLevel%" else "No", zebra)
-        paint(under[3], R.drawable.ic_lens, Anamorphic.label(lens), lens != 1f)
-        paint(under[4], R.drawable.ic_zoom, Magnify.label(zoom), zoom != Magnify.OFF)
-        paint(under[5], R.drawable.ic_mic, if (sound) "Sì" else "No", sound)
-        paint(under[6], R.drawable.ic_histogram, if (graph) "Sì" else "No", graph)
+        paint(under[3], R.drawable.ic_peaking, peak.label, peaking())
+        paint(under[4], R.drawable.ic_lens, Anamorphic.label(lens), lens != 1f)
+        paint(under[5], R.drawable.ic_zoom, Magnify.label(zoom), zoom != Magnify.OFF)
+        paint(under[6], R.drawable.ic_mic, if (sound) "Sì" else "No", sound)
+        paint(under[7], R.drawable.ic_histogram, if (graph) "Sì" else "No", graph)
         paintSwitches()
     }
 
@@ -1948,6 +2009,8 @@ class CameraActivity : CiakActivity() {
             panelRows.clear()
             list.removeAllViews()
             panelZebra = panelLine(list, R.drawable.ic_zebra, "Zebra, solo sul telefono") { select(ZEBRA) }.value
+            panelPeak = panelLine(list, R.drawable.ic_peaking, "Effetto contorno, solo sul telefono") { select(PEAK) }.value
+            panelTint = panelLine(list, R.drawable.ic_palette, "Colore del contorno") { select(PEAK_TINT) }.value
             for (p in props) panelRow(list, p, changeable(p), automatic(s, p.code))
             paintGuides()
         }
@@ -2081,11 +2144,14 @@ class CameraActivity : CiakActivity() {
         val metering = s.prop(Ptp.MEASURED) != null && (deckShown || !infoHidden) && SystemClock.elapsedRealtime() - exposureRead > 500
         if (metering) exposureRead = SystemClock.elapsedRealtime()
         val look = developing(s)
+        val outline = peaking()
+        val flat = look == null && Gamma.look(s.prop(0xD23F)?.value, null) != null
         worker.execute {
             var picture: Bitmap? = null
             var stripes: Bitmap? = null
             var colors: Array<FloatArray>? = null
             var screen: Bitmap? = null
+            var edges: Bitmap? = null
             var failure: String? = null
             try {
                 picture = s.liveImage()?.let { BitmapFactory.decodeByteArray(it.data, it.start, it.data.size - it.start,
@@ -2094,6 +2160,7 @@ class CameraActivity : CiakActivity() {
                 if (measure) colors = picture?.let { Histogram.of(it) }
                 // dopo la zebra e l'istogramma, che devono misurare quello che si registra
                 if (look != null) picture?.let { Gamma.develop(it, look) }
+                if (outline) edges = picture?.let { Peaking.of(it, peakLevel, peakTint, flat) }
                 if (metering) runCatching { s.readProps() }
                 if (asking && picture != null) screen = readScreen(s)
                 else if (!map) s.screenOff()
@@ -2108,6 +2175,7 @@ class CameraActivity : CiakActivity() {
                     if (picture != null) {
                         frame = picture
                         frameZebra = stripes
+                        frameEdges = edges.takeIf { peaking() }
                         frameColors = colors
                         frameTime = SystemClock.elapsedRealtime()
                     }
@@ -2346,6 +2414,8 @@ class CameraActivity : CiakActivity() {
         renderInfo(s)
         renderDeck(s)
         paintExposure(s)
+        // in automatico il contorno si accende e si spegne con la messa a fuoco manuale
+        if (peaking() != peakPainted) paintUnder()
         paintSwitches()
         renderSelector()
         changes?.text = Sony.moments(s.changeList(), names = true).takeLast(6).reversed().joinToString("\n")
@@ -2464,6 +2534,8 @@ class CameraActivity : CiakActivity() {
     private fun source(code: Int): Source? {
         if (code == ZEBRA) return Source("Zebra, solo sul telefono", R.drawable.ic_zebra, Zebra.LEVELS.map { "$it%" },
             Zebra.LEVELS.indexOf(zebraLevel).coerceAtLeast(0), zebraText())
+        if (code == PEAK) return Source("Effetto contorno, livello", R.drawable.ic_peaking, Peaking.Level.entries.map { it.label }, peakLevel.ordinal, peakLevel.label)
+        if (code == PEAK_TINT) return Source("Colore del contorno", R.drawable.ic_palette, Peaking.Tint.entries.map { it.label }, peakTint.ordinal, peakTint.label)
         val s = sony ?: return null
         val p = liveProps(s).find { it.code == code } ?: return null
         val name = Ptp.propNames[code] ?: Ptp.hex(code)
@@ -2537,9 +2609,9 @@ class CameraActivity : CiakActivity() {
         pump()
         if (deckShown) {
             // il righello è sempre aperto: si cambia solo cosa c'è sopra
-            if (code == ZEBRA) deckZebra = true
+            if (code < 0) deckPhone = code
             else if (code != 0) {
-                deckZebra = false
+                deckPhone = 0
                 deckCode = code
                 prefs.edit().putInt("righello", code).apply()
             }
@@ -2612,6 +2684,15 @@ class CameraActivity : CiakActivity() {
                 saveGuides()
             }
             open.forEach { it.value.text = zebraText() }
+            return
+        }
+        if (code == PEAK || code == PEAK_TINT) {
+            val before = Triple(peak, peakLevel, peakTint)
+            if (code == PEAK) peakLevel = Peaking.Level.entries.getOrNull(index) ?: return
+            else peakTint = Peaking.Tint.entries.getOrNull(index) ?: return
+            if (peak == Peaking.Mode.OFF) peak = Peaking.Mode.AUTO
+            if (before != Triple(peak, peakLevel, peakTint)) saveGuides()
+            open.forEach { it.value.text = if (code == PEAK) peakLevel.label else peakTint.label }
             return
         }
         val p = sony?.prop(code) ?: return

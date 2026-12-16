@@ -188,6 +188,7 @@ class LiveView(context: Context) : View(context) {
     private var image: Bitmap? = null
     private var zebra: Bitmap? = null
     private var screen: Bitmap? = null
+    private var edges: Bitmap? = null
     private val wider = RectF()
 
     private val density = resources.displayMetrics.density
@@ -400,11 +401,12 @@ class LiveView(context: Context) : View(context) {
 
     private fun aspect(): Float = image?.let { Anamorphic.aspect(it.width, it.height, squeeze) } ?: (16f / 9f * squeeze)
 
-    fun show(bitmap: Bitmap?, zebra: Bitmap? = null, screen: Bitmap? = null) {
+    fun show(bitmap: Bitmap?, zebra: Bitmap? = null, screen: Bitmap? = null, edges: Bitmap? = null) {
         val before = aspect()
         image = bitmap
         this.zebra = zebra
         this.screen = screen
+        this.edges = edges
         if (aspect() != before) requestLayout()
         invalidate()
     }
@@ -426,6 +428,7 @@ class LiveView(context: Context) : View(context) {
         val top = Magnify.start(height.toFloat(), h, centre.y)
         target.set(left, top, left + w, top + h)
         canvas.drawBitmap(bitmap, null, target, paint)
+        edges?.let { canvas.drawBitmap(it, null, target, paint) }
         drawScreen(canvas, bitmap)
         drawGuides(canvas, w, h)
         drawFocus(canvas)
