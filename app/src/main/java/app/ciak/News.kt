@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-16-8", "16 dicembre 2026", "Due linguette al posto di quattro icone", listOf(
+            "<b>Linee e mirino</b>: un'icona sola. Toccandola si apre una linguetta dove scegli il mirino e le linee (orizzonte o regola dei terzi).",
+            "<b>Contorno e zebra</b>: anche qui un'icona sola, con dentro il contorno, il suo livello e il colore, e la soglia della zebra.",
+            "Quello che scegli si vede subito sul video. La linguetta si chiude toccando fuori.",
+        )),
         Entry("2026-12-16-7", "16 dicembre 2026", "Effetto contorno", listOf(
             "Con le <b>lenti manuali</b> i bordi di quello che è a fuoco si colorano: gira la ghiera dell'obiettivo finché il contorno sta dove vuoi tu.",
             "Il pulsante <b>Contorno</b> ha tre posizioni: <b>Auto</b> (si vede solo con la messa a fuoco manuale), <b>Sì</b> (sempre) e <b>No</b>.",

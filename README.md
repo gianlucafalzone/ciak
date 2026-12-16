@@ -100,8 +100,8 @@ orizzontale (`pin`: l'orientamento resta quello scelto finché il telefono non �
 «Progetti» chiedono prima di fermare (`stopFirst`), e lo schermo resta acceso (FLAG_KEEP_SCREEN_ON), coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione
 coi millesimi (`RecClock`: li conta il telefono, corretto a ogni lettura coi secondi interi di 0xD261), lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
-Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee, mirino, zebra,
-lente e zoom. Lo zoom serve a mettere a fuoco a mano (`Magnify`): 2× e 4× li fa il telefono ingrandendo il JPEG (con due
+Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee e mirino, contorno e zebra,
+lente, zoom e il resto. Le prime due icone aprono una linguetta (`Flap.kt`), qui e in verticale: una riga per voce, quello che si tocca vale subito. Lo zoom serve a mettere a fuoco a mano (`Magnify`): 2× e 4× li fa il telefono ingrandendo il JPEG (con due
 dita fino a 8×), poi ci sono quelli dell'ingranditore della Sony, 0xD254 con SetControlDeviceA (64 bit: i decimi di
 ingrandimento nei 32 alti, poi il punto su 640 × 480, come in libgphoto2), se li dichiara. Da provare sulla A7 IV: se l'immagine dal
 vivo arriva ingrandita, e se funziona mentre registra. In manuale (0x500A = 1) un tocco ingrandisce invece di mettere a fuoco.
@@ -143,6 +143,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Sony.kt` | la sessione con la Sony |
 | `SettingsActivity.kt` | le Impostazioni di Ciak e l'aspetto (grandezza delle scritte, tema) di tutte le schermate |
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
+| `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |
 | `Updater.kt` | l'aggiornamento dalle release di GitHub |
