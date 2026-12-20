@@ -53,6 +53,26 @@ object MovePrefs {
     fun setSubject(store: Store, subject: Subject?) = store.prefs.edit().putString(SUBJECT, subject?.name).apply()
     private const val SUBJECT = "movimentiSoggetto"
 
+    /** Le stelle di un movimento: quelle messe da te, se le hai cambiate, altrimenti quelle consigliate. */
+    fun stars(store: Store, move: Move) = mine(store)[move.id] ?: move.stars
+    fun changed(store: Store, move: Move) = move.id in mine(store)
+    /** [n] null: tornano quelle consigliate. */
+    fun setStars(store: Store, move: Move, n: Int?) {
+        val now = mine(store).filterKeys { it != move.id } + listOfNotNull(n?.takeIf { it != move.stars }?.let { move.id to it })
+        store.prefs.edit().putString(STARS, now.entries.joinToString(",") { "${it.key}:${it.value}" }).apply()
+    }
+    private fun mine(store: Store): Map<String, Int> = store.prefs.getString(STARS, "").orEmpty().split(',')
+        .mapNotNull { e -> e.split(':').takeIf { it.size == 2 }?.let { (id, n) -> n.toIntOrNull()?.takeIf { it in 1..3 }?.let { id to it } } }.toMap()
+    private const val STARS = "movimentiStelle"
+
+    /** Quante stelle almeno, per filtrare l'elenco. */
+    fun least(store: Store) = store.prefs.getInt(LEAST, 1)
+    fun setLeast(store: Store, n: Int) = store.prefs.edit().putInt(LEAST, n).apply()
+    private const val LEAST = "movimentiStelleAlmeno"
+
+    /** Le stelle scritte: piene e vuote. */
+    fun starText(n: Int) = "★".repeat(n) + "☆".repeat(3 - n)
+
     fun wanted(store: Store): List<String> = store.prefs.getString(WANT, "").orEmpty().split(',').filter { Moves.byId(it) != null }
     fun want(store: Store, id: String, on: Boolean) {
         val now = wanted(store).filter { it != id } + listOfNotNull(id.takeIf { on })
@@ -97,10 +117,18 @@ class MovesActivity : CiakActivity() {
             MovePrefs.setSubject(store, Subject.entries.firstOrNull { it.short == label })
             render()
         }
-        val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
+        val least = MovePrefs.least(store)
+        val levels = listOf("Tutti", "★★ e ★★★", "Solo ★★★")
+        body.addView(ui.text("Importanza", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 2).apply { leftMargin = ui.dp(4) })
+        ui.choices(body, levels, levels[least - 1], optional = false) { label ->
+            MovePrefs.setLeast(store, levels.indexOf(label) + 1)
+            render()
+        }
+        val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) && MovePrefs.stars(store, m) >= least }
         val notes = listOfNotNull(
             if (rig == Rig.DRONE) "col drone" else null,
-            subject?.per)
+            subject?.per,
+            if (least > 1) "con almeno ${"★".repeat(least)}" else null)
         if (notes.isNotEmpty())
             body.addView(ui.text("${notes.joinToString(" e ").replaceFirstChar { it.uppercase() }}: ${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}.",
                 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 8).apply { leftMargin = ui.dp(4) })
@@ -110,7 +138,8 @@ class MovesActivity : CiakActivity() {
             wanted.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
         for (part in Part.entries) {
-            val moves = Moves.ALL.filter { it.part == part && shown(it) }
+            // in ogni parte prima i più importanti
+            val moves = Moves.ALL.filter { it.part == part && shown(it) }.sortedByDescending { MovePrefs.stars(store, it) }
             if (moves.isEmpty()) continue
             val card = ui.card(body, part.title)
             card.addView(ui.text(part.subtitle, 13f, ui.color(R.color.muted)), ui.lp(bottom = 4).apply { topMargin = -ui.dp(6) })
@@ -123,7 +152,10 @@ class MovesActivity : CiakActivity() {
         val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10)) }
         row.addView(MoveView.thumb(this, m, 12, rig == Rig.HAND), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
         val texts = ui.column()
-        texts.addView(ui.medium(ui.text(m.name, 15.5f)))
+        val title = ui.row()
+        title.addView(ui.medium(ui.text(m.name, 15.5f)), LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        title.addView(ui.text(MovePrefs.starText(MovePrefs.stars(store, m)), 14f, ui.color(R.color.accent_text)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
+        texts.addView(title, ui.lp())
         texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
         val way = m.way(rig)
         val label = if (m.needsDrone && rig != Rig.DRONE) ui.text("Serve il drone", 12.5f, ui.color(R.color.accent_text), bold = true)
@@ -167,6 +199,7 @@ class MoveActivity : CiakActivity() {
     private lateinit var how: LinearLayout
     private lateinit var want: LinearLayout
     private var rig = Rig.GIMBAL
+    private lateinit var stars: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,6 +226,9 @@ class MoveActivity : CiakActivity() {
         body.addView(stage, ui.lp(bottom = 12))
 
         val what = ui.card(body, "A cosa serve")
+        stars = ui.row()
+        what.addView(stars, ui.lp(bottom = 8))
+        renderStars()
         what.addView(ui.medium(ui.text(move.short, 15f)), ui.lp())
         what.addView(ui.text(move.why, 14.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
         if (move.also.isNotEmpty())
@@ -242,6 +278,25 @@ class MoveActivity : CiakActivity() {
             Rig.DRONE -> listOf(MoveNotes.DRONE_SET, MoveNotes.DRONE_RULES)
         }
         for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+    }
+
+    /** Le stelle: si toccano per cambiarle; se le hai cambiate, si torna a quelle consigliate. */
+    private fun renderStars() {
+        stars.removeAllViews()
+        stars.gravity = android.view.Gravity.CENTER_VERTICAL
+        val n = MovePrefs.stars(store, move)
+        stars.addView(ui.text("Importanza", 13f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(8) })
+        for (i in 1..3) stars.addView(ui.text(if (i <= n) "★" else "☆", 24f, ui.color(R.color.accent_text)).apply {
+            setPadding(ui.dp(3), 0, ui.dp(3), 0)
+            ui.touchable(this, 8)
+            contentDescription = "$i stelle"
+            setOnClickListener { MovePrefs.setStars(store, move, i); renderStars() }
+        })
+        val changed = MovePrefs.changed(store, move)
+        stars.addView(ui.text(if (changed) "le tue · torna a ${MovePrefs.starText(move.stars)}" else "consigliate · tocca per cambiarle",
+            12f, ui.color(R.color.muted)).apply {
+            if (changed) setOnClickListener { MovePrefs.setStars(store, move, null); renderStars() }
+        }, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(10) })
     }
 
     /** Per cosa va bene: nel disegno c'è una persona, ma spesso va bene anche una cosa, un mezzo, un posto. */

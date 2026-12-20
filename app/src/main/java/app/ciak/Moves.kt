@@ -151,6 +151,8 @@ class Move(
     val notes: Notes? get() = MoveNotes.notes[id]
     /** Per cosa va bene: una persona ferma o che si muove, una cosa, un mezzo, un posto. */
     val subjects: Set<Subject> get() = MoveNotes.subjects[id].orEmpty()
+    /** Le stelle consigliate, da 1 a 3. */
+    val stars: Int get() = MoveNotes.stars[id] ?: 2
     /** Si fa davvero solo col drone. */
     val needsDrone: Boolean get() = id in MoveNotes.droneOnly
     fun mmAt(s: Double) = zoom?.invoke(s) ?: mm

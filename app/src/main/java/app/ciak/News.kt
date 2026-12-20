@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-10", "20 dicembre 2026", "Movimenti: le stelle dell'importanza", listOf(
+            "Ogni movimento ha da 1 a 3 stelle: ★★★ quelli di base, che si usano sempre; ★★ quelli utili; ★ gli effetti speciali, belli ma rari.",
+            "Nell'elenco, in ogni parte, i più importanti vengono prima; con «Importanza» puoi vedere solo quelli da ★★★, o da ★★ in su.",
+            "Le stelle sono consigliate, ma puoi cambiarle: nella pagina del movimento tocca le stelle. Per tornare a quelle consigliate tocca «torna a»."
+        )),
         Entry("2026-12-20-9", "20 dicembre 2026", "Movimenti: cosa puoi riprendere", listOf(
             "Ogni movimento dice per cosa va bene: una persona ferma, una persona che si muove, un oggetto o un monumento, un mezzo in movimento (auto, moto, bici, barca), un posto intero.",
             "Nel disegno c'è sempre una persona: quando è ferma, al suo posto spesso va bene anche una cosa; quando cammina, il movimento è fatto per chi si muove, e a volte anche per un'auto.",
