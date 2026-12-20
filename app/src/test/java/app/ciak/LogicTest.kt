@@ -24,14 +24,15 @@ class LogicTest {
             assertTrue(m.id, m.gimbal.steps.isNotEmpty() && m.hand.steps.isNotEmpty() && m.sony.isNotEmpty() && m.mistakes.isNotEmpty())
             assertTrue(m.name, m.name in Choices.movement)
         }
-        assertEquals(setOf(Part.AHEAD, Part.SIDE, Part.DEPTH, Part.HEIGHT), Moves.ALL.map { it.part }.toSet())
+        assertEquals(Part.entries.toSet(), Moves.ALL.map { it.part }.toSet())
+        assertEquals(Choices.movement.size, Choices.movement.toSet().size)
         // il giro: fermo, poi parte e arriva piano, poi fermo
         assertEquals(0.0, Moves.progress(0.05), 0.0)
         assertEquals(1.0, Moves.progress(0.9), 0.0)
         assertEquals(0.4, Moves.progress(Moves.cycleAt(0.4)), 0.001)
         val w = 1600.0
         val h = 900.0
-        fun shot(m: Move, s: Double, p: P3) = Sight.project(m.pose(s), p, m.mm, w, h)
+        fun shot(m: Move, s: Double, p: P3) = Sight.project(m.pose(s), p, m.mmAt(s), w, h)
         fun subject(m: Move, s: Double, z: Double = 1.35) = m.subject(s).at.let { shot(m, s, P3(it.x, it.y, z)) }!!
         fun tall(m: Move, s: Double) = subject(m, s, 0.0)[1] - subject(m, s, 1.75)[1]
         // dietro la fotocamera non si vede
@@ -62,6 +63,29 @@ class LogicTest {
         assertTrue(crane.pose(1.0).at.z > 2 && crane.pose(0.0).at.z < 0.5 && crane.pose(1.0).pitch < -0.2)
         // low mode: rasoterra e guarda in su
         assertTrue(Moves.byId("low")!!.pose(0.5).let { it.at.z < 0.3 && it.pitch > 0 })
+        // zoom: la camera non si muove, il soggetto cresce come la focale
+        val zoom = Moves.byId("zoom")!!
+        assertEquals(zoom.pose(0.0).at, zoom.pose(1.0).at)
+        assertEquals(zoom.mmAt(1.0) / zoom.mmAt(0.0), tall(zoom, 1.0) / tall(zoom, 0.0), 0.05)
+        // dolly zoom: il soggetto resta della stessa grandezza, la casa dietro cresce
+        val vertigo = Moves.byId("dolly-zoom")!!
+        assertEquals(tall(vertigo, 0.0), tall(vertigo, 1.0), tall(vertigo, 0.0) * 0.03)
+        val house = vertigo.extras.first { it.kind == Thing.Kind.HOUSE }
+        fun houseTall(s: Double) = shot(vertigo, s, house.at)!![1] - shot(vertigo, s, house.at + P3(0.0, 0.0, house.height))!![1]
+        assertTrue(houseTall(1.0) > 1.5 * houseTall(0.0))
+        // whip: comincia sul soggetto e finisce sull'altro, quasi tutto in un attimo
+        val whip = Moves.byId("whip")!!
+        assertEquals(w / 2, subject(whip, 0.0)[0], w * 0.02)
+        val other = whip.extras.first { it.kind == Thing.Kind.PERSON }.at
+        assertEquals(w / 2, shot(whip, 1.0, P3(other.x, other.y, 1.4))!![0], w * 0.02)
+        assertTrue(abs(whip.pose(0.4).yaw - whip.pose(0.6).yaw) > 0.9 * abs(whip.pose(0.0).yaw - whip.pose(1.0).yaw))
+        // dutch e vortex: girano sull'asse, uno poco e fermo, l'altro un giro intero
+        assertEquals(0.35, Moves.byId("dutch")!!.pose(1.0).roll, 0.001)
+        assertEquals(2 * Math.PI, Moves.byId("vortex")!!.pose(1.0).roll, 0.001)
+        // la sfocatura: col 50 a f/2 il vicino è molto sfocato, col 16 a f/8 quasi niente
+        assertTrue(Sight.blur(50.0, 2.0, 3.6, 1.1, 1000.0) > 15)
+        assertTrue(Sight.blur(16.0, 8.0, 3.0, 1.0, 1000.0) < 2)
+        assertEquals(0.0, Sight.blur(50.0, 2.0, 3.6, 3.6, 1000.0), 0.0)
     }
 
     private fun near(expected: String, actual: LocalTime?, minutes: Int = 3) {

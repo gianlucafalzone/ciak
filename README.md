@@ -128,10 +128,14 @@ Sony (SSH, dal firmware 2.00) non è ancora fatta: va spenta, e col punto di acc
 Sulla A7 IV il menu è Rete › Cnct./Remote Sht. › Remote Shoot Function (Remote Shooting, Pairing, Wi-Fi Direct Info.)
 e Rete › Network Option › Access Authen. Settings. Da provare.
 
-I movimenti di ripresa (push-in, orbit, reveal, crane…) sono una sezione a parte, dalla pagina iniziale e dalla ripresa:
-`Moves` li elenca con le istruzioni col gimbal e a mano, e per il disegno una scena in metri (soggetto, alberi, colonne,
-montagne lontane) con la posa della Sony da 0 a 1. `MoveView` la disegna dall'alto (o di lato, per l'altezza) e come la
-vede l'obiettivo, con la prospettiva vera (`Sight`: 36 mm di sensore, 16:9), e la ripete; si ferma toccandola.
+I movimenti di ripresa sono una sezione a parte, dalla pagina iniziale e dalla ripresa, divisa nelle parti classiche
+(`Part`: panoramiche, carrellate, verticali e aerei, camera a mano e gimbal, ottici). `Moves` li elenca con le istruzioni
+col gimbal e a mano, e per il disegno una scena in metri (soggetto, persone, alberi, case, un paese, montagne, nuvole,
+erba) con la posa della Sony da 0 a 1: posizione, direzione, inclinazione e rollio, più la focale (`zoom`, per zoom e
+dolly zoom), il mosso (`blur`) e il tremolio a mano (`shake`). `MoveView` la disegna dall'alto, di lato o da dietro
+(`Diagram`, il rollio per dutch e vortex) e come la vede l'obiettivo, con la prospettiva vera (`Sight`: 36 mm di
+sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calcolato da focale, diaframma e fuoco;
+la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano» è una preferenza (`MovePrefs`).
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 

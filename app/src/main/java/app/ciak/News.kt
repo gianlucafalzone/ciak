@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-3", "20 dicembre 2026", "Movimenti: più numerosi e più realistici", listOf(
+            "Le parti ora sono quelle classiche: <b>Panoramiche</b>, <b>Carrellate</b>, <b>Verticali e aerei</b>, <b>Camera a mano e gimbal</b>, <b>Ottici</b>.",
+            "Nuovi movimenti: panoramica, panoramica verticale, whip pan, dutch angle, vortex, carrellata a mano, slide, push-in e tilt, camera car, boom, high mode, aerea col drone, spin, a spalla, zoom e dolly zoom.",
+            "I disegni sono più realistici: sole, ombre, erba, case e alberi, la foschia in lontananza, lo sfocato dell'obiettivo e il mosso nel whip pan.",
+            "In alto scegli <b>Col gimbal</b> o <b>A mano</b>: a mano il disegno trema come la camera in mano. Per le rotazioni c'è il disegno visto da dietro.",
+        )),
         Entry("2026-12-20-2", "20 dicembre 2026", "Movimenti di ripresa", listOf(
             "Nella pagina iniziale c'è la nuova sezione <b>Movimenti di ripresa</b>, divisa in parti: avanti e indietro, di lato e attorno, profondità, in alto e in basso.",
             "Ci sono push-in, pull-out, follow, lead, tracking, orbit, reveal, parallax, crane e low mode. Ognuno ha un <b>disegno che si muove</b>: sopra la scena dall'alto, con te e il soggetto, sotto quello che vede la Sony con quell'obiettivo.",

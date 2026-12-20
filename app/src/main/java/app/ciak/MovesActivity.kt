@@ -4,11 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -35,6 +37,7 @@ object MovePrefs {
 
     fun gimbal(store: Store) = store.prefs.getString(MODE, "gimbal") != "mano"
     fun setGimbal(store: Store, on: Boolean) = store.prefs.edit().putString(MODE, if (on) "gimbal" else "mano").apply()
+
     fun wanted(store: Store): List<String> = store.prefs.getString(WANT, "").orEmpty().split(',').filter { Moves.byId(it) != null }
     fun want(store: Store, id: String, on: Boolean) {
         val now = wanted(store).filter { it != id } + listOfNotNull(id.takeIf { on })
@@ -45,7 +48,7 @@ object MovePrefs {
     const val WITHOUT = "A mano"
 }
 
-/** I movimenti di ripresa, divisi in parti; in cima quelli segnati «da provare». */
+/** I movimenti di ripresa, divisi in parti; in cima quelli segnati «da provare». Col gimbal o a mano vale per tutti. */
 class MovesActivity : CiakActivity() {
 
     private lateinit var ui: Ui
@@ -87,7 +90,7 @@ class MovesActivity : CiakActivity() {
     private fun row(parent: LinearLayout, m: Move, gimbal: Boolean, divider: Boolean) {
         if (divider) parent.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1).apply { leftMargin = ui.dp(124) })
         val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10)) }
-        row.addView(MoveView.thumb(this, m, 12), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
+        row.addView(MoveView.thumb(this, m, 12, !gimbal), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
         val texts = ui.column()
         texts.addView(ui.medium(ui.text(m.name, 15.5f)))
         texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
@@ -113,7 +116,10 @@ class MovesActivity : CiakActivity() {
     }
 }
 
-/** Un movimento: il disegno che si muove, a cosa serve, come si fa (col gimbal o a mano), la Sony, gli errori. */
+/**
+ * Un movimento: il disegno che si muove, a cosa serve, come si fa (col gimbal o a mano: a mano il video trema un po'),
+ * la Sony, gli errori.
+ */
 class MoveActivity : CiakActivity() {
 
     companion object {
@@ -124,8 +130,10 @@ class MoveActivity : CiakActivity() {
     private lateinit var ui: Ui
     private lateinit var store: Store
     private lateinit var move: Move
+    private lateinit var view: MoveView
     private lateinit var how: LinearLayout
     private lateinit var want: LinearLayout
+    private var gimbal = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -135,6 +143,7 @@ class MoveActivity : CiakActivity() {
             finish()
             return
         }
+        gimbal = MovePrefs.gimbal(store)
         val page = ui.page(move.name, move.italian)
         val body = page.body
 
@@ -143,7 +152,8 @@ class MoveActivity : CiakActivity() {
                 .apply { cornerRadius = ui.dpf(22f) }
             setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
         }
-        stage.addView(MoveView(this, move, full = true), ui.lp())
+        view = MoveView(this, move, full = true).apply { handheld = !gimbal }
+        stage.addView(view, ui.lp())
         stage.addView(ui.text("Tocca per fermare, trascina di lato per andare avanti e indietro.", 12f, ui.color(R.color.on_header_muted)),
             ui.lp(top = 8).apply { leftMargin = ui.dp(4) })
         body.addView(stage, ui.lp(bottom = 12))
@@ -153,9 +163,10 @@ class MoveActivity : CiakActivity() {
         what.addView(ui.text(move.why, 14.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
 
         val card = ui.card(body, "Come si fa")
-        ui.choices(card, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (MovePrefs.gimbal(store)) MovePrefs.WITH else MovePrefs.WITHOUT,
-            optional = false) {
-            MovePrefs.setGimbal(store, it == MovePrefs.WITH)
+        ui.choices(card, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT, optional = false) {
+            gimbal = it == MovePrefs.WITH
+            MovePrefs.setGimbal(store, gimbal)
+            view.handheld = !gimbal
             renderHow()
         }
         how = ui.column()
@@ -172,13 +183,14 @@ class MoveActivity : CiakActivity() {
 
     private fun renderHow() {
         how.removeAllViews()
-        val gimbal = MovePrefs.gimbal(store)
         val way = move.way(gimbal)
         how.addView(ui.text("Difficoltà ${if (gimbal) "col gimbal" else "a mano"}: ${way.level.label}", 13f,
             MovesActivity.levelColor(ui, way.level), bold = true), ui.lp(bottom = 12))
         way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
-        if (gimbal) how.addView(ui.text("I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
-            "PTF anche l'inclinazione, Lock tiene ferma la direzione.", 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 4))
+        how.addView(ui.text(if (gimbal) "I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
+            "PTF anche l'inclinazione, Lock tiene ferma la direzione."
+            else "Nel disegno, a mano, l'immagine trema un po': è quello che succede davvero, anche con lo SteadyShot.",
+            12.5f, ui.color(R.color.muted)), ui.lp(bottom = 4))
     }
 
     private fun bullets(card: LinearLayout, items: List<String>) {
@@ -200,24 +212,27 @@ class MoveActivity : CiakActivity() {
 }
 
 /**
- * Il disegno di un movimento, che si ripete: sopra la scena dall'alto (o di lato, per l'altezza) con la Sony, il soggetto
- * e il percorso; sotto quello che vede la Sony, calcolato con la prospettiva dell'obiettivo ([Sight]). [full] false:
- * solo quello che vede, piccolo, per gli elenchi.
+ * Il disegno di un movimento, che si ripete: sopra la scena dall'alto (di lato per l'altezza, da dietro per la rotazione
+ * sull'asse) con la Sony, il soggetto e il percorso; sotto quello che vede la Sony, calcolato con la prospettiva
+ * dell'obiettivo ([Sight]): sole e foschia, ombre, l'erba che corre, la sfocatura del diaframma, il mosso e, a mano
+ * ([handheld]), il tremolio. [full] false: solo quello che vede, piccolo e più semplice, per gli elenchi.
  */
 class MoveView(context: Context, private val move: Move, private val full: Boolean) : View(context) {
 
     companion object {
-        private const val SKY_TOP = 0xFF7FB2E5.toInt()
-        private const val SKY_LOW = 0xFFDCE9F2.toInt()
-        private const val GROUND_FAR = 0xFFAFC4A2.toInt()
-        private const val GROUND_NEAR = 0xFF5F8A50.toInt()
+        private const val SKY_TOP = 0xFF3F78BD.toInt()
+        private const val SKY_LOW = 0xFFCFE2EF.toInt()
+        private const val HAZE = 0xFFC6D8E4.toInt()
+        private const val GROUND_FAR = 0xFF94AE80.toInt()
+        private const val GROUND_NEAR = 0xFF46703A.toInt()
         private const val CAMERA = 0xFF3DA9FF.toInt()
         private const val SUBJECT = 0xFFFF7A59.toInt()
         private const val PLAN = 0xFF111A27.toInt()
         private const val GAP = 10
 
         /** Il disegno piccolo, con gli angoli tondi. */
-        fun thumb(context: Context, move: Move, radius: Int): MoveView = MoveView(context, move, false).apply {
+        fun thumb(context: Context, move: Move, radius: Int, shaky: Boolean = false): MoveView = MoveView(context, move, false).apply {
+            handheld = shaky
             background = GradientDrawable().apply {
                 setColor(SKY_LOW)
                 cornerRadius = radius * resources.displayMetrics.density
@@ -225,12 +240,26 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             clipToOutline = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+
+        private fun mix(a: Int, b: Int, k: Double): Int {
+            val t = k.coerceIn(0.0, 1.0)
+            fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) + ((b shr shift) and 0xFF) * t).toInt()
+            return (a and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
+
+        private fun alpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
     }
 
     private val density = resources.displayMetrics.density
     private var start = SystemClock.uptimeMillis()
     /** Fermo a questo punto del movimento (0–1), o null se corre. */
     var held: Double? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+    /** A mano: l'immagine trema un po'. */
+    var handheld = false
         set(value) {
             field = value
             invalidate()
@@ -244,6 +273,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
     private val path = Path()
     private val seen = Rect()
+    private val blurs = HashMap<Int, BlurMaskFilter>()
+    /** La foschia della cosa che si sta disegnando (0–1) e da che parte arriva il sole (+1 da destra). */
+    private var haze = 0.0
+    private var lit = 1f
+    /** La focale adesso: cambia con lo zoom. */
+    private var lens = move.mm
 
     init {
         if (full) {
@@ -267,11 +302,16 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     override fun onDraw(canvas: Canvas) {
         val s = progress()
+        lens = move.mmAt(s)
         val w = width.toFloat()
         if (full) {
             val top = planHeight(width).toFloat()
             val area = RectF(0f, 0f, w, top)
-            if (move.side) side(canvas, area, s) else plan(canvas, area, s)
+            when (move.diagram) {
+                Diagram.TOP -> plan(canvas, area, s)
+                Diagram.SIDE -> side(canvas, area, s)
+                Diagram.BACK -> back(canvas, area, s)
+            }
             frame(canvas, RectF(0f, top + dp(GAP.toFloat()), w, height.toFloat()), s)
         } else {
             frame(canvas, RectF(0f, 0f, w, height.toFloat()), s)
@@ -315,6 +355,23 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         return true
     }
 
+    /**
+     * Dove sta davvero la camera: a mano trema un po' (rotazioni piccole e lente, che lo SteadyShot non toglie tutte);
+     * camminando va su e giù a ogni passo, anche col gimbal, che toglie solo le rotazioni.
+     */
+    private fun shaken(s: Double): Pose {
+        val pose = move.pose(s)
+        if (held != null) return pose
+        val t = SystemClock.uptimeMillis() / 1000.0
+        val walking = s > 0.0 && s < 1.0 && (move.pose((s + 0.01).coerceAtMost(1.0)).at - move.pose((s - 0.01).coerceAtLeast(0.0)).at).length() > 0.02
+        val step = if (walking) sin(t * 2 * PI * 1.8) * (if (handheld) 0.018 else 0.008) else 0.0
+        if (!handheld) return pose.copy(at = pose.at + P3(0.0, 0.0, step))
+        val k = (if (walking) 1.6 else 1.0) * move.shake
+        fun wave(a: Double, b: Double, c: Double) = (0.6 * sin(t * a + c) + 0.4 * sin(t * b + 2 * c)) * k
+        return Pose(pose.at + P3(0.0, 0.0, step), pose.yaw + 0.0045 * wave(4.1, 9.7, 0.3), pose.pitch + 0.0040 * wave(5.3, 11.9, 1.7),
+            pose.roll + 0.0055 * wave(3.1, 7.3, 2.9))
+    }
+
     // ---- quello che vede la Sony
 
     private fun frame(canvas: Canvas, r: RectF, s: Double) {
@@ -322,197 +379,346 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.translate(r.left, r.top)
         val w = r.width().toDouble()
         val h = r.height().toDouble()
-        if (full) {
-            path.reset()
-            path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), dp(12f), dp(12f), Path.Direction.CW)
-            canvas.clipPath(path)
+        path.reset()
+        path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), if (full) dp(12f) else 0f, if (full) dp(12f) else 0f, Path.Direction.CW)
+        canvas.clipPath(path)
+        val pose = shaken(s)
+        scene(canvas, pose, s, w, h)
+        // il mosso: le rotazioni velocissime lasciano la scia
+        if (move.blur) {
+            val speed = abs(move.pose((s + 0.01).coerceAtMost(1.0)).yaw - move.pose((s - 0.01).coerceAtLeast(0.0)).yaw)
+            if (speed > 0.05) for (i in 1..4) {
+                val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 70)
+                val earlier = (s - i * 0.012).coerceAtLeast(0.0)
+                scene(canvas, move.pose(earlier), earlier, w, h)
+                canvas.restoreToCount(layer)
+            }
         }
-        val pose = move.pose(s)
-        val mm = move.mm
-        val f = Sight.focal(mm, w)
-        val horizon = Sight.horizon(pose, mm, w, h).toFloat()
-        val wf = w.toFloat()
-        val hf = h.toFloat()
+        // l'obiettivo scurisce un po' gli angoli
+        paint.shader = RadialGradient(w.toFloat() / 2, h.toFloat() / 2, (w * 0.62).toFloat(), intArrayOf(0, 0, 0x55000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
         paint.style = Paint.Style.FILL
-        if (horizon > 0) {
-            paint.shader = LinearGradient(0f, min(0f, horizon - 1), 0f, horizon, SKY_TOP, SKY_LOW, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, wf, min(horizon, hf), paint)
-        }
-        if (horizon < hf) {
-            paint.shader = LinearGradient(0f, horizon, 0f, max(hf, horizon + 1), GROUND_FAR, GROUND_NEAR, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, max(horizon, 0f), wf, hf, paint)
-        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         paint.shader = null
-
-        // il terreno a quadretti: fa vedere il movimento
-        stroke.color = 0x2E1F3A16
-        stroke.strokeWidth = max(1f, dp(0.8f))
-        val step = 2.0
-        val cx = Math.round(pose.at.x / step) * step
-        val cy = Math.round(pose.at.y / step) * step
-        val reach = 40.0
-        var k = -reach
-        while (k <= reach) {
-            ground(canvas, pose, f, w, h, P3(cx + k, cy - reach), P3(cx + k, cy + reach))
-            ground(canvas, pose, f, w, h, P3(cx - reach, cy + k), P3(cx + reach, cy + k))
-            k += step
-        }
-
-        val things = move.things(s).mapNotNull { t -> Sight.local(pose, t.at).z.takeIf { it > Sight.NEAR }?.let { t to it } }
-            .sortedByDescending { it.second }
-        for ((t, depth) in things) thing(canvas, pose, t, depth, w, h)
-
         if (full) {
-            label(canvas, "COSA VEDE LA SONY · ${mm.toInt()} mm", dp(10f), dp(10f), dark = true)
+            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}", dp(10f), dp(10f), dark = true)
             paint.color = 0x66000000
-            canvas.drawRect(0f, hf - dp(3f), wf, hf, paint)
+            canvas.drawRect(0f, h.toFloat() - dp(3f), w.toFloat(), h.toFloat(), paint)
             paint.color = CAMERA
-            canvas.drawRect(0f, hf - dp(3f), (wf * s).toFloat(), hf, paint)
+            canvas.drawRect(0f, h.toFloat() - dp(3f), (w * s).toFloat(), h.toFloat(), paint)
         }
         canvas.restore()
     }
 
-    /** Una riga del terreno, tagliata dove passa dietro l'obiettivo. */
-    private fun ground(canvas: Canvas, pose: Pose, f: Double, w: Double, h: Double, a: P3, b: P3) {
-        var p = Sight.local(pose, a)
-        var q = Sight.local(pose, b)
-        val near = Sight.NEAR + 0.02
-        if (p.z < near && q.z < near) return
-        if (p.z < near) p = cut(p, q, near) else if (q.z < near) q = cut(q, p, near)
-        canvas.drawLine((w / 2 + f * p.x / p.z).toFloat(), (h / 2 - f * p.y / p.z).toFloat(),
-            (w / 2 + f * q.x / q.z).toFloat(), (h / 2 - f * q.y / q.z).toFloat(), stroke)
+    private fun aperture() = move.aperture.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
+
+    /** Tutta la scena da [pose]: il roll gira l'immagine, per questo cielo e prato vanno oltre i bordi. */
+    private fun scene(canvas: Canvas, pose: Pose, s: Double, w: Double, h: Double) {
+        canvas.save()
+        if (pose.roll != 0.0) canvas.rotate(-Math.toDegrees(pose.roll).toFloat(), (w / 2).toFloat(), (h / 2).toFloat())
+        val mm = lens
+        val f = Sight.focal(mm, w)
+        val horizon = Sight.horizon(pose, mm, w, h).toFloat()
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val big = (w + h).toFloat()
+        lit = if (Sight.SUN.dot(pose.right) > 0) 1f else -1f
+        paint.style = Paint.Style.FILL
+        paint.maskFilter = null
+        // il cielo, più chiaro verso l'orizzonte, e il sole se è davanti
+        paint.shader = LinearGradient(0f, horizon - hf * 0.9f, 0f, horizon, SKY_TOP, SKY_LOW, Shader.TileMode.CLAMP)
+        canvas.drawRect(-big, -big, wf + big, horizon, paint)
+        Sight.project(pose, pose.at + Sight.SUN * 1000.0, mm, w, h)?.let { sun ->
+            val x = sun[0].toFloat()
+            val y = sun[1].toFloat()
+            paint.shader = RadialGradient(x, y, (w * 0.45).toFloat(), intArrayOf(0xCCFFF6DD.toInt(), 0x44FFE8B8, 0), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, (w * 0.45).toFloat(), paint)
+            paint.shader = null
+            paint.color = 0xFFFFFBEF.toInt()
+            canvas.drawCircle(x, y, (w * 0.018).toFloat(), paint)
+        }
+        // il prato
+        paint.shader = LinearGradient(0f, horizon, 0f, horizon + hf, GROUND_FAR, GROUND_NEAR, Shader.TileMode.CLAMP)
+        canvas.drawRect(-big, horizon, wf + big, hf + big, paint)
+        paint.shader = null
+        for (t in Moves.ground) if (t.patch) patch(canvas, pose, t, w, h)
+        if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
+
+        val things = move.things(s)
+            .mapNotNull { t -> Sight.local(pose, t.at).z.takeIf { it > Sight.NEAR }?.let { t to it } }
+            .sortedByDescending { it.second }
+        // le ombre per terra, sotto tutto
+        for ((t, depth) in things) if (depth < 45) shadow(canvas, pose, t, w, h)
+        val subject = things.firstOrNull { it.first.kind == Thing.Kind.SUBJECT }?.second ?: 3.0
+        for ((t, depth) in things) {
+            haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth)
+            // la sfocatura: il fuoco è sul soggetto
+            val soft = if (full && t.kind != Thing.Kind.CLOUD) (Sight.blur(mm, move.aperture, subject, depth, w) / 2).coerceAtMost(w * 0.02) else 0.0
+            val filter = if (soft > 0.7) blurOf(soft.toFloat()) else null
+            paint.maskFilter = filter
+            stroke.maskFilter = filter
+            thing(canvas, pose, t, depth, w, h)
+            paint.maskFilter = null
+            stroke.maskFilter = null
+        }
+        canvas.restore()
     }
 
-    private fun cut(behind: P3, front: P3, near: Double): P3 = behind + (front - behind) * ((near - behind.z) / (front.z - behind.z))
+    private fun blurOf(radius: Float): BlurMaskFilter {
+        val key = (radius * 2).toInt().coerceAtLeast(1)
+        return blurs.getOrPut(key) { BlurMaskFilter(key / 2f, BlurMaskFilter.Blur.NORMAL) }
+    }
+
+    private fun tint(c: Int) = mix(c, HAZE, haze)
+
+    /** Una macchia del prato: un'ellisse per terra, vista in prospettiva. */
+    private fun patch(canvas: Canvas, pose: Pose, t: Tuft, w: Double, h: Double) {
+        path.reset()
+        for (i in 0 until 10) {
+            val a = i * PI / 5
+            val p = Sight.project(pose, t.at + P3(cos(a) * t.size, sin(a) * t.size * 0.7), lens, w, h) ?: return
+            if (i == 0) path.moveTo(p[0].toFloat(), p[1].toFloat()) else path.lineTo(p[0].toFloat(), p[1].toFloat())
+        }
+        path.close()
+        paint.color = if (t.tone > 0.5) 0x1A1E3A12 else 0x14E8F0C0
+        canvas.drawPath(path, paint)
+    }
+
+    /** Un ciuffo d'erba: qualche filo verso l'alto, più piccolo e chiaro lontano. */
+    private fun tuft(canvas: Canvas, pose: Pose, t: Tuft, f: Double, w: Double, h: Double) {
+        val p = Sight.project(pose, t.at, lens, w, h) ?: return
+        if (p[2] > 18) return
+        val size = (t.size * f / p[2]).toFloat()
+        if (size < 1.5f) return
+        val x = p[0].toFloat()
+        val y = p[1].toFloat()
+        if (x < -size || x > w + size || y < -size || y > h + size * 2) return
+        stroke.color = mix(if (t.tone > 0.5) 0xFF355E2A.toInt() else 0xFF6E9852.toInt(), GROUND_FAR, p[2] / 22)
+        stroke.strokeWidth = max(1f, size * 0.12f)
+        canvas.drawLine(x, y, x - size * 0.35f, y - size, stroke)
+        canvas.drawLine(x, y, x + size * 0.05f, y - size * 1.2f, stroke)
+        canvas.drawLine(x, y, x + size * 0.4f, y - size * 0.85f, stroke)
+    }
+
+    /** L'ombra per terra, lunga dalla parte opposta al sole. */
+    private fun shadow(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        if (t.kind == Thing.Kind.MOUNTAIN || t.kind == Thing.Kind.CLOUD) return
+        val away = P3(-Sight.SUN.x, -Sight.SUN.y).let { it * (1 / it.length()) }
+        val across = P3(-away.y, away.x)
+        val long = t.height * 0.55
+        val wide = max(t.width * 0.5, 0.15)
+        val center = t.at + away * long
+        path.reset()
+        for (i in 0 until 12) {
+            val a = i * PI / 6
+            val p = Sight.project(pose, center + away * (cos(a) * long) + across * (sin(a) * wide), lens, w, h) ?: return
+            if (i == 0) path.moveTo(p[0].toFloat(), p[1].toFloat()) else path.lineTo(p[0].toFloat(), p[1].toFloat())
+        }
+        path.close()
+        paint.color = 0x30101C0A
+        paint.maskFilter = if (full) blurOf(3f) else null
+        canvas.drawPath(path, paint)
+        paint.maskFilter = null
+    }
 
     private fun thing(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
-        val base = Sight.project(pose, t.at, move.mm, w, h) ?: return
-        val top = Sight.project(pose, t.at + P3(0.0, 0.0, t.height), move.mm, w, h) ?: return
-        val k = (Sight.focal(move.mm, w) / depth).toFloat()
+        val base = Sight.project(pose, t.at, lens, w, h) ?: return
+        val top = Sight.project(pose, t.at + P3(0.0, 0.0, t.height), lens, w, h) ?: return
+        val k = (Sight.focal(lens, w) / depth).toFloat()
         val bx = base[0].toFloat()
         val by = base[1].toFloat()
         val tx = top[0].toFloat()
         val ty = top[1].toFloat()
         val tall = by - ty
         val half = (t.width / 2).toFloat() * k
-        // troppo piccolo o fuori: niente
-        if (half < 0.3f && t.kind != Thing.Kind.MOUNTAIN) return
-        if (max(bx, tx) + half < -w || min(bx, tx) - half > 2 * w) return
+        if (half < 0.3f && t.kind != Thing.Kind.MOUNTAIN && t.kind != Thing.Kind.CLOUD) return
+        val reach = (w + h).toFloat()
+        if (max(bx, tx) + half < -reach || min(bx, tx) - half > w + reach) return
         paint.style = Paint.Style.FILL
         paint.shader = null
         when (t.kind) {
             Thing.Kind.MOUNTAIN -> {
                 val right = pose.right
-                fun at(side: Double, up: Double) = Sight.project(pose, t.at + right * (side * t.width) + P3(0.0, 0.0, up * t.height), move.mm, w, h)
-                val points = listOf(at(-0.5, 0.0), at(-0.22, 0.55), at(0.05, 1.0), at(0.3, 0.68), at(0.5, 0.0))
+                fun at(side: Double, up: Double) = Sight.project(pose, t.at + right * (side * t.width) + P3(0.0, 0.0, up * t.height), lens, w, h)
+                val points = listOf(at(-0.5, 0.0), at(-0.22, 0.55), at(-0.1, 0.62), at(0.05, 1.0), at(0.18, 0.8), at(0.3, 0.68), at(0.5, 0.0))
                 if (points.any { it == null }) return
                 path.reset()
                 points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p!![0].toFloat(), p[1].toFloat()) else path.lineTo(p!![0].toFloat(), p[1].toFloat()) }
                 path.close()
-                paint.color = if ((t.at.x * 7 + t.at.y).toInt() % 2 == 0) 0xFF8FA7C0.toInt() else 0xFF9DB2C8.toInt()
+                paint.color = tint(if ((t.at.x * 7 + t.at.y).toInt() % 2 == 0) 0xFF6F89A6.toInt() else 0xFF7C93AD.toInt())
                 canvas.drawPath(path, paint)
+                // la neve in cima
+                val snow = listOf(at(-0.1, 0.8), at(0.05, 1.0), at(0.14, 0.84), at(0.03, 0.88))
+                if (snow.all { it != null }) {
+                    path.reset()
+                    snow.forEachIndexed { i, p -> if (i == 0) path.moveTo(p!![0].toFloat(), p[1].toFloat()) else path.lineTo(p!![0].toFloat(), p[1].toFloat()) }
+                    path.close()
+                    paint.color = tint(0xFFEFF4F8.toInt())
+                    canvas.drawPath(path, paint)
+                }
+            }
+            Thing.Kind.CLOUD -> {
+                paint.maskFilter = blurOf(max(1.5f, half * 0.12f))
+                paint.color = 0xD9FFFFFF.toInt()
+                val cy = (by + ty) / 2
+                for ((dx, dy, r) in listOf(Triple(-0.5f, 0.1f, 0.32f), Triple(-0.15f, -0.15f, 0.42f), Triple(0.25f, -0.05f, 0.36f), Triple(0.55f, 0.12f, 0.26f)))
+                    canvas.drawOval(bx + dx * half * 2 - r * half, cy + dy * tall - r * tall, bx + dx * half * 2 + r * half, cy + dy * tall + r * tall * 0.8f, paint)
+                paint.maskFilter = null
             }
             Thing.Kind.TREE -> {
-                shadow(canvas, bx, by, half * 0.8f)
-                paint.color = 0xFF6B4A33.toInt()
-                val trunk = max(1f, half * 0.16f)
-                canvas.drawRect(bx - trunk, by - tall * 0.5f, bx + trunk, by, paint)
-                paint.color = 0xFF2F6B3F.toInt()
-                val cy = by - tall * 0.64f
-                canvas.drawOval(tx - half, cy - tall * 0.36f, tx + half, cy + tall * 0.3f, paint)
-                paint.color = 0xFF3C7F4C.toInt()
-                canvas.drawOval(tx - half * 0.7f, cy - tall * 0.34f, tx + half * 0.45f, cy + tall * 0.05f, paint)
+                // il tronco, più stretto in alto
+                paint.color = tint(0xFF5C4130.toInt())
+                val trunk = max(1f, half * 0.13f)
+                path.reset()
+                path.moveTo(bx - trunk, by)
+                path.lineTo((bx + tx) / 2 - trunk * 0.6f, by - tall * 0.55f)
+                path.lineTo((bx + tx) / 2 + trunk * 0.6f, by - tall * 0.55f)
+                path.lineTo(bx + trunk, by)
+                path.close()
+                canvas.drawPath(path, paint)
+                // la chioma: tante palle, scure sotto e chiare dalla parte del sole
+                val cx = tx
+                val cy = by - tall * 0.66f
+                val blobs = listOf(
+                    floatArrayOf(-0.45f, 0.12f, 0.55f), floatArrayOf(0.45f, 0.1f, 0.55f), floatArrayOf(0f, 0.2f, 0.6f),
+                    floatArrayOf(-0.25f, -0.25f, 0.55f), floatArrayOf(0.25f, -0.3f, 0.55f), floatArrayOf(0f, -0.5f, 0.45f))
+                paint.color = tint(0xFF24502F.toInt())
+                for (b in blobs) canvas.drawCircle(cx + b[0] * half, cy + b[1] * tall * 0.4f, b[2] * half * 1.05f, paint)
+                paint.color = tint(0xFF2F6B3B.toInt())
+                for (b in blobs) canvas.drawCircle(cx + b[0] * half + lit * half * 0.08f, cy + b[1] * tall * 0.4f - half * 0.06f, b[2] * half * 0.88f, paint)
+                paint.color = tint(0xFF4A8A4C.toInt())
+                for (b in blobs.take(5)) canvas.drawCircle(cx + b[0] * half + lit * half * 0.2f, cy + b[1] * tall * 0.4f - half * 0.16f, b[2] * half * 0.45f, paint)
             }
-            Thing.Kind.COLUMN -> {
-                paint.color = 0xFF5A606C.toInt()
-                canvas.drawRect(bx - half, ty, bx + half, by, paint)
-                paint.color = 0xFF474C57.toInt()
-                canvas.drawRect(bx + half * 0.35f, ty, bx + half, by, paint)
-                paint.color = 0xFF6C7381.toInt()
-                canvas.drawRect(bx - half, ty, bx - half * 0.6f, by, paint)
+            Thing.Kind.COLUMN, Thing.Kind.WALL -> {
+                val wall = t.kind == Thing.Kind.WALL
+                paint.color = tint(if (wall) (if ((t.at.y * 2).toInt() % 2 == 0) 0xFFA0644A.toInt() else 0xFF99604A.toInt()) else 0xFF8C8F96.toInt())
+                canvas.drawRect(bx - half, ty, bx + half * 1.02f, by, paint)
+                // l'ombra da una parte e la luce dall'altra
+                paint.color = alpha(0xFF000000.toInt(), 0x40)
+                if (lit > 0) canvas.drawRect(bx - half, ty, bx - half * 0.4f, by, paint) else canvas.drawRect(bx + half * 0.4f, ty, bx + half, by, paint)
+                if (wall) {
+                    stroke.color = tint(0xFFC9B8A6.toInt())
+                    stroke.strokeWidth = max(1f, k * 0.015f)
+                    var z = 0.16f
+                    while (z < 1f) { canvas.drawLine(bx - half, by - tall * z, bx + half, by - tall * z, stroke); z += 0.14f }
+                } else {
+                    paint.color = alpha(0xFFFFFFFF.toInt(), 0x30)
+                    canvas.drawRect(bx - half, ty, bx + half, ty + max(2f, tall * 0.04f), paint)
+                }
             }
             Thing.Kind.POLE -> {
-                paint.color = 0xFF3B414C.toInt()
+                paint.color = tint(0xFF3B414C.toInt())
                 canvas.drawRect(bx - max(1f, half), ty, bx + max(1f, half), by, paint)
                 canvas.drawRect(tx - half * 3, ty, tx + half * 3, ty + max(2f, half * 1.6f), paint)
+                paint.color = alpha(0xFFFFF3C8.toInt(), 0xCC)
+                canvas.drawRect(tx - half * 2.4f, ty + max(2f, half * 1.6f), tx + half * 2.4f, ty + max(3f, half * 2.2f), paint)
             }
             Thing.Kind.BUSH -> {
-                shadow(canvas, bx, by, half)
-                paint.color = 0xFF3E7A45.toInt()
+                paint.color = tint(0xFF2E5E35.toInt())
                 canvas.drawOval(bx - half, by - tall, bx + half, by + tall * 0.08f, paint)
-                paint.color = 0xFF4E8C52.toInt()
-                canvas.drawOval(bx - half * 0.7f, by - tall * 0.95f, bx + half * 0.3f, by - tall * 0.35f, paint)
+                paint.color = tint(0xFF3F7A45.toInt())
+                canvas.drawOval(bx - half * 0.8f + lit * half * 0.1f, by - tall * 0.98f, bx + half * 0.6f + lit * half * 0.1f, by - tall * 0.25f, paint)
+                paint.color = tint(0xFF5A9654.toInt())
+                canvas.drawOval(bx + lit * half * 0.25f - half * 0.3f, by - tall * 0.9f, bx + lit * half * 0.25f + half * 0.2f, by - tall * 0.55f, paint)
             }
             Thing.Kind.PLANT -> {
-                stroke.color = 0xFF3F7A3A.toInt()
-                stroke.strokeWidth = max(1f, half * 0.18f)
-                for (i in -2..2) canvas.drawLine(bx + i * half * 0.25f, by, tx + i * half * 0.9f, ty + abs(i) * tall * 0.12f, stroke)
-                stroke.color = 0x2E1F3A16
-                stroke.strokeWidth = max(1f, dp(0.8f))
+                stroke.strokeCap = Paint.Cap.ROUND
+                for (i in -3..3) {
+                    stroke.color = tint(if (i % 2 == 0) 0xFF3F7A3A.toInt() else 0xFF5B8F44.toInt())
+                    stroke.strokeWidth = max(1f, half * 0.14f)
+                    canvas.drawLine(bx + i * half * 0.18f, by, tx + i * half * 0.75f, ty + abs(i) * tall * 0.1f, stroke)
+                }
+                stroke.strokeCap = Paint.Cap.BUTT
             }
             Thing.Kind.HOUSE -> {
                 val wall = by - tall * 0.62f
-                paint.color = 0xFFD9CBB5.toInt()
+                paint.color = tint(0xFFE2D4BE.toInt())
                 canvas.drawRect(bx - half, wall, bx + half, by, paint)
-                paint.color = 0xFFA2553F.toInt()
+                paint.color = alpha(0xFF000000.toInt(), 0x22)
+                canvas.drawRect(bx - half, wall, bx + half, wall + tall * 0.06f, paint)
+                paint.color = tint(0xFFA2553F.toInt())
                 path.reset()
                 path.moveTo(bx - half * 1.1f, wall)
                 path.lineTo(tx, ty)
                 path.lineTo(bx + half * 1.1f, wall)
                 path.close()
                 canvas.drawPath(path, paint)
-                paint.color = 0xFF6F86A0.toInt()
+                paint.color = tint(0xFF56708C.toInt())
                 canvas.drawRect(bx - half * 0.6f, by - tall * 0.45f, bx - half * 0.25f, by - tall * 0.25f, paint)
                 canvas.drawRect(bx + half * 0.25f, by - tall * 0.45f, bx + half * 0.6f, by - tall * 0.25f, paint)
+                paint.color = tint(0xFF6B4A36.toInt())
+                canvas.drawRect(bx - half * 0.1f, by - tall * 0.3f, bx + half * 0.12f, by, paint)
             }
             Thing.Kind.SUBJECT, Thing.Kind.PERSON -> person(canvas, pose, t, bx, by, tx, tall)
         }
     }
 
-    private fun shadow(canvas: Canvas, x: Float, y: Float, rx: Float) {
-        paint.color = 0x33000000
-        canvas.drawOval(x - rx, y - rx * 0.18f, x + rx, y + rx * 0.18f, paint)
-    }
-
-    /** Una persona: di faccia o di spalle a seconda di dove guarda; se cammina muove le gambe. */
+    /** Una persona: di faccia, di profilo o di spalle a seconda di dove guarda; se cammina muove gambe e braccia. */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, bx: Float, by: Float, tx: Float, tall: Float) {
         val main = t.kind == Thing.Kind.SUBJECT
-        shadow(canvas, bx, by, tall * 0.16f)
-        val swing = if (t.walking && held == null) sin(SystemClock.uptimeMillis() / 1000.0 * 2 * PI * 1.6).toFloat() else 0f
-        val hip = by - tall * 0.47f
+        val swing = if (t.walking && held == null) sin(SystemClock.uptimeMillis() / 1000.0 * 2 * PI * 0.9).toFloat() else 0f
+        val hip = by - tall * 0.48f
+        val knee = by - tall * 0.25f
         val lx = (bx + tx) / 2
-        // gambe
-        stroke.color = 0xFF2D3A4F.toInt()
-        stroke.strokeWidth = max(1.5f, tall * 0.085f)
+        val shirt = tint(if (main) 0xFFD9573C.toInt() else 0xFF6F7B8C.toInt())
+        val shirtLit = tint(if (main) 0xFFEE7A5E.toInt() else 0xFF8A96A6.toInt())
+        val trousers = tint(if (main) 0xFF27344A.toInt() else 0xFF3A3F47.toInt())
         stroke.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(lx - tall * 0.04f, hip, bx - tall * 0.05f + swing * tall * 0.09f, by - stroke.strokeWidth / 2, stroke)
-        canvas.drawLine(lx + tall * 0.04f, hip, bx + tall * 0.05f - swing * tall * 0.09f, by - stroke.strokeWidth / 2, stroke)
-        // braccia
-        val shirt = if (main) 0xFFE5674B.toInt() else 0xFF7D8796.toInt()
-        stroke.color = shirt
-        stroke.strokeWidth = max(1.2f, tall * 0.06f)
-        val shoulder = by - tall * 0.8f
-        canvas.drawLine(lx - tall * 0.13f, shoulder, lx - tall * 0.17f - swing * tall * 0.06f, by - tall * 0.5f, stroke)
-        canvas.drawLine(lx + tall * 0.13f, shoulder, lx + tall * 0.17f + swing * tall * 0.06f, by - tall * 0.5f, stroke)
-        stroke.strokeCap = Paint.Cap.BUTT
-        // busto
-        paint.color = shirt
-        val r = tall * 0.07f
-        canvas.drawRoundRect(lx - tall * 0.14f, shoulder - tall * 0.03f, lx + tall * 0.14f, hip + tall * 0.03f, r, r, paint)
-        // testa: di faccia si vede il viso, di spalle i capelli
-        val toCamera = pose.at - t.at
-        // di profilo si vede ancora il viso
-        val front = sin(t.facing) * toCamera.x + cos(t.facing) * toCamera.y > -0.35 * kotlin.math.hypot(toCamera.x, toCamera.y)
-        val head = tall * 0.075f
-        val hy = by - tall * 0.9f
-        paint.color = 0xFF3A2A22.toInt()
-        canvas.drawCircle(tx, hy, head, paint)
-        if (front) {
-            paint.color = 0xFFF0C8A8.toInt()
-            canvas.drawOval(tx - head * 0.8f, hy - head * 0.55f, tx + head * 0.8f, hy + head, paint)
+        // le gambe, col ginocchio
+        stroke.color = trousers
+        stroke.strokeWidth = max(1.5f, tall * 0.08f)
+        for (side in listOf(-1f, 1f)) {
+            val foot = bx + side * tall * 0.05f + side * swing * tall * 0.1f
+            val kx = (lx + side * tall * 0.045f + foot) / 2 + abs(swing) * tall * 0.02f
+            canvas.drawLine(lx + side * tall * 0.045f, hip, kx, knee, stroke)
+            canvas.drawLine(kx, knee, foot, by - tall * 0.03f, stroke)
+            paint.color = tint(0xFF1C1F24.toInt())
+            canvas.drawOval(foot - tall * 0.045f, by - tall * 0.045f, foot + tall * 0.05f, by + tall * 0.005f, paint)
         }
-        stroke.color = 0x2E1F3A16
-        stroke.strokeWidth = max(1f, dp(0.8f))
+        // le braccia
+        stroke.color = shirt
+        stroke.strokeWidth = max(1.2f, tall * 0.055f)
+        val shoulder = by - tall * 0.8f
+        for (side in listOf(-1f, 1f)) {
+            val elbow = lx + side * tall * 0.17f - side * swing * tall * 0.03f
+            val hand = lx + side * tall * 0.16f + side * swing * tall * 0.07f
+            canvas.drawLine(lx + side * tall * 0.13f, shoulder + tall * 0.02f, elbow, by - tall * 0.62f, stroke)
+            canvas.drawLine(elbow, by - tall * 0.62f, hand, by - tall * 0.47f, stroke)
+            paint.color = tint(0xFFE2B596.toInt())
+            canvas.drawCircle(hand, by - tall * 0.46f, max(1f, tall * 0.025f), paint)
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+        // il busto, più chiaro dalla parte del sole
+        path.reset()
+        path.moveTo(lx - tall * 0.14f, shoulder)
+        path.lineTo(lx + tall * 0.14f, shoulder)
+        path.lineTo(lx + tall * 0.11f, hip + tall * 0.02f)
+        path.lineTo(lx - tall * 0.11f, hip + tall * 0.02f)
+        path.close()
+        paint.color = shirt
+        canvas.drawPath(path, paint)
+        paint.color = shirtLit
+        if (lit > 0) canvas.drawRect(lx + tall * 0.02f, shoulder + tall * 0.02f, lx + tall * 0.12f, hip, paint)
+        else canvas.drawRect(lx - tall * 0.12f, shoulder + tall * 0.02f, lx - tall * 0.02f, hip, paint)
+        // collo e testa: di faccia il viso, di spalle i capelli, di profilo metà e metà
+        paint.color = tint(0xFFD9A888.toInt())
+        canvas.drawRect(tx - tall * 0.025f, by - tall * 0.86f, tx + tall * 0.025f, shoulder + tall * 0.01f, paint)
+        val toCamera = pose.at - t.at
+        val facing = sin(t.facing) * toCamera.x + cos(t.facing) * toCamera.y
+        val front = facing / max(0.01, kotlin.math.hypot(toCamera.x, toCamera.y))
+        val head = tall * 0.068f
+        val hy = by - tall * 0.915f
+        paint.color = tint(0xFFE7BE9E.toInt())
+        canvas.drawOval(tx - head * 0.85f, hy - head, tx + head * 0.85f, hy + head * 1.05f, paint)
+        paint.color = tint(0xFF3A2A22.toInt())
+        when {
+            front > 0.35 -> canvas.drawOval(tx - head * 0.9f, hy - head * 1.12f, tx + head * 0.9f, hy - head * 0.25f, paint)
+            front < -0.35 -> canvas.drawOval(tx - head * 0.9f, hy - head * 1.1f, tx + head * 0.9f, hy + head * 0.9f, paint)
+            else -> {
+                // di profilo: i capelli dietro, il viso davanti
+                val back = if (sin(t.facing) * pose.right.x + cos(t.facing) * pose.right.y > 0) -1f else 1f
+                canvas.drawOval(tx + back * head * 0.1f - head * 0.8f, hy - head * 1.12f, tx + back * head * 0.1f + head * 0.8f, hy + head * 0.4f, paint)
+            }
+        }
     }
 
     // ---- la scena dall'alto
@@ -532,14 +738,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         fun sx(x: Double) = (r.left + pad + (x - minX) * k).toFloat()
         fun sy(y: Double) = (r.top + pad + dp(16f) + (maxY - y) * k).toFloat()
 
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = PLAN
-        canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
-        canvas.save()
-        path.reset()
-        path.addRoundRect(r, dp(12f), dp(12f), Path.Direction.CW)
-        canvas.clipPath(path)
+        background(canvas, r)
         stroke.color = 0x14FFFFFF
         stroke.strokeWidth = 1f
         var gx = Math.ceil(minX)
@@ -557,16 +756,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Thing.Kind.TREE -> { paint.color = 0xCC2C6E49.toInt(); canvas.drawCircle(x, y, half, paint) }
                 Thing.Kind.BUSH, Thing.Kind.PLANT -> { paint.color = 0xCC3E7A45.toInt(); canvas.drawCircle(x, y, max(half, dp(3f)), paint) }
                 Thing.Kind.COLUMN -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawRect(x - half, y - half, x + half, y + half, paint) }
+                Thing.Kind.WALL -> { paint.color = 0xFFA0644A.toInt(); canvas.drawRect(x - dp(3f), y - half, x + dp(3f), y + half, paint) }
                 Thing.Kind.POLE -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawCircle(x, y, dp(2.5f), paint) }
                 Thing.Kind.HOUSE -> { paint.color = 0xFFB9A98F.toInt(); canvas.drawRect(x - half, y - half * 0.7f, x + half, y + half * 0.7f, paint) }
+                Thing.Kind.PERSON -> { paint.color = 0xFF8A96A6.toInt(); canvas.drawCircle(x, y, dp(5.5f), paint) }
                 else -> {}
             }
         }
 
         // il percorso del soggetto, se cammina, e quello della Sony
-        val moves = move.subject(0.0).at != move.subject(1.0).at
-        if (moves) trail(canvas, { sx(move.subject(it).at.x) }, { sy(move.subject(it).at.y) }, SUBJECT)
-        trail(canvas, { sx(move.pose(it).at.x) }, { sy(move.pose(it).at.y) }, CAMERA)
+        if (move.subject(0.0).at != move.subject(1.0).at) trail(canvas, { sx(move.subject(it).at.x) }, { sy(move.subject(it).at.y) }, SUBJECT)
+        if (move.pose(0.0).at != move.pose(1.0).at || move.id == "orbit") trail(canvas, { sx(move.pose(it).at.x) }, { sy(move.pose(it).at.y) }, CAMERA)
 
         // la Sony alla partenza, chiara, e adesso col suo campo visivo
         val first = move.pose(0.0)
@@ -578,7 +778,20 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.restore()
 
         label(canvas, "DALL'ALTO", r.left + dp(10f), r.top + dp(8f), dark = false)
-        legend(canvas, r)
+        legend(canvas, r.left + dp(12f), r.bottom - dp(10f))
+    }
+
+    /** Il fondo scuro del disegno di sopra, coi bordi tondi; poi si disegna dentro (chiudere con restore). */
+    private fun background(canvas: Canvas, r: RectF) {
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.maskFilter = null
+        paint.color = PLAN
+        canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
+        canvas.save()
+        path.reset()
+        path.addRoundRect(r, dp(12f), dp(12f), Path.Direction.CW)
+        canvas.clipPath(path)
     }
 
     /** Una linea a puntini dalla partenza all'arrivo, con la freccia. */
@@ -588,7 +801,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val s = i / 60.0
             if (i == 0) path.moveTo(x(s), y(s)) else path.lineTo(x(s), y(s))
         }
-        stroke.color = (color and 0x00FFFFFF) or 0xAA000000.toInt()
+        stroke.color = alpha(color, 0xAA)
         stroke.strokeWidth = dp(2f)
         stroke.pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
         canvas.drawPath(path, stroke)
@@ -604,32 +817,32 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         path.lineTo(ax + (cos(angle + 2.5) * size).toFloat(), ay + (sin(angle + 2.5) * size).toFloat())
         path.lineTo(ax + (cos(angle - 2.5) * size).toFloat(), ay + (sin(angle - 2.5) * size).toFloat())
         path.close()
-        paint.color = (color and 0x00FFFFFF) or 0xCC000000.toInt()
+        paint.color = alpha(color, 0xCC)
         canvas.drawPath(path, paint)
     }
 
     /** La Sony vista dall'alto, girata verso [yaw], col campo visivo dell'obiettivo. */
-    private fun planCamera(canvas: Canvas, x: Float, y: Float, yaw: Double, k: Float, alpha: Float) {
+    private fun planCamera(canvas: Canvas, x: Float, y: Float, yaw: Double, k: Float, a: Float) {
         val degrees = Math.toDegrees(Math.atan2(-cos(yaw), sin(yaw))).toFloat()
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(degrees)
-        val half = Sight.hfov(move.mm) / 2
-        val reach = min(2.6f * k, dp(90f))
+        wedge(canvas, Sight.hfov(lens) / 2, min(2.6f * k, dp(90f)), a)
+        canvas.restore()
+    }
+
+    private fun wedge(canvas: Canvas, half: Double, reach: Float, a: Float) {
         path.reset()
         path.moveTo(0f, 0f)
         path.lineTo((cos(half) * reach).toFloat(), (sin(half) * reach).toFloat())
         path.lineTo((cos(half) * reach).toFloat(), (-sin(half) * reach).toFloat())
         path.close()
-        paint.color = 0x333DA9FF.withAlpha(alpha)
+        paint.color = alpha(CAMERA, (0x33 * a).toInt())
         canvas.drawPath(path, paint)
-        paint.color = CAMERA.withAlpha(alpha)
+        paint.color = alpha(CAMERA, (0xFF * a).toInt())
         canvas.drawRoundRect(-dp(7f), -dp(6f), dp(4f), dp(6f), dp(2f), dp(2f), paint)
         canvas.drawRect(dp(4f), -dp(3.5f), dp(8f), dp(3.5f), paint)
-        canvas.restore()
     }
-
-    private fun Int.withAlpha(k: Float): Int = (this and 0x00FFFFFF) or (((this ushr 24) * k).toInt() shl 24)
 
     private fun planPerson(canvas: Canvas, x: Float, y: Float, facing: Double) {
         paint.color = SUBJECT
@@ -639,11 +852,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.drawCircle(x + (sin(facing) * r * 0.55).toFloat(), y - (cos(facing) * r * 0.55).toFloat(), dp(2.2f), paint)
     }
 
-    private fun legend(canvas: Canvas, r: RectF) {
+    private fun legend(canvas: Canvas, left: Float, y: Float, items: List<Pair<Int, String>> = listOf(CAMERA to "la Sony", SUBJECT to "il soggetto")) {
         text.textSize = dp(10.5f)
-        var x = r.left + dp(12f)
-        val y = r.bottom - dp(10f)
-        for ((color, name) in listOf(CAMERA to "la Sony", SUBJECT to "il soggetto")) {
+        var x = left
+        for ((color, name) in items) {
             paint.color = color
             canvas.drawCircle(x + dp(4f), y - dp(3.5f), dp(4f), paint)
             text.color = 0xFFBCC7D6.toInt()
@@ -683,21 +895,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         fun sy(z: Double) = (r.bottom - pad - (z - minZ) * k).toFloat()
         val m = k.toFloat()
 
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = PLAN
-        canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
-        canvas.save()
-        path.reset()
-        path.addRoundRect(r, dp(12f), dp(12f), Path.Direction.CW)
-        canvas.clipPath(path)
-        // il terreno
+        background(canvas, r)
         paint.color = 0xFF1C2B22.toInt()
         canvas.drawRect(r.left, sy(0.0), r.right, r.bottom, paint)
         stroke.color = 0x55AFC4A2
         stroke.strokeWidth = dp(1.5f)
         canvas.drawLine(r.left, sy(0.0), r.right, sy(0.0), stroke)
         // le cose sulla linea della ripresa
+        stroke.strokeCap = Paint.Cap.ROUND
         for (t in move.extras) {
             if (abs(t.at.x) > 1.5 && t.kind != Thing.Kind.TREE) continue
             if (t.at.y < minY || t.at.y > maxY) continue
@@ -714,6 +919,13 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                     paint.color = 0xCC3E7A45.toInt()
                     canvas.drawOval(x - half, sy(0.0) - tall, x + half, sy(0.0) + dp(1f), paint)
                 }
+                Thing.Kind.PERSON -> {
+                    stroke.color = 0xFF8A96A6.toInt()
+                    stroke.strokeWidth = max(dp(2f), tall * 0.07f)
+                    canvas.drawLine(x, sy(0.0), x, sy(0.0) - tall * 0.82f, stroke)
+                    paint.color = 0xFF8A96A6.toInt()
+                    canvas.drawCircle(x, sy(0.0) - tall * 0.9f, max(dp(3f), tall * 0.07f), paint)
+                }
                 else -> {}
             }
         }
@@ -723,7 +935,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val body = subject.height.toFloat() * m
         stroke.color = SUBJECT
         stroke.strokeWidth = max(dp(2.5f), body * 0.08f)
-        stroke.strokeCap = Paint.Cap.ROUND
         canvas.drawLine(px, sy(0.0), px, sy(0.0) - body * 0.82f, stroke)
         stroke.strokeCap = Paint.Cap.BUTT
         paint.color = SUBJECT
@@ -737,26 +948,84 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.restore()
 
         label(canvas, "DI LATO", r.left + dp(10f), r.top + dp(8f), dark = false)
-        legend(canvas, RectF(r.left, r.top, r.right, r.top + dp(40f)).apply { offsetTo(r.right - dp(170f), r.top) })
+        legend(canvas, r.right - dp(170f), r.top + dp(30f))
     }
 
-    private fun sideCamera(canvas: Canvas, x: Float, y: Float, pitch: Double, k: Float, alpha: Float) {
+    private fun sideCamera(canvas: Canvas, x: Float, y: Float, pitch: Double, k: Float, a: Float) {
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(-Math.toDegrees(pitch).toFloat())
-        val half = Sight.vfov(move.mm) / 2
-        val reach = min(2.2f * k, dp(90f))
-        path.reset()
-        path.moveTo(0f, 0f)
-        path.lineTo((cos(half) * reach).toFloat(), (sin(half) * reach).toFloat())
-        path.lineTo((cos(half) * reach).toFloat(), (-sin(half) * reach).toFloat())
-        path.close()
-        paint.color = 0x333DA9FF.withAlpha(alpha)
-        canvas.drawPath(path, paint)
-        paint.color = CAMERA.withAlpha(alpha)
-        canvas.drawRoundRect(-dp(7f), -dp(5f), dp(4f), dp(5f), dp(2f), dp(2f), paint)
-        canvas.drawRect(dp(4f), -dp(3f), dp(8f), dp(3f), paint)
+        wedge(canvas, Sight.vfov(lens) / 2, min(2.2f * k, dp(90f)), a)
         canvas.restore()
+    }
+
+    // ---- da dietro la camera, per la rotazione sull'asse
+
+    private fun back(canvas: Canvas, r: RectF, s: Double) {
+        background(canvas, r)
+        val roll = move.pose(s).roll
+        val cx = r.centerX()
+        val cy = r.centerY() + dp(6f)
+        val bodyW = min(r.width() * 0.5f, r.height() * 1.05f)
+        val bodyH = bodyW * 0.62f
+        // l'orizzonte vero, che non gira
+        stroke.color = 0x55AFC4A2
+        stroke.strokeWidth = dp(1.5f)
+        stroke.pathEffect = DashPathEffect(floatArrayOf(dp(6f), dp(5f)), 0f)
+        canvas.drawLine(r.left, cy, r.right, cy, stroke)
+        stroke.pathEffect = null
+        // il giro fatto fin qui
+        val ring = bodyW * 0.72f
+        if (abs(roll) > 0.01) {
+            stroke.color = alpha(CAMERA, 0xCC)
+            stroke.strokeWidth = dp(3f)
+            stroke.strokeCap = Paint.Cap.ROUND
+            canvas.drawArc(cx - ring, cy - ring, cx + ring, cy + ring, -90f, Math.toDegrees(roll).toFloat(), false, stroke)
+            stroke.strokeCap = Paint.Cap.BUTT
+        }
+        // la Sony da dietro, girata del roll
+        canvas.save()
+        canvas.rotate(Math.toDegrees(roll).toFloat(), cx, cy)
+        paint.color = 0xFF2A2F37.toInt()
+        canvas.drawRoundRect(cx - bodyW / 2, cy - bodyH / 2, cx + bodyW / 2, cy + bodyH / 2, dp(8f), dp(8f), paint)
+        // il mirino sopra e l'impugnatura a destra (da dietro è a sinistra)
+        canvas.drawRoundRect(cx - bodyW * 0.12f, cy - bodyH / 2 - bodyH * 0.22f, cx + bodyW * 0.12f, cy - bodyH / 2 + dp(4f), dp(5f), dp(5f), paint)
+        paint.color = 0xFF22262D.toInt()
+        canvas.drawRoundRect(cx - bodyW / 2 - bodyW * 0.04f, cy - bodyH / 2, cx - bodyW * 0.3f, cy + bodyH / 2, dp(8f), dp(8f), paint)
+        // lo schermo: dentro, il mondo resta dritto
+        val sl = cx - bodyW * 0.24f
+        val st = cy - bodyH * 0.32f
+        val sr = cx + bodyW * 0.44f
+        val sb = cy + bodyH * 0.4f
+        canvas.save()
+        path.reset()
+        path.addRoundRect(sl, st, sr, sb, dp(3f), dp(3f), Path.Direction.CW)
+        canvas.clipPath(path)
+        canvas.rotate(-Math.toDegrees(roll).toFloat(), (sl + sr) / 2, (st + sb) / 2)
+        val big = bodyW
+        paint.color = 0xFF8DB8E0.toInt()
+        canvas.drawRect(sl - big, st - big, sr + big, (st + sb) / 2, paint)
+        paint.color = 0xFF5E8A4E.toInt()
+        canvas.drawRect(sl - big, (st + sb) / 2, sr + big, sb + big, paint)
+        paint.color = SUBJECT
+        canvas.drawRoundRect((sl + sr) / 2 - dp(3f), (st + sb) / 2 - dp(14f), (sl + sr) / 2 + dp(3f), (st + sb) / 2 + dp(4f), dp(2f), dp(2f), paint)
+        canvas.drawCircle((sl + sr) / 2, (st + sb) / 2 - dp(17f), dp(3.5f), paint)
+        canvas.restore()
+        stroke.color = 0xFF4A515C.toInt()
+        stroke.strokeWidth = dp(1.5f)
+        canvas.drawRoundRect(sl, st, sr, sb, dp(3f), dp(3f), stroke)
+        // il segno in alto: dove è «su» per la camera
+        paint.color = CAMERA
+        canvas.drawCircle(cx, cy - bodyH / 2 - bodyH * 0.11f, dp(3f), paint)
+        canvas.restore()
+        canvas.restore()
+
+        label(canvas, "DA DIETRO", r.left + dp(10f), r.top + dp(8f), dark = false)
+        text.textSize = dp(13f)
+        text.color = 0xFFFFFFFF.toInt()
+        val degrees = "${Math.round(Math.toDegrees(roll))}°"
+        canvas.drawText(degrees, r.right - dp(12f) - text.measureText(degrees), r.bottom - dp(12f), text)
+        legend(canvas, r.left + dp(12f), r.bottom - dp(10f), listOf(CAMERA to "la Sony gira", 0xFFAFC4A2.toInt() to "l'orizzonte"))
     }
 }
 
@@ -771,7 +1040,7 @@ object MovesEntry {
         row.addView(MoveView.thumb(activity, Moves.byId("orbit")!!, 12), LinearLayout.LayoutParams(ui.dp(96), ui.dp(54)).apply { rightMargin = ui.dp(14) })
         val texts = ui.column()
         texts.addView(ui.text("Movimenti di ripresa", 17f, bold = true))
-        texts.addView(ui.text("Push-in, orbit, reveal, crane… come si fanno, col gimbal e a mano", 13f, ui.color(R.color.muted)), ui.lp(top = 2))
+        texts.addView(ui.text("Panoramiche, carrellate, gru, zoom… come si fanno, a mano e col gimbal", 13f, ui.color(R.color.muted)), ui.lp(top = 2))
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         row.addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_chevron)
