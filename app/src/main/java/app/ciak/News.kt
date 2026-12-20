@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-9", "20 dicembre 2026", "Movimenti: cosa puoi riprendere", listOf(
+            "Ogni movimento dice per cosa va bene: una persona ferma, una persona che si muove, un oggetto o un monumento, un mezzo in movimento (auto, moto, bici, barca), un posto intero.",
+            "Nel disegno c'è sempre una persona: quando è ferma, al suo posto spesso va bene anche una cosa; quando cammina, il movimento è fatto per chi si muove, e a volte anche per un'auto.",
+            "Nell'elenco, «Cosa riprendi» mostra solo i movimenti adatti: per esempio, con «Oggetto o monumento» ne restano 32."
+        )),
         Entry("2026-12-20-8", "20 dicembre 2026", "Movimenti: col drone, e la riga in scaletta", listOf(
             "Oltre a «Col gimbal» e «A mano» c'è «Col drone»: 34 movimenti spiegati col drone, con le modalità automatiche, le impostazioni e le regole per volare in Italia. Scegliendo «Col drone» restano solo quelli che col drone si fanno.",
             "Quelli che si fanno solo col drone (Aerea, Aerial pullback, FPV, Earth zoom) nell'elenco dicono «Serve il drone» e si aprono già col drone.",

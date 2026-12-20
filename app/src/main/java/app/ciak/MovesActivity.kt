@@ -48,6 +48,11 @@ object MovePrefs {
     fun setRig(store: Store, rig: Rig) = store.prefs.edit().putString(MODE, when (rig) { Rig.HAND -> "mano"; Rig.DRONE -> "drone"; Rig.GIMBAL -> "gimbal" }).apply()
     fun gimbal(store: Store) = rig(store) == Rig.GIMBAL
 
+    /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
+    fun subject(store: Store) = store.prefs.getString(SUBJECT, null)?.let { s -> Subject.entries.firstOrNull { it.name == s } }
+    fun setSubject(store: Store, subject: Subject?) = store.prefs.edit().putString(SUBJECT, subject?.name).apply()
+    private const val SUBJECT = "movimentiSoggetto"
+
     fun wanted(store: Store): List<String> = store.prefs.getString(WANT, "").orEmpty().split(',').filter { Moves.byId(it) != null }
     fun want(store: Store, id: String, on: Boolean) {
         val now = wanted(store).filter { it != id } + listOfNotNull(id.takeIf { on })
@@ -86,10 +91,19 @@ class MovesActivity : CiakActivity() {
             MovePrefs.setRig(store, Rig.entries.first { it.label == label })
             render()
         }
-        val shown = { m: Move -> rig != Rig.DRONE || m.drone != null }
-        if (rig == Rig.DRONE)
-            body.addView(ui.text("Col drone si fanno ${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}; gli altri sono col gimbal o a mano.",
-                13f, ui.color(R.color.muted)), ui.lp(bottom = 8).apply { leftMargin = ui.dp(4) })
+        val subject = MovePrefs.subject(store)
+        body.addView(ui.text("Cosa riprendi", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 2).apply { leftMargin = ui.dp(4) })
+        ui.choices(body, listOf(ALL) + Subject.entries.map { it.short }, subject?.short ?: ALL, optional = false) { label ->
+            MovePrefs.setSubject(store, Subject.entries.firstOrNull { it.short == label })
+            render()
+        }
+        val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
+        val notes = listOfNotNull(
+            if (rig == Rig.DRONE) "col drone" else null,
+            subject?.per)
+        if (notes.isNotEmpty())
+            body.addView(ui.text("${notes.joinToString(" e ").replaceFirstChar { it.uppercase() }}: ${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}.",
+                13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 8).apply { leftMargin = ui.dp(4) })
         val wanted = MovePrefs.wanted(store).mapNotNull { Moves.byId(it) }.filter(shown)
         if (wanted.isNotEmpty()) {
             val card = ui.card(body, "Da provare")
@@ -126,6 +140,7 @@ class MovesActivity : CiakActivity() {
     }
 
     companion object {
+        private const val ALL = "Tutto"
         fun levelColor(ui: Ui, level: Level) = ui.color(when (level) {
             Level.EASY -> R.color.ok
             Level.MEDIUM -> R.color.accent_text
@@ -191,6 +206,8 @@ class MoveActivity : CiakActivity() {
             }
         }, ui.lp(top = 8, bottom = 4))
 
+        subjects(body)
+
         val card = ui.card(body, "Come si fa")
         ui.choices(card, Rig.entries.filter { move.way(it) != null }.map { it.label }, rig.label, optional = false) { label ->
             rig = Rig.entries.first { it.label == label }
@@ -225,6 +242,22 @@ class MoveActivity : CiakActivity() {
             Rig.DRONE -> listOf(MoveNotes.DRONE_SET, MoveNotes.DRONE_RULES)
         }
         for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+    }
+
+    /** Per cosa va bene: nel disegno c'è una persona, ma spesso va bene anche una cosa, un mezzo, un posto. */
+    private fun subjects(body: LinearLayout) {
+        val set = move.subjects
+        if (set.isEmpty()) return
+        val card = ui.card(body, "Cosa puoi riprendere")
+        for (s in Subject.entries) {
+            val on = s in set
+            val row = ui.row()
+            row.addView(ui.text(if (on) "✓" else "–", 15f, ui.color(if (on) R.color.ok else R.color.muted), bold = true),
+                LinearLayout.LayoutParams(ui.dp(26), ui.wrap))
+            row.addView(ui.text(s.label, 14.5f, if (on) ui.color(R.color.ink) else ui.color(R.color.muted)), LinearLayout.LayoutParams(0, ui.wrap, 1f))
+            card.addView(row, ui.lp(top = 2, bottom = 4))
+        }
+        card.addView(ui.text(MoveNotes.subjectNote(move.id, set), 13.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
     }
 
     /** La riga in scaletta: taglio, angolazione, movimento, ottica, durata, e il consiglio. */

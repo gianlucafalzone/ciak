@@ -149,6 +149,8 @@ class Move(
     fun way(rig: Rig): Way? = when (rig) { Rig.GIMBAL -> gimbal; Rig.HAND -> hand; Rig.DRONE -> drone }
     val drone: Way? get() = MoveNotes.drone[id]
     val notes: Notes? get() = MoveNotes.notes[id]
+    /** Per cosa va bene: una persona ferma o che si muove, una cosa, un mezzo, un posto. */
+    val subjects: Set<Subject> get() = MoveNotes.subjects[id].orEmpty()
     /** Si fa davvero solo col drone. */
     val needsDrone: Boolean get() = id in MoveNotes.droneOnly
     fun mmAt(s: Double) = zoom?.invoke(s) ?: mm

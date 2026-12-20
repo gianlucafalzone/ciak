@@ -19,8 +19,85 @@ class Line(val size: String, val angle: String, val motion: String, val lens: St
  */
 class Notes(val line: Line, val page: String, val board: String, val pairs: List<Pair<String, String>>, val films: List<String> = emptyList())
 
-/** Col drone e le indicazioni di ogni movimento, per id. */
+/** Cosa si riprende: nel disegno c'è sempre una persona, ma al suo posto, se è ferma, spesso va bene anche una cosa. */
+enum class Subject(val label: String, val short: String, val per: String) {
+    STILL("Una persona ferma", "Persona ferma", "per una persona ferma"),
+    MOVING("Una persona che si muove", "Chi si muove", "per chi si muove"),
+    OBJECT("Un oggetto o un monumento", "Oggetto o monumento", "per un oggetto o un monumento"),
+    VEHICLE("Un mezzo in movimento: auto, moto, bici, barca", "Mezzo in movimento", "per un mezzo in movimento"),
+    PLACE("Un posto intero: paesaggio, piazza, città", "Posto", "per un posto intero"),
+}
+
+/** Col drone, cosa si riprende e le indicazioni di ogni movimento, per id. */
 object MoveNotes {
+
+    private val P = Subject.STILL
+    private val M = Subject.MOVING
+    private val O = Subject.OBJECT
+    private val V = Subject.VEHICLE
+    private val L = Subject.PLACE
+
+    /** Per cosa va bene ogni movimento. */
+    val subjects: Map<String, Set<Subject>> = mapOf(
+        "pan" to setOf(P, M, O, V, L), "tilt" to setOf(P, O, L), "whip" to setOf(P, M, O, V, L), "whip-tilt" to setOf(P, O, L),
+        "dutch" to setOf(P, M, O, L), "vortex" to setOf(P, O, L),
+        "push-in" to setOf(P, O), "pull-out" to setOf(P, O, L), "track" to setOf(M, O, L), "spin" to setOf(P, O, L),
+        "reveal" to setOf(P, O, L), "tracking" to setOf(M, V), "follow" to setOf(M, V), "lead" to setOf(M, V),
+        "orbit" to setOf(P, O), "arc" to setOf(P, O), "slide" to setOf(P, O), "push-tilt" to setOf(P, O, L),
+        "parallax" to setOf(P, O, L), "car" to setOf(P, V, L), "double-dolly" to setOf(P), "walk-talk" to setOf(M),
+        "pass-through" to setOf(P, M, L), "car-mount" to setOf(V), "chase-car" to setOf(V),
+        "crane" to setOf(P, O, L), "crane-down" to setOf(P, O, L), "crane-over" to setOf(P, O, L), "pedestal" to setOf(P, O),
+        "low" to setOf(M, O, V), "high" to setOf(P, M, L), "drone" to setOf(O, V, L), "aerial-pullback" to setOf(P, O, L),
+        "fpv" to setOf(M, V, L), "earth-zoom" to setOf(P, O, L), "falling" to setOf(P, L),
+        "static" to setOf(P, M, O, V, L), "shoulder" to setOf(P, M), "floating" to setOf(P, O, L), "snorricam" to setOf(P, M),
+        "robot-arm" to setOf(P, O), "turntable" to setOf(P, O), "hyperlapse" to setOf(O, L),
+        "zoom" to setOf(P, O, L), "crash-zoom" to setOf(P, O), "dolly-zoom" to setOf(P, O, L), "eye" to setOf(P),
+    )
+
+    /** Cosa cambia col soggetto, dove c'è da dire qualcosa di preciso. */
+    private val subjectNotes: Map<String, String> = mapOf(
+        "pan" to "Va bene per tutto: da fermo scopri un posto o un monumento, oppure segui chi passa, una persona o un'auto.",
+        "tilt" to "Perfetta per le cose alte: una torre, un campanile, una statua, un albero.",
+        "whip" to "Collega due cose qualsiasi; e segue di colpo anche un'auto che sfreccia.",
+        "push-in" to "Su un oggetto lo rende importante: la lettera, le chiavi, la foto sul tavolo.",
+        "track" to "Lungo un muro, una facciata, un porticato; o accanto a chi ci cammina vicino.",
+        "reveal" to "Il modo classico di svelare un monumento, una villa, un panorama.",
+        "tracking" to "Per chi cammina o corre, o per un'auto o una bici che va piano accanto a te.",
+        "follow" to "Per chi cammina, corre, va in bici; o un'auto davanti a te. Con una cosa ferma non c'è niente da seguire.",
+        "lead" to "Per chi viene verso di te: una persona, una bici, un'auto (dall'auto davanti).",
+        "orbit" to "Con un monumento, una statua o un'auto ferma è una delle riprese più belle, soprattutto col drone.",
+        "arc" to "Va bene anche per un oggetto o una statua: lo scopri piano, di lato.",
+        "slide" to "È il movimento dei prodotti e dei dettagli: un piatto, un orologio, una bottiglia.",
+        "car" to "Chi è in auto, o il paesaggio che passa dal finestrino.",
+        "double-dolly" to "Serve una persona: è lei che sembra scivolare via.",
+        "walk-talk" to "Servono due persone che camminano e parlano.",
+        "car-mount" to "L'auto e chi guida: la camera è attaccata al mezzo.",
+        "chase-car" to "Un'auto, una moto, una bici: qualcosa che corre su una strada.",
+        "pedestal" to "Una persona che si alza o si siede; o un palazzo, piano per piano.",
+        "low" to "Rasoterra un monumento sembra enorme; e anche i piedi di chi cammina o le ruote di un'auto.",
+        "drone" to "Un posto intero, un monumento o un'auto su una strada, visti dall'alto.",
+        "hyperlapse" to "Il classico è attorno a un monumento o in una città, col tempo che corre.",
+        "turntable" to "Il modo dei prodotti; ma anche una persona ferma su una pedana.",
+        "robot-arm" to "Soprattutto oggetti e cibo: un bicchiere che si rovescia, un prodotto.",
+        "snorricam" to "Serve una persona: la camera è legata al suo corpo.",
+        "eye" to "Serve un occhio: una persona, o un animale.",
+        "shoulder" to "È fatta per le persone: segue i loro movimenti e il loro respiro.",
+        "dutch" to "Funziona anche sui palazzi e le strade: tutto il mondo sembra storto.",
+        "fpv" to "Un posto da attraversare, o chi corre e va veloce: una gara, una bici, un'auto.",
+        "dolly-zoom" to "Anche un palazzo o un corridoio: lo sfondo si stira e si schiaccia.",
+        "high" to "Una persona ferma o che cammina, o la folla: dall'alto si vede lo spazio attorno.",
+        "pass-through" to "Si entra in un posto, dove c'è qualcuno, fermo o che si muove.",
+        "falling" to "Più che un soggetto è uno sguardo: si vede il posto che si allontana, o chi è rimasto in alto.",
+        "static" to "Va bene per tutto: la camera sta ferma, il soggetto fa quello che vuole.",
+    )
+
+    /** La frase sul soggetto: quella precisa, se c'è, altrimenti quella che si capisce dall'elenco. */
+    fun subjectNote(id: String, set: Set<Subject>): String = subjectNotes[id] ?: when {
+        Subject.OBJECT in set && Subject.STILL in set -> "Nel disegno c'è una persona ferma, ma al suo posto va bene anche un oggetto o un monumento."
+        Subject.MOVING in set && Subject.VEHICLE in set -> "È fatto per qualcosa che si muove: una persona o un mezzo. Con un monumento non ha senso."
+        Subject.MOVING in set -> "È fatto per una persona che si muove: con un monumento non ha senso."
+        else -> "Serve una persona: conta quello che fa e che prova."
+    }
 
     /** Quelli che si fanno solo col drone: col gimbal e a mano c'è solo qualcosa che ci somiglia. */
     val droneOnly = setOf("drone", "aerial-pullback", "fpv", "earth-zoom")
