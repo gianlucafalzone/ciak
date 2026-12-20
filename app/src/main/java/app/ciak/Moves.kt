@@ -117,7 +117,7 @@ enum class Diagram { TOP, SIDE, BACK }
  * Un movimento di ripresa: cosa è, come si fa col gimbal e a mano, cosa mettere sulla Sony e cosa evitare. Il disegno
  * è una scena vera in piccolo: [pose] dice dove sta la Sony e [subject] dove sta il soggetto, da 0 (partenza) a 1
  * (arrivo). [aperture] il diaframma per la sfocatura; [blur] il mosso delle rotazioni velocissime; [zoom] la focale che
- * cambia (altrimenti resta [mm]); [shake] quanto trema a mano. [also] gli altri nomi con cui si trova; [crowd] le cose
+ * cambia (altrimenti resta [mm]); [shake] quanto trema a mano. [also] gli altri nomi con cui si trova; [english] come cercarlo su YouTube, se il nome è italiano; [crowd] le cose
  * che si muovono oltre al soggetto.
  */
 class Move(
@@ -138,6 +138,7 @@ class Move(
     val zoom: ((Double) -> Double)? = null,
     val shake: Double = 1.0,
     val also: List<String> = emptyList(),
+    val english: String? = null,
     val extras: List<Thing> = emptyList(),
     val crowd: (Double) -> List<Thing> = { emptyList() },
     val subject: (Double) -> Thing,
@@ -282,7 +283,7 @@ object Moves {
             listOf("Andare avanti e indietro senza meta: decidi prima dove finisci.",
                 "Cominciare o finire di scatto.",
                 "Panoramiche troppo veloci a 25p: l'immagine scatta."),
-            24.0, also = listOf("Pan"),
+            24.0, english = "pan shot", also = listOf("Pan"),
             extras = listOf(house(-6.5, 7.0, 4.6, 5.5), tree(-3.6, 4.2), tree(-1.0, 8.5, 5.0, 2.6), tree(5.5, 7.5)),
             subject = { standing(2.4, 5.2) },
             pose = { s -> Pose(P3(0.0, -1.0, 1.55), lerp(-0.85, atan2(2.4, 6.2), s), -0.02) }),
@@ -304,7 +305,7 @@ object Moves {
                 "Salendo verso il cielo l'immagine si scurisce: scegli l'esposizione per dove finisci."),
             listOf("Fermarsi su un cielo vuoto.",
                 "Inclinare e intanto girare: diventa obliqua senza volerlo."),
-            28.0, diagram = Diagram.SIDE, also = listOf("Tilt"),
+            28.0, english = "tilt shot", diagram = Diagram.SIDE, also = listOf("Tilt"),
             extras = listOf(tree(0.4, 3.0, 9.0, 3.6), tree(-4.0, 6.0), tree(4.2, 7.0)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -4.0, 1.5), lerp(P3(0.0, 0.0, 0.1), P3(0.3, 3.0, 7.2), s)) }),
@@ -475,7 +476,7 @@ object Moves {
                 "50p per rallentare e rendere tutto più morbido (in 4K 50p la A7 IV ritaglia in Super 35)."),
             listOf("Toccare il muro con l'obiettivo o col gimbal.",
                 "Muoversi troppo: è un movimento piccolo."),
-            28.0, aperture = 2.8,
+            28.0, english = "handheld track shot", aperture = 2.8,
             extras = (-4..14).map { Thing(Thing.Kind.WALL, P3(-0.9, it * 0.5), 2.4, 0.56, PI / 2) } + listOf(tree(2.6, 6.0), tree(-3.5, 9.0)),
             subject = { standing(0.25, 2.4) },
             pose = { s -> Pose.look(P3(0.15, lerp(-1.2, 0.6, s), 1.5), P3(0.25, 2.4, 1.4)) }),
@@ -499,7 +500,7 @@ object Moves {
                 "Il cavo USB di Ciak si attorciglia: staccalo."),
             listOf("Soggetto fuori centro: gira via dall'inquadratura.",
                 "Rotazione a scatti: meglio poca ma continua."),
-            20.0, diagram = Diagram.BACK, extras = square,
+            20.0, english = "spin shot camera", diagram = Diagram.BACK, extras = square,
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-3.4, -2.2, s), 1.55), P3(0.0, 0.0, 1.45), lerp(0.0, PI, s)) }),
 
@@ -660,7 +661,7 @@ object Moves {
                 "50p per rallentare: la salita sembra più lenta e grande."),
             listOf("Salire senza inclinare: alla fine si vede solo cielo.",
                 "Le braccia che tremano in cima: fermati prima di essere stanco."),
-            16.0, diagram = Diagram.SIDE, aperture = 5.6, also = listOf("Crane up", "Jib shot"),
+            16.0, english = "boom crane shot", diagram = Diagram.SIDE, aperture = 5.6, also = listOf("Crane up", "Jib shot"),
             extras = listOf(Thing(Thing.Kind.BUSH, P3(0.0, -2.5), 0.75, 1.6), tree(-2.8, 1.5), tree(3.0, 2.6, 5.0, 2.4)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-3.3, -4.3, s), lerp(0.35, 2.7, s)), P3(0.0, 0.0, lerp(1.35, 0.5, s))) }),
@@ -791,7 +792,7 @@ object Moves {
                 "Fuoco: AF-C sul soggetto, o manuale."),
             listOf("Niente in primo piano: senza, la parallasse non si vede.",
                 "Andare veloci: il primo piano diventa una macchia."),
-            50.0, aperture = 2.0, also = listOf("Parallax shot"),
+            50.0, english = "parallax shot camera", aperture = 2.0, also = listOf("Parallax shot"),
             extras = (-5..5).map { Thing(Thing.Kind.PLANT, P3(it * 0.9, -2.5), 0.8 + (it + 5) % 3 * 0.1, 0.45) } +
                 (-4..4).map { tree(it * 3.0, 7.0, 4.2 + (it + 4) % 2 * 0.8, 2.3) },
             subject = { standing() },
@@ -815,7 +816,7 @@ object Moves {
             listOf("Riprendere mentre si guida.",
                 "Una strada con le buche: il gimbal non le toglie tutte.",
                 "La camera fuori dal finestrino senza cinghia."),
-            28.0, aperture = 2.8,
+            28.0, english = "camera car tracking shot", aperture = 2.8,
             extras = (-8..8).map { tree(6.0, it * 4.0, 4.6 + (it + 8) % 3 * 0.6, 2.6) } + (-5..5).map { Thing(Thing.Kind.POLE, P3(-1.7, it * 6.0 + 1), 2.6, 0.14) },
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(-12.0, 12.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
             pose = { s -> val y = lerp(-12.0, 12.0, s); Pose.look(P3(-3.4, y, 1.4), P3(0.0, y, 1.25)) }),
@@ -956,7 +957,7 @@ object Moves {
                 "Fuoco: AF-C sul soggetto; con le lenti manuali f/8 e fuoco a 2–3 m."),
             listOf("Toccare terra: un colpo e la ripresa è da buttare.",
                 "La camera dritta in avanti: inclinala un po' in su, se no si vede solo terreno."),
-            20.0, diagram = Diagram.SIDE,
+            20.0, english = "gimbal low mode shot", diagram = Diagram.SIDE,
             extras = listOf(-6.0, -4.2, -2.4).flatMap { listOf(Thing(Thing.Kind.BUSH, P3(-1.1, it), 0.35, 0.5), Thing(Thing.Kind.BUSH, P3(1.1, it + 0.9), 0.3, 0.45)) } +
                 listOf(tree(-3.0, 2.5), tree(2.8, 3.5, 5.0, 2.4)),
             subject = { standing() },
@@ -980,7 +981,7 @@ object Moves {
                 "Lo schermo della A7 IV si apre di lato e si gira: lo vedi anche da sotto."),
             listOf("Camera dritta in avanti: inclinala in giù, se no vedi solo le teste davanti.",
                 "Braccia stanche che tremano: fermati prima."),
-            20.0, diagram = Diagram.SIDE, aperture = 5.6,
+            20.0, english = "gimbal high mode shot", diagram = Diagram.SIDE, aperture = 5.6,
             extras = listOf(P3(-0.7, -2.3) to 1.72, P3(0.6, -2.0) to 1.8, P3(-0.2, -1.5) to 1.66, P3(1.2, -1.2) to 1.85, P3(-1.3, -1.0) to 1.7)
                 .map { (at, h) -> Thing(Thing.Kind.PERSON, at, h, 0.5, 0.0) } + square,
             subject = { standing() },
@@ -1000,7 +1001,7 @@ object Moves {
                 "Per montarle insieme: stessi fotogrammi (25p o 50p) e un profilo simile (S-Log3 con un log, o HLG)."),
             listOf("Volare sopra le persone.",
                 "Muoversi veloce: dall'alto ogni movimento si nota, vai piano."),
-            24.0, diagram = Diagram.SIDE, aperture = 2.8, also = listOf("Ripresa aerea", "Aerial shot"),
+            24.0, english = "aerial drone shot", diagram = Diagram.SIDE, aperture = 2.8, also = listOf("Ripresa aerea", "Aerial shot"),
             extras = square,
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-24.0, -14.0, s), lerp(5.0, 24.0, s)), P3(0.0, lerp(4.0, 10.0, s), 0.0)) }),
@@ -1116,7 +1117,7 @@ object Moves {
                 "Componi con la griglia: nel fisso conta tutta l'inquadratura."),
             listOf("Un fisso che si muove appena: o fermo davvero, o un movimento deciso.",
                 "Lasciarlo lungo senza che succeda niente."),
-            35.0, aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square + listOf(house(0.5, 12.0, 5.5, 7.0)),
+            35.0, english = "static shot", aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square + listOf(house(0.5, 12.0, 5.5, 7.0)),
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-3.2, 3.2, s), 1.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
             pose = { _ -> Pose.look(P3(0.0, -4.5, 1.5), P3(0.0, 1.0, 1.2)) }),
 
@@ -1137,7 +1138,7 @@ object Moves {
                 "Fuoco: AF-C col volto e il riconoscimento del soggetto."),
             listOf("Tremare troppo: chi guarda si stanca, o gli viene la nausea.",
                 "Usarla dove la scena è calma: non c'entra."),
-            28.0, aperture = 2.8, shake = 2.6, also = listOf("Camera a mano", "Handheld"), extras = square,
+            28.0, english = "handheld camera shot", aperture = 2.8, shake = 2.6, also = listOf("Camera a mano", "Handheld"), extras = square,
             subject = { s -> Thing(Thing.Kind.SUBJECT, lerp(P3(-0.6, 0.0), P3(2.2, 2.6), s), 1.75, 0.5, facing = atan2(2.8, 2.6), walking = moving(s)) },
             pose = { s -> val at = lerp(P3(-0.6, 0.0), P3(2.2, 2.6), s); Pose.look(at + P3(-1.6, -1.6, 1.55), at + P3(0.0, 0.0, 1.35)) }),
 
@@ -1158,7 +1159,7 @@ object Moves {
                 "Fuoco: AF-C."),
             listOf("Una direzione precisa: diventa una carrellata.",
                 "Velocità che cambia di colpo."),
-            28.0, aperture = 2.0, extras = square,
+            28.0, english = "floating camera shot", aperture = 2.0, extras = square,
             subject = { standing() },
             pose = { s ->
                 val at = P3(1.4 * sin(PI * s) - 0.4, lerp(-6.0, -2.6, s), 1.45 + 0.4 * sin(2 * PI * s * 0.8))
@@ -1204,7 +1205,7 @@ object Moves {
                 "Fuoco: manuale sul soggetto: il movimento è troppo veloce per l'AF."),
             listOf("Movimento veloce senza rallentatore: si vede solo mosso.",
                 "Ostacoli sul percorso: prova sempre a vuoto."),
-            24.0, blur = true, extras = square,
+            24.0, english = "robotic arm camera shot", blur = true, extras = square,
             subject = { standing() },
             pose = { s ->
                 val q = smooth(smooth((s - 0.2) / 0.6))
@@ -1250,7 +1251,7 @@ object Moves {
                 "Per il time-lapse da fermo la A7 IV ha la funzione di scatto a intervalli."),
             listOf("Il punto di riferimento che si sposta: tutto balla.",
                 "Esposizione automatica: l'immagine sfarfalla."),
-            24.0, aperture = 8.0, extras = avenue + listOf(house(0.0, 24.0, 6.0, 8.0)),
+            24.0, english = "hyperlapse", aperture = 8.0, extras = avenue + listOf(house(0.0, 24.0, 6.0, 8.0)),
             crowd = { s ->
                 (0 until 8).map { k ->
                     val dir = if (k % 2 == 0) 1.0 else -1.0
@@ -1279,7 +1280,7 @@ object Moves {
                 "Esposizione: certi zoom scuriscono un po' alla focale lunga."),
             listOf("Zoom avanti e indietro di continuo: stanca.",
                 "Zoom a scatti con la ghiera."),
-            24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 85.0, s) }, also = listOf("Slow zoom in", "Slow zoom out"),
+            24.0, english = "slow zoom shot", aperture = 4.0, zoom = { s -> lerp(24.0, 85.0, s) }, also = listOf("Slow zoom in", "Slow zoom out"),
             extras = square + listOf(house(1.5, 14.0, 5.5, 7.0)),
             subject = { standing() },
             pose = { _ -> Pose.look(P3(0.0, -6.5, 1.55), P3(0.0, 0.0, 1.45)) }),
@@ -1345,7 +1346,7 @@ object Moves {
                 "Da vicino la profondità di campo è di pochi millimetri: f/5.6–f/8."),
             listOf("Fuoco sulle ciglia invece che sull'occhio.",
                 "Luce piatta: un riflesso nell'occhio (una luce davanti) lo rende vivo."),
-            35.0, aperture = 5.6, zoom = { s -> 35.0 * Math.pow(300.0 / 35.0, s) }, extras = square,
+            35.0, english = "zoom into eye shot", aperture = 5.6, zoom = { s -> 35.0 * Math.pow(300.0 / 35.0, s) }, extras = square,
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-4.5, -0.9, s), 1.613), P3(0.042, 0.0, 1.613)) }),
     )

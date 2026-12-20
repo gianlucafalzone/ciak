@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-6", "20 dicembre 2026", "Movimenti: le persone camminano davvero", listOf(
+            "Le persone dei disegni ora sono costruite con le articolazioni (anche, ginocchia, caviglie, spalle, gomiti e polsi): si vedono giuste di faccia, di lato, di spalle e dall'alto.",
+            "La camminata è quella vera: il ginocchio si piega quando la gamba passa avanti, le braccia vanno al contrario delle gambe, il corpo si abbassa a ogni passo e i piedi non scivolano.",
+            "Di profilo c'è il naso, di faccia le orecchie e, da vicino, gli occhi e la bocca.",
+            "In ogni movimento c'è «Guarda esempi veri su YouTube»: il disegno spiega il movimento, gli esempi ti fanno vedere come lo usano al cinema.",
+        )),
         Entry("2026-12-20-5", "20 dicembre 2026", "Movimenti: tutti quelli del cinema", listOf(
             "Ventidue movimenti nuovi: whip tilt, arc shot, crane down, crane over, pedestal, double dolly, walk and talk, pass-through, car mount, chase car, aerial pullback, FPV, earth zoom, falling camera, fisso, camera fluttuante, snorricam, braccio robotico, turntable, iperlapse, crash zoom e zoom nell'occhio.",
             "Quelli che hanno più nomi ora li dicono tutti, sotto «A cosa serve»: per esempio il push-in è anche «Dolly in», lo slide è anche «Slider shot» e «Truck shot», il boom è anche «Crane up» e «Jib shot».",

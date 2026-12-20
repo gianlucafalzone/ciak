@@ -1,6 +1,7 @@
 package app.ciak
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -19,6 +20,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -27,6 +29,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.ImageView
 import android.widget.LinearLayout
+import java.net.URLEncoder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -168,6 +171,14 @@ class MoveActivity : CiakActivity() {
         what.addView(ui.text(move.why, 14.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
         if (move.also.isNotEmpty())
             what.addView(ui.text("Si chiama anche: ${move.also.joinToString(", ")}", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 4))
+        // il disegno spiega il movimento; le riprese vere si guardano su YouTube
+        what.addView(ui.soft("Guarda esempi veri su YouTube") {
+            val query = URLEncoder.encode(move.english ?: "${move.name} shot", "UTF-8")
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$query")))
+            } catch (_: ActivityNotFoundException) {
+            }
+        }, ui.lp(top = 8, bottom = 4))
 
         val card = ui.card(body, "Come si fa")
         ui.choices(card, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT, optional = false) {
@@ -1029,78 +1040,169 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 }
                 stroke.strokeCap = Paint.Cap.BUTT
             }
-            Thing.Kind.SUBJECT, Thing.Kind.PERSON -> person(canvas, pose, t, bx, by, tx, tall)
+            Thing.Kind.SUBJECT, Thing.Kind.PERSON -> person(canvas, pose, t, w, h)
         }
     }
 
-    /** Una persona: di faccia, di profilo o di spalle a seconda di dove guarda; se cammina muove gambe e braccia. */
-    private fun person(canvas: Canvas, pose: Pose, t: Thing, bx: Float, by: Float, tx: Float, tall: Float) {
+    /**
+     * Una persona in 3D: anche, ginocchia, caviglie, spalle, gomiti e polsi messi secondo il passo, poi proiettati come
+     * tutto il resto, così è giusta di faccia, di lato e dall'alto. Il passo segue la strada fatta (i piedi non
+     * scivolano): la coscia va avanti e indietro, il ginocchio si piega poco quando il piede è a terra e molto quando
+     * passa avanti, le braccia vanno al contrario delle gambe, e il corpo si abbassa quando le gambe sono aperte.
+     * Gambe e braccia sono tubi; busto e bacino il contorno di sezioni ovali, colorati secondo il sole.
+     */
+    private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
         val main = t.kind == Thing.Kind.SUBJECT
-        val swing = if (t.walking && held == null) sin(SystemClock.uptimeMillis() / 1000.0 * 2 * PI * 0.9).toFloat() else 0f
-        val hip = by - tall * 0.48f
-        val knee = by - tall * 0.25f
-        val lx = (bx + tx) / 2
+        val k = t.height / 1.75
+        val ahead = P3(sin(t.facing), cos(t.facing))
+        val right = P3(cos(t.facing), -sin(t.facing))
+        val f = Sight.focal(lens, w)
+        val stride = t.at.dot(ahead) / (1.45 * k)
+        val phase = stride - Math.floor(stride)
+
+        // le giunture, nelle coordinate della persona: x alla sua destra, y davanti, z in su (in metri, per 1,75 m)
+        class Leg(val hip: P3, val knee: P3, val ankle: P3, val toe: P3)
+        class Arm(val shoulder: P3, val elbow: P3, val wrist: P3, val hand: P3)
+        fun dir(angle: Double, length: Double) = P3(0.0, sin(angle) * length, -cos(angle) * length)
+        val thighs = DoubleArray(2)
+        val legs = listOf(-1.0, 1.0).mapIndexed { i, side ->
+            val p = (phase + if (side > 0) 0.5 else 0.0).let { it - Math.floor(it) }
+            val thigh = if (t.walking) 0.36 * cos(2 * PI * p) else 0.0
+            val bend = if (!t.walking) 0.04 else if (p < 0.6) 0.12 * sin(PI * p / 0.6) else 1.05 * sin(PI * (p - 0.6) / 0.4)
+            val lift = if (t.walking && p >= 0.6) 0.6 * sin(PI * (p - 0.6) / 0.4) else 0.0
+            thighs[i] = thigh
+            val hip = P3(side * 0.085, 0.0, 0.93)
+            val knee = hip + dir(thigh, 0.43)
+            val ankle = knee + dir(thigh - bend, 0.43)
+            Leg(hip, knee, ankle, ankle + P3(0.0, cos(0.28 + lift) * 0.17, -sin(0.28 + lift) * 0.17))
+        }
+        // il corpo scende quanto serve perché il piede più basso tocchi terra
+        val drop = 0.02 - legs.minOf { min(it.ankle.z, it.toe.z) }
+        val arms = listOf(-1.0, 1.0).mapIndexed { i, side ->
+            val swing = if (t.walking) -0.85 * thighs[i] else 0.04
+            val bend = 0.18 + max(0.0, swing) * 0.8
+            val shoulder = P3(side * 0.205, 0.0, 1.425)
+            val elbow = shoulder + dir(swing, 0.29) + P3(side * 0.025, 0.0, 0.0)
+            val wrist = elbow + dir(swing + bend, 0.25) + P3(side * 0.015, 0.0, 0.0)
+            Arm(shoulder, elbow, wrist, wrist + dir(swing + bend, 0.06))
+        }
+        fun world(p: P3) = t.at + right * (p.x * k) + ahead * (p.y * k) + P3(0.0, 0.0, (p.z + drop) * k)
+        fun at(p: P3) = Sight.project(pose, world(p), lens, w, h)
+        fun depth(p: P3) = Sight.local(pose, world(p)).z
+
+        val chest = at(P3(0.0, 0.0, 1.25)) ?: return
+        if (f * k / chest[2] * 1.75 < 2) return
         val shirt = tint(if (main) 0xFFD9573C.toInt() else 0xFF6F7B8C.toInt())
-        val shirtLit = tint(if (main) 0xFFEE7A5E.toInt() else 0xFF8A96A6.toInt())
         val trousers = tint(if (main) 0xFF27344A.toInt() else 0xFF3A3F47.toInt())
-        stroke.strokeCap = Paint.Cap.ROUND
-        // le gambe, col ginocchio
-        stroke.color = trousers
-        stroke.strokeWidth = max(1.5f, tall * 0.08f)
-        for (side in listOf(-1f, 1f)) {
-            val foot = bx + side * tall * 0.05f + side * swing * tall * 0.1f
-            val kx = (lx + side * tall * 0.045f + foot) / 2 + abs(swing) * tall * 0.02f
-            canvas.drawLine(lx + side * tall * 0.045f, hip, kx, knee, stroke)
-            canvas.drawLine(kx, knee, foot, by - tall * 0.03f, stroke)
-            paint.color = tint(0xFF1C1F24.toInt())
-            canvas.drawOval(foot - tall * 0.045f, by - tall * 0.045f, foot + tall * 0.05f, by + tall * 0.005f, paint)
+        val skin = tint(0xFFE2B596.toInt())
+        val shoes = tint(0xFF1C1F24.toInt())
+        // per la luce sul busto: da che parte sta la camera
+        val seen = pose.at - t.at
+
+        // un tubo fra due giunture, con un filo più chiaro dalla parte del sole perché sembri tondo
+        fun limb(a: P3, b: P3, thick: Double, color: Int) {
+            val p = at(a) ?: return
+            val q = at(b) ?: return
+            val width = (thick * f * k / ((p[2] + q[2]) / 2)).toFloat()
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.color = color
+            stroke.strokeWidth = max(1f, width)
+            canvas.drawLine(p[0].toFloat(), p[1].toFloat(), q[0].toFloat(), q[1].toFloat(), stroke)
+            if (width > 4f) {
+                val off = width * 0.22f * lit
+                stroke.color = scale(color, 1.16)
+                stroke.strokeWidth = width * 0.32f
+                canvas.drawLine(p[0].toFloat() + off, p[1].toFloat(), q[0].toFloat() + off, q[1].toFloat(), stroke)
+            }
+            stroke.strokeCap = Paint.Cap.BUTT
         }
-        // le braccia
-        stroke.color = shirt
-        stroke.strokeWidth = max(1.2f, tall * 0.055f)
-        val shoulder = by - tall * 0.8f
-        for (side in listOf(-1f, 1f)) {
-            val elbow = lx + side * tall * 0.17f - side * swing * tall * 0.03f
-            val hand = lx + side * tall * 0.16f + side * swing * tall * 0.07f
-            canvas.drawLine(lx + side * tall * 0.13f, shoulder + tall * 0.02f, elbow, by - tall * 0.62f, stroke)
-            canvas.drawLine(elbow, by - tall * 0.62f, hand, by - tall * 0.47f, stroke)
-            paint.color = tint(0xFFE2B596.toInt())
-            canvas.drawCircle(hand, by - tall * 0.46f, max(1f, tall * 0.025f), paint)
+        fun leg(l: Leg) {
+            limb(l.hip, l.knee, 0.15, trousers)
+            limb(l.knee, l.ankle, 0.115, trousers)
+            limb(l.ankle + P3(0.0, -0.03, 0.0), l.toe, 0.09, shoes)
         }
-        stroke.strokeCap = Paint.Cap.BUTT
-        // il busto, più chiaro dalla parte del sole
-        path.reset()
-        path.moveTo(lx - tall * 0.14f, shoulder)
-        path.lineTo(lx + tall * 0.14f, shoulder)
-        path.lineTo(lx + tall * 0.11f, hip + tall * 0.02f)
-        path.lineTo(lx - tall * 0.11f, hip + tall * 0.02f)
-        path.close()
-        paint.color = 0xFF000000.toInt()
-        paint.shader = LinearGradient(lx - tall * 0.14f, 0f, lx + tall * 0.14f, 0f,
-            if (lit > 0) intArrayOf(scale(shirt, 0.78), shirt, shirtLit) else intArrayOf(shirtLit, shirt, scale(shirt, 0.78)), null, Shader.TileMode.CLAMP)
-        canvas.drawPath(path, paint)
-        paint.shader = null
-        // collo e testa: di faccia il viso, di spalle i capelli, di profilo metà e metà
-        paint.color = tint(0xFFD9A888.toInt())
-        canvas.drawRect(tx - tall * 0.025f, by - tall * 0.86f, tx + tall * 0.025f, shoulder + tall * 0.01f, paint)
+        fun arm(a: Arm) {
+            limb(a.shoulder, a.elbow, 0.105, shirt)
+            limb(a.elbow, a.wrist, 0.075, skin)
+            limb(a.wrist, a.hand, 0.085, skin)
+        }
+        // busto e bacino: il contorno di sezioni ovali (altezza, mezza larghezza, mezza profondità)
+        fun trunk(sections: List<Triple<Double, Double, Double>>, color: Int) {
+            val points = ArrayList<P3>()
+            for ((z, half, deep) in sections) for (i in 0 until 12) {
+                val a = i * PI / 6
+                val p = at(P3(cos(a) * half, sin(a) * deep, z)) ?: return
+                points.add(P3(p[0], p[1]))
+            }
+            val outline = hull(points)
+            path.reset()
+            outline.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x.toFloat(), p.y.toFloat()) else path.lineTo(p.x.toFloat(), p.y.toFloat()) }
+            path.close()
+            // la luce: il fianco al sole più chiaro, quello in ombra più scuro
+            val l = at(P3(-0.2, 0.0, sections[0].first))
+            val r = at(P3(0.2, 0.0, sections[0].first))
+            val facingSun = lighten(color, (if (ahead.dot(seen) > 0) ahead else ahead * -1.0))
+            if (l != null && r != null && abs(r[0] - l[0]) > 1) {
+                paint.shader = LinearGradient(l[0].toFloat(), l[1].toFloat(), r[0].toFloat(), r[1].toFloat(),
+                    intArrayOf(lighten(color, right * -1.0), facingSun, lighten(color, right)), null, Shader.TileMode.CLAMP)
+            } else paint.color = facingSun
+            canvas.drawPath(path, paint)
+            paint.shader = null
+        }
+
+        val body = depth(P3(0.0, 0.0, 1.2))
+        val (behind, before) = arms.partition { depth(it.elbow) > body }
+        behind.forEach { arm(it) }
+        legs.sortedByDescending { depth(it.knee) }.forEach { leg(it) }
+        trunk(listOf(Triple(0.8, 0.12, 0.09), Triple(0.97, 0.16, 0.11), Triple(1.05, 0.155, 0.1)), trousers)
+        trunk(listOf(Triple(1.0, 0.165, 0.11), Triple(1.12, 0.15, 0.1), Triple(1.28, 0.18, 0.12), Triple(1.4, 0.215, 0.1), Triple(1.46, 0.14, 0.07)), shirt)
+        limb(P3(0.0, 0.0, 1.43), P3(0.0, 0.0, 1.52), 0.11, scale(skin, 0.9))
+        head(canvas, pose, t, at(P3(0.0, 0.0, 1.601)) ?: return, (0.119 * f * k / chest[2]).toFloat(), ahead, right)
+        before.forEach { arm(it) }
+    }
+
+    /** La testa: di faccia il viso, di spalle i capelli, di profilo metà e metà col naso; da vicino occhi e bocca. */
+    private fun head(canvas: Canvas, pose: Pose, t: Thing, center: DoubleArray, head: Float, ahead: P3, right: P3) {
+        val tx = center[0].toFloat()
+        val hy = center[1].toFloat()
         val toCamera = pose.at - t.at
-        val facing = sin(t.facing) * toCamera.x + cos(t.facing) * toCamera.y
-        val front = facing / max(0.01, kotlin.math.hypot(toCamera.x, toCamera.y))
-        val head = tall * 0.068f
-        val hy = by - tall * 0.915f
-        paint.color = tint(0xFFE7BE9E.toInt())
-        canvas.drawOval(tx - head * 0.85f, hy - head, tx + head * 0.85f, hy + head * 1.05f, paint)
-        paint.color = tint(0xFF3A2A22.toInt())
+        val front = ahead.dot(toCamera) / max(0.01, kotlin.math.hypot(toCamera.x, toCamera.y))
+        val skin = tint(0xFFE7BE9E.toInt())
+        val hair = tint(0xFF3A2A22.toInt())
+        // le orecchie, di faccia e di spalle
+        if (abs(front) > 0.35) {
+            paint.color = scale(skin, 0.92)
+            for (side in listOf(-1f, 1f)) canvas.drawOval(tx + side * head * 0.72f, hy - head * 0.2f, tx + side * head * 0.88f, hy + head * 0.22f, paint)
+        }
+        paint.color = skin
+        canvas.drawOval(tx - head * 0.75f, hy - head, tx + head * 0.75f, hy + head * 1.05f, paint)
+        // il mento un po' in ombra
+        paint.color = alpha(0xFF000000.toInt(), 0x18)
+        canvas.drawOval(tx - head * 0.55f, hy + head * 0.55f, tx + head * 0.55f, hy + head * 1.05f, paint)
+        paint.color = hair
         when {
-            front > 0.35 -> canvas.drawOval(tx - head * 0.9f, hy - head * 1.12f, tx + head * 0.9f, hy - head * 0.25f, paint)
-            front < -0.35 -> canvas.drawOval(tx - head * 0.9f, hy - head * 1.1f, tx + head * 0.9f, hy + head * 0.9f, paint)
+            front > 0.35 -> {
+                canvas.drawOval(tx - head * 0.8f, hy - head * 1.12f, tx + head * 0.8f, hy - head * 0.3f, paint)
+                canvas.drawRect(tx - head * 0.78f, hy - head * 0.7f, tx - head * 0.62f, hy + head * 0.05f, paint)
+                canvas.drawRect(tx + head * 0.62f, hy - head * 0.7f, tx + head * 0.78f, hy + head * 0.05f, paint)
+            }
+            front < -0.35 -> canvas.drawOval(tx - head * 0.8f, hy - head * 1.1f, tx + head * 0.8f, hy + head * 0.75f, paint)
             else -> {
-                // di profilo: i capelli dietro, il viso davanti
-                val back = if (sin(t.facing) * pose.right.x + cos(t.facing) * pose.right.y > 0) -1f else 1f
-                canvas.drawOval(tx + back * head * 0.1f - head * 0.8f, hy - head * 1.12f, tx + back * head * 0.1f + head * 0.8f, hy + head * 0.4f, paint)
+                // di profilo: i capelli dietro, il naso davanti
+                val back = if (ahead.dot(pose.right) > 0) -1f else 1f
+                canvas.drawOval(tx + back * head * 0.15f - head * 0.72f, hy - head * 1.12f, tx + back * head * 0.15f + head * 0.72f, hy + head * 0.35f, paint)
+                paint.color = skin
+                path.reset()
+                path.moveTo(tx - back * head * 0.7f, hy - head * 0.1f)
+                path.lineTo(tx - back * head * 0.9f, hy + head * 0.25f)
+                path.lineTo(tx - back * head * 0.68f, hy + head * 0.3f)
+                path.close()
+                canvas.drawPath(path, paint)
+                paint.color = scale(skin, 0.9)
+                canvas.drawOval(tx + back * head * 0.05f - head * 0.12f, hy - head * 0.15f, tx + back * head * 0.05f + head * 0.12f, hy + head * 0.2f, paint)
             }
         }
-        // da vicino, di faccia: gli occhi (il bianco, l'iride, la pupilla e il riflesso), le sopracciglia e la bocca
+        // da vicino, di faccia: gli occhi (il bianco, l'iride, la pupilla e il riflesso), le sopracciglia, il naso e la bocca
         if (front > 0.35 && head > 5f) {
             val ey = hy - head * 0.1f
             for (side in listOf(-1f, 1f)) {
@@ -1113,10 +1215,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawCircle(ex, ey, head * 0.034f, paint)
                 paint.color = 0xE6FFFFFF.toInt()
                 canvas.drawCircle(ex + head * 0.025f, ey - head * 0.025f, head * 0.014f, paint)
-                stroke.color = tint(0xFF3A2A22.toInt())
+                stroke.color = hair
                 stroke.strokeWidth = max(1f, head * 0.045f)
                 canvas.drawLine(ex - head * 0.17f, ey - head * 0.2f, ex + head * 0.15f, ey - head * 0.23f, stroke)
             }
+            paint.color = scale(skin, 0.88)
+            canvas.drawOval(tx - head * 0.07f, hy + head * 0.05f, tx + head * 0.07f, hy + head * 0.32f, paint)
             stroke.color = tint(0xFFB5675A.toInt())
             stroke.strokeWidth = max(1f, head * 0.05f)
             canvas.drawLine(tx - head * 0.2f, hy + head * 0.55f, tx + head * 0.2f, hy + head * 0.55f, stroke)
