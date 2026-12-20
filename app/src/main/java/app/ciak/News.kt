@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-4", "20 dicembre 2026", "Movimenti: il video più vero", listOf(
+            "Il prato ora è steso per terra con la prospettiva vera: quando la camera si muove lo vedi scorrere come in una ripresa.",
+            "Case, muri e colonne sono in 3D: girandoci attorno se ne vedono i lati, il tetto di coppi, le finestre con le persiane, i mattoni.",
+            "Le ombre di case, muri e colonne sono quelle vere del sole; gli alberi si muovono col vento, il busto delle persone prende luce da un lato.",
+            "Sul disegno grande c'è anche un po' di grana, come in un filmato.",
+        )),
         Entry("2026-12-20-3", "20 dicembre 2026", "Movimenti: più numerosi e più realistici", listOf(
             "Le parti ora sono quelle classiche: <b>Panoramiche</b>, <b>Carrellate</b>, <b>Verticali e aerei</b>, <b>Camera a mano e gimbal</b>, <b>Ottici</b>.",
             "Nuovi movimenti: panoramica, panoramica verticale, whip pan, dutch angle, vortex, carrellata a mano, slide, push-in e tilt, camera car, boom, high mode, aerea col drone, spin, a spalla, zoom e dolly zoom.",

@@ -4,8 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -16,6 +19,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -248,6 +252,92 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
 
         private fun alpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
+
+        /** Più scuro o più chiaro di [k] volte. */
+        private fun scale(c: Int, k: Double): Int {
+            fun ch(shift: Int) = (((c shr shift) and 0xFF) * k).toInt().coerceIn(0, 255)
+            return (c and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
+
+        /** Una faccia girata verso [normal]: più chiara quanto più guarda il sole. */
+        private fun lighten(c: Int, normal: P3) = scale(c, 0.6 + 0.45 * max(0.0, normal.dot(Sight.SUN)))
+
+        private val UP = P3(0.0, 0.0, 1.0)
+        private const val SHADOW = 0x3A101C0A
+
+        /** Il prato visto da vicino: macchie di verdi diversi, con qualche filo chiaro o scuro, che si ripete senza cuciture. */
+        private val grass: Bitmap by lazy {
+            noise(256, 7, listOf(4 to 0.34, 8 to 0.24, 16 to 0.17, 32 to 0.13, 64 to 0.12)) { v, r ->
+                val c = mix(0xFF3E6A31.toInt(), 0xFF8AAC5E.toInt(), (v - 0.5) * 2.4 + 0.5)
+                when {
+                    r < 0.05 -> mix(c, 0xFFB8CF88.toInt(), 0.35)
+                    r > 0.94 -> mix(c, 0xFF23421D.toInt(), 0.4)
+                    else -> c
+                }
+            }.apply { setHasMipMap(true) }
+        }
+
+        /** La grana: puntini chiari e scuri, appena visibili. */
+        private val grain: Bitmap by lazy {
+            val random = java.util.Random(11)
+            val n = 128
+            val px = IntArray(n * n) {
+                val a = random.nextInt(16)
+                if (random.nextBoolean()) (a shl 24) or 0xFFFFFF else a shl 24
+            }
+            Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        }
+
+        /** Rumore liscio che si ripete: la somma di griglie sempre più fitte, [n] × [n] pixel colorati da [color] (valore, caso). */
+        private fun noise(n: Int, seed: Long, octaves: List<Pair<Int, Double>>, color: (Double, Double) -> Int): Bitmap {
+            val random = java.util.Random(seed)
+            val grids = octaves.map { (g, amp) -> Triple(g, amp, DoubleArray(g * g) { random.nextDouble() }) }
+            val total = octaves.sumOf { it.second }
+            fun smooth(t: Double) = t * t * (3 - 2 * t)
+            val px = IntArray(n * n)
+            for (y in 0 until n) for (x in 0 until n) {
+                var v = 0.0
+                for ((g, amp, cells) in grids) {
+                    val fx = x * g.toDouble() / n
+                    val fy = y * g.toDouble() / n
+                    val x0 = fx.toInt()
+                    val y0 = fy.toInt()
+                    val tx = smooth(fx - x0)
+                    val ty = smooth(fy - y0)
+                    fun c(i: Int, j: Int) = cells[(j % g) * g + (i % g)]
+                    val top = c(x0, y0) + (c(x0 + 1, y0) - c(x0, y0)) * tx
+                    val bottom = c(x0, y0 + 1) + (c(x0 + 1, y0 + 1) - c(x0, y0 + 1)) * tx
+                    v += amp * (top + (bottom - top) * ty)
+                }
+                px[y * n + x] = color(v / total, random.nextDouble())
+            }
+            return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        }
+
+        /** Il contorno convesso di punti per terra, in senso antiorario. */
+        private fun hull(points: List<P3>): List<P3> {
+            val sorted = points.sortedWith(compareBy({ it.x }, { it.y }))
+            if (sorted.size < 3) return sorted
+            fun cross(o: P3, a: P3, b: P3) = (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+            val lower = ArrayList<P3>()
+            for (p in sorted) {
+                while (lower.size >= 2 && cross(lower[lower.size - 2], lower.last(), p) <= 0) lower.removeAt(lower.size - 1)
+                lower.add(p)
+            }
+            val upper = ArrayList<P3>()
+            for (p in sorted.asReversed()) {
+                while (upper.size >= 2 && cross(upper[upper.size - 2], upper.last(), p) <= 0) upper.removeAt(upper.size - 1)
+                upper.add(p)
+            }
+            return lower.dropLast(1) + upper.dropLast(1)
+        }
+    }
+
+    /** Gli assi di una cosa girata verso [facing]: [front] davanti a lei, [side] alla sua destra. */
+    private class Basis(val at: P3, facing: Double) {
+        val front = P3(sin(facing), cos(facing))
+        val side = P3(cos(facing), -sin(facing))
+        fun p(u: Double, v: Double, z: Double) = at + side * u + front * v + P3(0.0, 0.0, z)
     }
 
     private val density = resources.displayMetrics.density
@@ -279,6 +369,20 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private var lit = 1f
     /** La focale adesso: cambia con lo zoom. */
     private var lens = move.mm
+    /** Il prato due volte, a scale diverse, perché non si veda dove si ripete. */
+    private val lawns = List(2) {
+        BitmapShader(grass, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+            // il prato lontano resta nitido senza sfarfallare; nei test (Robolectric) non c'è
+            if (Build.VERSION.SDK_INT >= 34 && Build.FINGERPRINT != "robolectric") maxAnisotropy = 8
+        }
+    }
+    private val grainShader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    private val grainShift = java.util.Random()
+    private val matrix = Matrix()
+    private val src = FloatArray(8)
+    private val dst = FloatArray(8)
+    private val shadows = Path()
+    private val face = Path()
 
     init {
         if (full) {
@@ -395,9 +499,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             }
         }
         // l'obiettivo scurisce un po' gli angoli
+        paint.color = 0xFF000000.toInt()
         paint.shader = RadialGradient(w.toFloat() / 2, h.toFloat() / 2, (w * 0.62).toFloat(), intArrayOf(0, 0, 0x55000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
         paint.style = Paint.Style.FILL
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        // la grana, che cambia a ogni fotogramma
+        if (full) {
+            if (held == null) matrix.setTranslate(grainShift.nextInt(128).toFloat(), grainShift.nextInt(128).toFloat()) else matrix.reset()
+            grainShader.setLocalMatrix(matrix)
+            paint.shader = grainShader
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        }
         paint.shader = null
         if (full) {
             label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}", dp(10f), dp(10f), dark = true)
@@ -439,15 +551,28 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         // il prato
         paint.shader = LinearGradient(0f, horizon, 0f, horizon + hf, GROUND_FAR, GROUND_NEAR, Shader.TileMode.CLAMP)
         canvas.drawRect(-big, horizon, wf + big, hf + big, paint)
+        lawn(canvas, pose, w, h, big, horizon)
         paint.shader = null
+        paint.alpha = 255
         for (t in Moves.ground) if (t.patch) patch(canvas, pose, t, w, h)
+        // lontano il prato si perde nella foschia
+        val ahead = P3(sin(pose.yaw), cos(pose.yaw))
+        val far = Sight.project(pose, P3(pose.at.x, pose.at.y) + ahead * 70.0, mm, w, h)?.get(1)?.toFloat() ?: (horizon + hf * 0.3f)
+        paint.shader = LinearGradient(0f, horizon, 0f, far.coerceIn(horizon + 4f, horizon + hf * 0.5f), alpha(GROUND_FAR, 0xE0), alpha(GROUND_FAR, 0), Shader.TileMode.CLAMP)
+        canvas.drawRect(-big, horizon, wf + big, hf + big, paint)
+        paint.shader = null
         if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
 
         val things = move.things(s)
             .mapNotNull { t -> Sight.local(pose, t.at).z.takeIf { it > Sight.NEAR }?.let { t to it } }
             .sortedByDescending { it.second }
-        // le ombre per terra, sotto tutto
-        for ((t, depth) in things) if (depth < 45) shadow(canvas, pose, t, w, h)
+        // le ombre per terra, sotto tutto, tutte insieme perché dove si sovrappongono non diventino più scure
+        shadows.reset()
+        for ((t, depth) in things) if (depth < 90) shadow(pose, t, w, h)
+        paint.color = SHADOW
+        paint.maskFilter = if (full) blurOf(3f) else null
+        canvas.drawPath(shadows, paint)
+        paint.maskFilter = null
         val subject = things.firstOrNull { it.first.kind == Thing.Kind.SUBJECT }?.second ?: 3.0
         for ((t, depth) in things) {
             haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth)
@@ -499,28 +624,252 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.drawLine(x, y, x + size * 0.4f, y - size * 0.85f, stroke)
     }
 
-    /** L'ombra per terra, lunga dalla parte opposta al sole. */
-    private fun shadow(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+    /**
+     * Il prato vero: la texture stesa per terra con la prospettiva giusta. Quattro punti del terreno davanti alla camera
+     * e dove cadono sull'immagine bastano per la trasformazione di tutto il piano.
+     */
+    private fun lawn(canvas: Canvas, pose: Pose, w: Double, h: Double, big: Float, horizon: Float) {
+        val ahead = P3(sin(pose.yaw), cos(pose.yaw))
+        val side = P3(cos(pose.yaw), -sin(pose.yaw))
+        val foot = P3(pose.at.x, pose.at.y)
+        for ((i, layer) in listOf(Triple(7.0, 0.0, 255), Triple(23.0, 0.7, 80)).withIndex()) {
+            val (tile, turn, opacity) = layer
+            val px = 256 / tile
+            fun u(p: P3) = p.x * cos(turn) - p.y * sin(turn)
+            fun v(p: P3) = p.x * sin(turn) + p.y * cos(turn)
+            // l'origine sull'angolo di una piastrella: i numeri restano piccoli e la texture non salta
+            val u0 = Math.floor(u(foot) / tile) * tile
+            val v0 = Math.floor(v(foot) / tile) * tile
+            var ok = false
+            for ((near, far) in listOf(4.0 to 24.0, 30.0 to 120.0)) {
+                ok = true
+                listOf(P3(near, -near), P3(near, near), P3(far, far * 0.5), P3(far, -far * 0.5)).forEachIndexed { k, d ->
+                    val g = foot + ahead * d.x + side * d.y
+                    val p = Sight.project(pose, g, lens, w, h)
+                    if (p == null) ok = false else {
+                        src[k * 2] = ((u(g) - u0) * px).toFloat()
+                        src[k * 2 + 1] = ((v(g) - v0) * px).toFloat()
+                        dst[k * 2] = p[0].toFloat()
+                        dst[k * 2 + 1] = p[1].toFloat()
+                    }
+                }
+                if (ok) break
+            }
+            if (!ok || !matrix.setPolyToPoly(src, 0, dst, 0, 4)) return
+            lawns[i].setLocalMatrix(matrix)
+            paint.shader = lawns[i]
+            paint.color = 0xFF000000.toInt()
+            paint.alpha = opacity
+            paint.isFilterBitmap = true
+            canvas.drawRect(-big, horizon + 0.5f, w.toFloat() + big, h.toFloat() + big, paint)
+        }
+    }
+
+    /** Un poligono della scena nel [target]: tagliato dove passa dietro l'obiettivo, poi proiettato; false se non resta niente. */
+    private fun polygon(target: Path, pose: Pose, points: List<P3>, w: Double, h: Double): Boolean {
+        val f = Sight.focal(lens, w)
+        val near = Sight.NEAR * 2
+        var n = 0
+        fun put(c: P3) {
+            val x = (w / 2 + f * c.x / c.z).toFloat()
+            val y = (h / 2 - f * c.y / c.z).toFloat()
+            if (n++ == 0) target.moveTo(x, y) else target.lineTo(x, y)
+        }
+        val local = points.map { Sight.local(pose, it) }
+        for (i in local.indices) {
+            val a = local[i]
+            val b = local[(i + 1) % local.size]
+            if (a.z >= near) put(a)
+            if ((a.z >= near) != (b.z >= near)) put(a + (b - a) * ((near - a.z) / (b.z - a.z)))
+        }
+        if (n == 0) return false
+        target.close()
+        return n >= 3
+    }
+
+    /** Una riga della scena, tagliata davanti all'obiettivo. */
+    private fun line(canvas: Canvas, pose: Pose, from: P3, to: P3, w: Double, h: Double) {
+        var a = Sight.local(pose, from)
+        var b = Sight.local(pose, to)
+        val near = Sight.NEAR * 2
+        if (a.z < near && b.z < near) return
+        if (a.z < near) a = a + (b - a) * ((near - a.z) / (b.z - a.z))
+        else if (b.z < near) b = b + (a - b) * ((near - b.z) / (a.z - b.z))
+        val f = Sight.focal(lens, w)
+        canvas.drawLine((w / 2 + f * a.x / a.z).toFloat(), (h / 2 - f * a.y / a.z).toFloat(),
+            (w / 2 + f * b.x / b.z).toFloat(), (h / 2 - f * b.y / b.z).toFloat(), stroke)
+    }
+
+    /** Si vede il lato di una faccia girata verso [normal] che passa per [on]? */
+    private fun faces(pose: Pose, on: P3, normal: P3) = normal.dot(pose.at - on) > 1e-6
+
+    /** Una faccia piana: solo se guarda verso la camera, colorata secondo il sole. */
+    private fun face(canvas: Canvas, pose: Pose, points: List<P3>, normal: P3, color: Int, w: Double, h: Double): Boolean {
+        if (!faces(pose, points[0], normal)) return false
+        face.reset()
+        if (!polygon(face, pose, points, w, h)) return false
+        paint.color = tint(lighten(color, normal))
+        canvas.drawPath(face, paint)
+        return true
+    }
+
+    /** Un rettangolo su una faccia: [on] porta le coordinate della faccia (di lato, in alto) nella scena. */
+    private fun panel(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x0: Double, x1: Double, z0: Double, z1: Double, color: Int, w: Double, h: Double) {
+        face.reset()
+        if (!polygon(face, pose, listOf(on(x0, z0), on(x1, z0), on(x1, z1), on(x0, z1)), w, h)) return
+        paint.color = tint(color)
+        canvas.drawPath(face, paint)
+    }
+
+    /** Un parallelepipedo: mezza larghezza [a], mezza profondità [d], da [z0] a [z1]; le facce si vedono senza ordine, è convesso. */
+    private fun box(canvas: Canvas, pose: Pose, b: Basis, a: Double, d: Double, z0: Double, z1: Double, color: Int, w: Double, h: Double) {
+        face(canvas, pose, listOf(b.p(-a, d, z0), b.p(a, d, z0), b.p(a, d, z1), b.p(-a, d, z1)), b.front, color, w, h)
+        face(canvas, pose, listOf(b.p(a, -d, z0), b.p(-a, -d, z0), b.p(-a, -d, z1), b.p(a, -d, z1)), b.front * -1.0, color, w, h)
+        face(canvas, pose, listOf(b.p(a, d, z0), b.p(a, -d, z0), b.p(a, -d, z1), b.p(a, d, z1)), b.side, color, w, h)
+        face(canvas, pose, listOf(b.p(-a, -d, z0), b.p(-a, d, z0), b.p(-a, d, z1), b.p(-a, -d, z1)), b.side * -1.0, color, w, h)
+        face(canvas, pose, listOf(b.p(-a, -d, z1), b.p(a, -d, z1), b.p(a, d, z1), b.p(-a, d, z1)), UP, color, w, h)
+    }
+
+    /** I punti di una casa, di un muro o di una colonna: per l'ombra. */
+    private fun corners(t: Thing): List<P3>? {
+        val b = Basis(t.at, t.facing)
+        fun block(a: Double, d: Double, z: Double) = listOf(b.p(-a, -d, z), b.p(a, -d, z), b.p(a, d, z), b.p(-a, d, z))
+        return when (t.kind) {
+            Thing.Kind.HOUSE -> block(t.width / 2, t.width * 0.42, 0.0) + block(t.width / 2, t.width * 0.42, t.height * 0.6) +
+                listOf(b.p(0.0, -t.width * 0.42, t.height), b.p(0.0, t.width * 0.42, t.height))
+            Thing.Kind.WALL -> block(t.width / 2, 0.14, 0.0) + block(t.width / 2, 0.14, t.height)
+            Thing.Kind.COLUMN -> block(t.width * 0.65, t.width * 0.65, 0.0) + block(t.width * 0.65, t.width * 0.65, t.height)
+            else -> null
+        }
+    }
+
+    /** L'ombra per terra, dalla parte opposta al sole: quella vera per case, muri e colonne, un'ombra morbida per il resto. */
+    private fun shadow(pose: Pose, t: Thing, w: Double, h: Double) {
         if (t.kind == Thing.Kind.MOUNTAIN || t.kind == Thing.Kind.CLOUD) return
+        val box = corners(t)
+        if (box != null) {
+            polygon(shadows, pose, hull(box.map { it - Sight.SUN * (it.z / Sight.SUN.z) }), w, h)
+            return
+        }
         val away = P3(-Sight.SUN.x, -Sight.SUN.y).let { it * (1 / it.length()) }
         val across = P3(-away.y, away.x)
         val long = t.height * 0.55
         val wide = max(t.width * 0.5, 0.15)
         val center = t.at + away * long
-        path.reset()
-        for (i in 0 until 12) {
+        polygon(shadows, pose, List(12) { i ->
             val a = i * PI / 6
-            val p = Sight.project(pose, center + away * (cos(a) * long) + across * (sin(a) * wide), lens, w, h) ?: return
-            if (i == 0) path.moveTo(p[0].toFloat(), p[1].toFloat()) else path.lineTo(p[0].toFloat(), p[1].toFloat())
+            center + away * (cos(a) * long) + across * (sin(a) * wide)
+        }, w, h)
+    }
+
+    /** Una casa vera, in 3D: muri, tetto di coppi che sporge, finestre con le persiane e la porta. */
+    private fun house(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val a = t.width / 2
+        val d = t.width * 0.42
+        val eave = t.height * 0.6
+        val ridge = t.height
+        val tone = Math.floorMod((t.at.x * 3 + t.at.y * 7).toInt(), 4)
+        val wall = intArrayOf(0xFFE4D6C0.toInt(), 0xFFE3C48F.toInt(), 0xFFE6C3AE.toInt(), 0xFFEDE8DE.toInt())[tone]
+        val roof = if (tone % 2 == 0) 0xFFA4553E.toInt() else 0xFFB0644A.toInt()
+        val detail = Sight.focal(lens, w) / depth * t.width > 14
+        val front = listOf(b.p(-a, d, 0.0), b.p(a, d, 0.0), b.p(a, d, eave), b.p(0.0, d, ridge), b.p(-a, d, eave))
+        val back = listOf(b.p(a, -d, 0.0), b.p(-a, -d, 0.0), b.p(-a, -d, eave), b.p(0.0, -d, ridge), b.p(a, -d, eave))
+        val sill = min(1.1, eave * 0.36)
+        val top = min(sill + 1.3, eave - 0.35)
+        if (face(canvas, pose, front, b.front, wall, w, h) && detail) {
+            val n = b.front
+            val on = { x: Double, z: Double -> b.p(x, d + 0.02, z) }
+            for (x in listOf(-0.55 * a, 0.55 * a)) window(canvas, pose, on, x, sill, top, n, w, h)
+            panel(canvas, pose, on, -0.5, 0.5, 0.0, min(2.2, eave - 0.3), lighten(0xFF6B4632.toInt(), n), w, h)
         }
-        path.close()
-        paint.color = 0x30101C0A
-        paint.maskFilter = if (full) blurOf(3f) else null
-        canvas.drawPath(path, paint)
-        paint.maskFilter = null
+        if (face(canvas, pose, back, b.front * -1.0, wall, w, h) && detail)
+            window(canvas, pose, { x: Double, z: Double -> b.p(-x, -d - 0.02, z) }, 0.0, sill, top, b.front * -1.0, w, h)
+        for (k in listOf(1.0, -1.0)) {
+            val n = b.side * k
+            val sideWall = listOf(b.p(a * k, d * k, 0.0), b.p(a * k, -d * k, 0.0), b.p(a * k, -d * k, eave), b.p(a * k, d * k, eave))
+            if (face(canvas, pose, sideWall, n, wall, w, h) && detail)
+                window(canvas, pose, { x: Double, z: Double -> b.p((a + 0.02) * k, -x * k, z) }, 0.0, sill, top, n, w, h)
+        }
+        // il tetto, un po' più largo dei muri
+        val oa = a * 1.1
+        val od = d * 1.07
+        val low = eave - (ridge - eave) * 0.1
+        stroke.color = tint(scale(roof, 0.7))
+        stroke.strokeWidth = max(0.8f, (Sight.focal(lens, w) / depth * 0.035).toFloat())
+        for (k in listOf(1.0, -1.0)) {
+            val n = (b.side * (k * (ridge - low)) + UP * oa).let { it * (1 / it.length()) }
+            val plane = listOf(b.p(0.0, -od, ridge), b.p(0.0, od, ridge), b.p(oa * k, od, low), b.p(oa * k, -od, low))
+            if (face(canvas, pose, if (k > 0) plane else plane.reversed(), n, roof, w, h) && detail) {
+                // le file di coppi
+                for (i in 1..5) {
+                    val f = i / 6.0
+                    line(canvas, pose, b.p(oa * k * f, -od, ridge - (ridge - low) * f), b.p(oa * k * f, od, ridge - (ridge - low) * f), w, h)
+                }
+            }
+        }
+    }
+
+    /** Una finestra al centro [x] di una faccia: le persiane verdi aperte, la cornice chiara, il vetro che riflette il cielo. */
+    private fun window(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x: Double, z0: Double, z1: Double, normal: P3, w: Double, h: Double) {
+        val half = 0.42
+        panel(canvas, pose, on, x - half - 0.42, x - half, z0, z1, lighten(0xFF4E6B48.toInt(), normal), w, h)
+        panel(canvas, pose, on, x + half, x + half + 0.42, z0, z1, lighten(0xFF4E6B48.toInt(), normal), w, h)
+        panel(canvas, pose, on, x - half, x + half, z0 - 0.08, z1, lighten(0xFFF3EEE4.toInt(), normal), w, h)
+        panel(canvas, pose, on, x - half + 0.08, x + half - 0.08, z0, z1 - 0.08, 0xFF2E4256.toInt(), w, h)
+        panel(canvas, pose, on, x - half + 0.08, x + half - 0.08, z0 + (z1 - z0) * 0.55, z1 - 0.08, 0xFF7E99B2.toInt(), w, h)
+    }
+
+    /** Un pezzo di muro di mattoni, con le righe della malta. */
+    private fun wall(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val a = t.width / 2
+        val d = 0.14
+        val brick = if (Math.floorMod((t.at.y * 2).toInt(), 2) == 0) 0xFFA0644A.toInt() else 0xFF99604A.toInt()
+        box(canvas, pose, b, a, d, 0.0, t.height, brick, w, h)
+        if (Sight.focal(lens, w) / depth * 0.12 < 3) return
+        stroke.strokeWidth = max(1f, (Sight.focal(lens, w) / depth * 0.012).toFloat())
+        val joints = paint.maskFilter == null && full
+        for (k in listOf(1.0, -1.0)) {
+            val n = b.front * k
+            if (!faces(pose, b.p(0.0, d * k, 0.0), n)) continue
+            stroke.color = tint(lighten(0xFFC9B8A6.toInt(), n))
+            var z = 0.12
+            var row = 0
+            while (z < t.height) {
+                line(canvas, pose, b.p(-a, (d + 0.005) * k, z), b.p(a, (d + 0.005) * k, z), w, h)
+                if (joints) {
+                    var u = -a + (row % 2) * 0.13
+                    while (u < a) {
+                        line(canvas, pose, b.p(u, (d + 0.005) * k, z), b.p(u, (d + 0.005) * k, min(z + 0.12, t.height)), w, h)
+                        u += 0.26
+                    }
+                }
+                z += 0.12
+                row++
+            }
+        }
+    }
+
+    /** Una colonna di pietra, con la base e il capitello. */
+    private fun column(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val stone = 0xFFB3AEA4.toInt()
+        val r = t.width / 2
+        box(canvas, pose, b, r * 1.3, r * 1.3, 0.0, 0.25, scale(stone, 0.92), w, h)
+        box(canvas, pose, b, r, r, 0.25, t.height - 0.3, stone, w, h)
+        box(canvas, pose, b, r * 1.3, r * 1.3, t.height - 0.3, t.height, scale(stone, 1.04), w, h)
     }
 
     private fun thing(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        when (t.kind) {
+            Thing.Kind.HOUSE -> return house(canvas, pose, t, depth, w, h)
+            Thing.Kind.WALL -> return wall(canvas, pose, t, depth, w, h)
+            Thing.Kind.COLUMN -> return column(canvas, pose, t, w, h)
+            else -> {}
+        }
         val base = Sight.project(pose, t.at, lens, w, h) ?: return
         val top = Sight.project(pose, t.at + P3(0.0, 0.0, t.height), lens, w, h) ?: return
         val k = (Sight.focal(lens, w) / depth).toFloat()
@@ -576,7 +925,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 path.close()
                 canvas.drawPath(path, paint)
                 // la chioma: tante palle, scure sotto e chiare dalla parte del sole
-                val cx = tx
+                // il vento muove un po' la chioma, ogni albero col suo tempo
+                val wind = if (held == null) sin(SystemClock.uptimeMillis() / 1000.0 * 1.3 + t.at.x * 0.9 + t.at.y * 0.4).toFloat() * half * 0.04f else 0f
+                val cx = tx + wind
                 val cy = by - tall * 0.66f
                 val blobs = listOf(
                     floatArrayOf(-0.45f, 0.12f, 0.55f), floatArrayOf(0.45f, 0.1f, 0.55f), floatArrayOf(0f, 0.2f, 0.6f),
@@ -588,23 +939,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 paint.color = tint(0xFF4A8A4C.toInt())
                 for (b in blobs.take(5)) canvas.drawCircle(cx + b[0] * half + lit * half * 0.2f, cy + b[1] * tall * 0.4f - half * 0.16f, b[2] * half * 0.45f, paint)
             }
-            Thing.Kind.COLUMN, Thing.Kind.WALL -> {
-                val wall = t.kind == Thing.Kind.WALL
-                paint.color = tint(if (wall) (if ((t.at.y * 2).toInt() % 2 == 0) 0xFFA0644A.toInt() else 0xFF99604A.toInt()) else 0xFF8C8F96.toInt())
-                canvas.drawRect(bx - half, ty, bx + half * 1.02f, by, paint)
-                // l'ombra da una parte e la luce dall'altra
-                paint.color = alpha(0xFF000000.toInt(), 0x40)
-                if (lit > 0) canvas.drawRect(bx - half, ty, bx - half * 0.4f, by, paint) else canvas.drawRect(bx + half * 0.4f, ty, bx + half, by, paint)
-                if (wall) {
-                    stroke.color = tint(0xFFC9B8A6.toInt())
-                    stroke.strokeWidth = max(1f, k * 0.015f)
-                    var z = 0.16f
-                    while (z < 1f) { canvas.drawLine(bx - half, by - tall * z, bx + half, by - tall * z, stroke); z += 0.14f }
-                } else {
-                    paint.color = alpha(0xFFFFFFFF.toInt(), 0x30)
-                    canvas.drawRect(bx - half, ty, bx + half, ty + max(2f, tall * 0.04f), paint)
-                }
-            }
+            Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN -> {}
             Thing.Kind.POLE -> {
                 paint.color = tint(0xFF3B414C.toInt())
                 canvas.drawRect(bx - max(1f, half), ty, bx + max(1f, half), by, paint)
@@ -628,25 +963,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                     canvas.drawLine(bx + i * half * 0.18f, by, tx + i * half * 0.75f, ty + abs(i) * tall * 0.1f, stroke)
                 }
                 stroke.strokeCap = Paint.Cap.BUTT
-            }
-            Thing.Kind.HOUSE -> {
-                val wall = by - tall * 0.62f
-                paint.color = tint(0xFFE2D4BE.toInt())
-                canvas.drawRect(bx - half, wall, bx + half, by, paint)
-                paint.color = alpha(0xFF000000.toInt(), 0x22)
-                canvas.drawRect(bx - half, wall, bx + half, wall + tall * 0.06f, paint)
-                paint.color = tint(0xFFA2553F.toInt())
-                path.reset()
-                path.moveTo(bx - half * 1.1f, wall)
-                path.lineTo(tx, ty)
-                path.lineTo(bx + half * 1.1f, wall)
-                path.close()
-                canvas.drawPath(path, paint)
-                paint.color = tint(0xFF56708C.toInt())
-                canvas.drawRect(bx - half * 0.6f, by - tall * 0.45f, bx - half * 0.25f, by - tall * 0.25f, paint)
-                canvas.drawRect(bx + half * 0.25f, by - tall * 0.45f, bx + half * 0.6f, by - tall * 0.25f, paint)
-                paint.color = tint(0xFF6B4A36.toInt())
-                canvas.drawRect(bx - half * 0.1f, by - tall * 0.3f, bx + half * 0.12f, by, paint)
             }
             Thing.Kind.SUBJECT, Thing.Kind.PERSON -> person(canvas, pose, t, bx, by, tx, tall)
         }
@@ -694,11 +1010,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         path.lineTo(lx + tall * 0.11f, hip + tall * 0.02f)
         path.lineTo(lx - tall * 0.11f, hip + tall * 0.02f)
         path.close()
-        paint.color = shirt
+        paint.color = 0xFF000000.toInt()
+        paint.shader = LinearGradient(lx - tall * 0.14f, 0f, lx + tall * 0.14f, 0f,
+            if (lit > 0) intArrayOf(scale(shirt, 0.78), shirt, shirtLit) else intArrayOf(shirtLit, shirt, scale(shirt, 0.78)), null, Shader.TileMode.CLAMP)
         canvas.drawPath(path, paint)
-        paint.color = shirtLit
-        if (lit > 0) canvas.drawRect(lx + tall * 0.02f, shoulder + tall * 0.02f, lx + tall * 0.12f, hip, paint)
-        else canvas.drawRect(lx - tall * 0.12f, shoulder + tall * 0.02f, lx - tall * 0.02f, hip, paint)
+        paint.shader = null
         // collo e testa: di faccia il viso, di spalle i capelli, di profilo metà e metà
         paint.color = tint(0xFFD9A888.toInt())
         canvas.drawRect(tx - tall * 0.025f, by - tall * 0.86f, tx + tall * 0.025f, shoulder + tall * 0.01f, paint)

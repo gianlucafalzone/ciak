@@ -198,14 +198,14 @@ object Moves {
             val d = 13.0 + (k * 7 % 5) * 2.2
             add(Thing(Thing.Kind.TREE, P3(d * sin(a), d * cos(a)), 4.5 + (k * 3 % 4) * 0.8, 2.6 + (k % 3) * 0.5))
         }
-        add(Thing(Thing.Kind.HOUSE, P3(-17.0, 24.0), 5.5, 7.0))
-        add(Thing(Thing.Kind.HOUSE, P3(21.0, 28.0), 6.5, 8.0))
-        add(Thing(Thing.Kind.HOUSE, P3(-26.0, -14.0), 5.0, 7.0))
+        add(house(-17.0, 24.0, 5.5, 7.0))
+        add(house(21.0, 28.0, 6.5, 8.0))
+        add(house(-26.0, -14.0, 5.0, 7.0))
         // il paese, per le riprese dall'alto
         for (k in 0 until 14) {
             val a = Math.toRadians(k * 25.7 + 8)
             val d = 34.0 + (k * 13 % 7) * 2.5
-            add(Thing(Thing.Kind.HOUSE, P3(d * sin(a), d * cos(a)), 5.0 + (k % 3), 6.0 + (k * 5 % 4)))
+            add(house(d * sin(a), d * cos(a), 5.0 + (k % 3), 6.0 + (k * 5 % 4)))
         }
         for (k in 0 until 18) {
             val a = Math.toRadians(k * 20.0 + 11)
@@ -230,6 +230,9 @@ object Moves {
     }
 
     private fun tree(x: Double, y: Double, h: Double = 4.2, w: Double = 2.2) = Thing(Thing.Kind.TREE, P3(x, y), h, w)
+
+    /** Una casa con la facciata verso il centro della scena. */
+    private fun house(x: Double, y: Double, h: Double, w: Double) = Thing(Thing.Kind.HOUSE, P3(x, y), h, w, atan2(-x, -y))
     private val square = listOf(tree(-3.2, 2.5), tree(3.6, 3.4, 5.0, 2.6), tree(-5.6, -1.6), tree(5.4, -4.2, 3.8, 2.0))
     private val avenue = (-3..5).flatMap { listOf(tree(-2.6, it * 3.0, 4.6, 1.8), tree(2.6, it * 3.0 + 1.5, 4.6, 1.8)) }
     private const val DUTCH = 0.35
@@ -257,7 +260,7 @@ object Moves {
                 "Cominciare o finire di scatto.",
                 "Panoramiche troppo veloci a 25p: l'immagine scatta."),
             24.0,
-            extras = listOf(Thing(Thing.Kind.HOUSE, P3(-6.5, 7.0), 4.6, 5.5), tree(-3.6, 4.2), tree(-1.0, 8.5, 5.0, 2.6), tree(5.5, 7.5)),
+            extras = listOf(house(-6.5, 7.0, 4.6, 5.5), tree(-3.6, 4.2), tree(-1.0, 8.5, 5.0, 2.6), tree(5.5, 7.5)),
             subject = { standing(2.4, 5.2) },
             pose = { s -> Pose(P3(0.0, -1.0, 1.55), lerp(-0.85, atan2(2.4, 6.2), s), -0.02) }),
 
@@ -329,7 +332,7 @@ object Moves {
                 "Usarla in tutta la scena: stanca."),
             35.0, diagram = Diagram.BACK,
             extras = listOf(Thing(Thing.Kind.COLUMN, P3(-2.2, 1.6), 3.4, 0.45), Thing(Thing.Kind.COLUMN, P3(2.2, 1.6), 3.4, 0.45),
-                Thing(Thing.Kind.HOUSE, P3(0.5, 9.0), 5.0, 7.0)),
+                house(0.5, 9.0, 5.0, 7.0)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -3.4, 1.5), P3(0.0, 0.0, 1.45), lerp(0.0, DUTCH, s)) }),
 
@@ -423,7 +426,7 @@ object Moves {
             listOf("Toccare il muro con l'obiettivo o col gimbal.",
                 "Muoversi troppo: è un movimento piccolo."),
             28.0, aperture = 2.8,
-            extras = (-4..14).map { Thing(Thing.Kind.WALL, P3(-0.9, it * 0.5), 2.4, 0.56) } + listOf(tree(2.6, 6.0), tree(-3.5, 9.0)),
+            extras = (-4..14).map { Thing(Thing.Kind.WALL, P3(-0.9, it * 0.5), 2.4, 0.56, PI / 2) } + listOf(tree(2.6, 6.0), tree(-3.5, 9.0)),
             subject = { standing(0.25, 2.4) },
             pose = { s -> Pose.look(P3(0.15, lerp(-1.2, 0.6, s), 1.5), P3(0.25, 2.4, 1.4)) }),
 
@@ -791,7 +794,7 @@ object Moves {
             listOf("Zoom avanti e indietro di continuo: stanca.",
                 "Zoom a scatti con la ghiera."),
             24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 85.0, s) },
-            extras = square + listOf(Thing(Thing.Kind.HOUSE, P3(1.5, 14.0), 5.5, 7.0)),
+            extras = square + listOf(house(1.5, 14.0, 5.5, 7.0)),
             subject = { standing() },
             pose = { _ -> Pose.look(P3(0.0, -6.5, 1.55), P3(0.0, 0.0, 1.45)) }),
 
@@ -814,7 +817,7 @@ object Moves {
             listOf("Il soggetto che cambia grandezza: zoom e passi non vanno insieme.",
                 "Uno sfondo troppo vicino o vuoto: l'effetto non si vede."),
             24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 70.0, s) },
-            extras = avenue.filter { it.at.y > 2 } + listOf(Thing(Thing.Kind.HOUSE, P3(0.0, 13.0), 5.5, 8.0)),
+            extras = avenue.filter { it.at.y > 2 } + listOf(house(0.0, 13.0, 5.5, 8.0)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -2.2 * lerp(24.0, 70.0, s) / 24.0, 1.55), P3(0.0, 0.0, 1.5)) }),
     )

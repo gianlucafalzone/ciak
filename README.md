@@ -134,7 +134,11 @@ col gimbal e a mano, e per il disegno una scena in metri (soggetto, persone, alb
 erba) con la posa della Sony da 0 a 1: posizione, direzione, inclinazione e rollio, più la focale (`zoom`, per zoom e
 dolly zoom), il mosso (`blur`) e il tremolio a mano (`shake`). `MoveView` la disegna dall'alto, di lato o da dietro
 (`Diagram`, il rollio per dutch e vortex) e come la vede l'obiettivo, con la prospettiva vera (`Sight`: 36 mm di
-sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calcolato da focale, diaframma e fuoco;
+sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calcolato da focale, diaframma e fuoco.
+Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul terreno con una matrice prospettica
+(`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
+(`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
+sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano» è una preferenza (`MovePrefs`).
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
