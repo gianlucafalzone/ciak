@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-7", "20 dicembre 2026", "Movimenti: l'omino si muove come una persona vera", listOf(
+            "La camminata segue le misure vere del passo: il tallone tocca per primo, poi il piede si appoggia tutto, poi spinge sulla punta; il ginocchio si piega quando la gamba passa avanti.",
+            "Il bacino gira a ogni passo e le spalle al contrario, il peso passa da un piede all'altro e il corpo si alza e si abbassa.",
+            "Il passo si allunga quando parte e si accorcia quando si ferma; chi corre ha le braccia piegate e il passo più lungo.",
+            "Da ferme, le persone respirano e oscillano appena. Le camminate sono più lente, alla velocità di una persona vera."
+        )),
         Entry("2026-12-20-6", "20 dicembre 2026", "Movimenti: le persone camminano davvero", listOf(
             "Le persone dei disegni ora sono costruite con le articolazioni (anche, ginocchia, caviglie, spalle, gomiti e polsi): si vedono giuste di faccia, di lato, di spalle e dall'alto.",
             "La camminata è quella vera: il ginocchio si piega quando la gamba passa avanti, le braccia vanno al contrario delle gambe, il corpo si abbassa a ogni passo e i piedi non scivolano.",

@@ -143,6 +143,10 @@ la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano» è
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
+Le persone (`person`) hanno le articolazioni in 3D e camminano con le curve misurate negli studi sul passo (anca,
+ginocchio e caviglia in funzione della fase, che segue la strada fatta: i piedi non scivolano); il bacino ruota e le
+spalle al contrario, il peso passa da un piede all'altro, la velocità vera (`gaitsAt`) decide quanto è ampio il passo,
+se cammina o corre, e da ferme respirano.
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 

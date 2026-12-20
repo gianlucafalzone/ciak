@@ -33,6 +33,7 @@ import java.net.URLEncoder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -589,6 +590,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
 
         target = move.subject(s)
+        gaits = gaitsAt(s)
         val all = move.things(s)
         for (t in all) if (t.kind == Thing.Kind.ROAD) road(canvas, pose, t, w, h)
         // le cose solide si vedono anche col centro dietro la camera (l'auto su cui è montata)
@@ -1046,10 +1048,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     /**
      * Una persona in 3D: anche, ginocchia, caviglie, spalle, gomiti e polsi messi secondo il passo, poi proiettati come
-     * tutto il resto, così è giusta di faccia, di lato e dall'alto. Il passo segue la strada fatta (i piedi non
-     * scivolano): la coscia va avanti e indietro, il ginocchio si piega poco quando il piede è a terra e molto quando
-     * passa avanti, le braccia vanno al contrario delle gambe, e il corpo si abbassa quando le gambe sono aperte.
-     * Gambe e braccia sono tubi; busto e bacino il contorno di sezioni ovali, colorati secondo il sole.
+     * tutto il resto, così è giusta di faccia, di lato e dall'alto.
+     *
+     * Il passo è quello misurato negli studi sulla camminata: l'anca va da 25° avanti a 12° indietro; il ginocchio si
+     * piega un po' quando il tallone tocca (15%), torna quasi dritto, poi si piega fino a 60° mentre la gamba passa
+     * avanti (72%); la caviglia appoggia il piede, lascia salire il tallone e spinge con la punta (62%). Il bacino ruota
+     * un po' a ogni passo e le spalle al contrario, il peso passa da un piede all'altro, il fianco della gamba in aria si
+     * abbassa, le braccia vanno con la gamba opposta. Correndo: ginocchia più piegate, braccia a 90°, corpo in avanti.
+     * Il corpo scende quanto serve perché il piede più basso tocchi terra: così sale e scende da solo a ogni passo.
+     * Quanto è ampio il passo dipende dalla velocità ([Gait]): parte piano e si ferma piano. Da ferma respira appena.
      */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
         val main = t.kind == Thing.Kind.SUBJECT
@@ -1057,40 +1064,70 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val ahead = P3(sin(t.facing), cos(t.facing))
         val right = P3(cos(t.facing), -sin(t.facing))
         val f = Sight.focal(lens, w)
-        val stride = t.at.dot(ahead) / (1.45 * k)
-        val phase = stride - Math.floor(stride)
+        val gait = gaits[t] ?: Gait(if (t.walking) 1.0 else 0.0, false, 1.45 * k)
+        val amount = gait.amount
+        val run = gait.running
+        val walked = t.at.dot(ahead) / gait.stride
+        val left = walked - Math.floor(walked)
+        val time = if (held == null) SystemClock.uptimeMillis() / 1000.0 else 0.0
+        fun deg(d: Double) = Math.toRadians(d)
+
+        // gli angoli di una gamba alla fase p (0: il tallone tocca terra), mescolati fra fermo e in cammino
+        fun hipAt(p: Double) = amount * if (run) 12 + 30 * cos(2 * PI * (p - 0.9)) else 6.5 + 18.5 * cos(2 * PI * (p - 0.96))
+        fun kneeAt(p: Double) = 4 + amount * ((if (run) 22 + 18 * bump(p, 0.15, 0.07) + 85 * bump(p, 0.68, 0.12)
+            else 5 + 13 * bump(p, 0.15, 0.06) + 57 * bump(p, 0.72, 0.085)) - 4)
+        fun ankleAt(p: Double) = 4 + amount * ((if (run) 8 * bump(p, 0.12, 0.06) - 25 * bump(p, 0.38, 0.06)
+            else -7 * bump(p, 0.07, 0.035) + 9 * bump(p, 0.42, 0.09) - 20 * bump(p, 0.62, 0.045) + 3 * bump(p, 0.85, 0.07)) - 4)
+        val phases = doubleArrayOf(left, (left + 0.5) % 1.0)
+
+        // il bacino gira e si sposta sul piede a terra, le spalle girano al contrario, il busto si piega in avanti
+        val pelvisTurn = -amount * (if (run) 0.1 else 0.07) * cos(2 * PI * (left - 0.96))
+        val shouldersTurn = -0.8 * pelvisTurn
+        val sway = -amount * (if (run) 0.01 else 0.022) * cos(2 * PI * (left - 0.3)) +
+            (1 - min(1.0, amount * 4)) * 0.008 * sin(time * 0.5 + t.at.x * 1.3)
+        val lean = amount * if (run) 0.14 else 0.04
+        val breath = (1 - min(1.0, amount * 4)) * 0.004 * sin(time * 1.6 + t.at.y)
+        fun turn(p: P3, a: Double) = P3(p.x * cos(a) + p.y * sin(a), -p.x * sin(a) + p.y * cos(a), p.z)
+        /** Un punto del busto: girato come il bacino in basso e come le spalle in alto, spostato e piegato. */
+        fun torso(p: P3): P3 {
+            val q = turn(p, pelvisTurn + (shouldersTurn - pelvisTurn) * ((p.z - 0.95) / 0.45).coerceIn(0.0, 1.0))
+            val up = max(0.0, q.z - 0.93)
+            return P3(q.x + sway, q.y + up * sin(lean), 0.93 + up * cos(lean) + min(0.0, q.z - 0.93) + if (q.z > 1.2) breath else 0.0)
+        }
+        fun dir(angle: Double, length: Double) = P3(0.0, sin(angle) * length, -cos(angle) * length)
 
         // le giunture, nelle coordinate della persona: x alla sua destra, y davanti, z in su (in metri, per 1,75 m)
-        class Leg(val hip: P3, val knee: P3, val ankle: P3, val toe: P3)
+        class Leg(val hip: P3, val knee: P3, val ankle: P3, val heel: P3, val toe: P3)
         class Arm(val shoulder: P3, val elbow: P3, val wrist: P3, val hand: P3)
-        fun dir(angle: Double, length: Double) = P3(0.0, sin(angle) * length, -cos(angle) * length)
-        val thighs = DoubleArray(2)
         val legs = listOf(-1.0, 1.0).mapIndexed { i, side ->
-            val p = (phase + if (side > 0) 0.5 else 0.0).let { it - Math.floor(it) }
-            val thigh = if (t.walking) 0.36 * cos(2 * PI * p) else 0.0
-            val bend = if (!t.walking) 0.04 else if (p < 0.6) 0.12 * sin(PI * p / 0.6) else 1.05 * sin(PI * (p - 0.6) / 0.4)
-            val lift = if (t.walking && p >= 0.6) 0.6 * sin(PI * (p - 0.6) / 0.4) else 0.0
-            thighs[i] = thigh
-            val hip = P3(side * 0.085, 0.0, 0.93)
-            val knee = hip + dir(thigh, 0.43)
-            val ankle = knee + dir(thigh - bend, 0.43)
-            Leg(hip, knee, ankle, ankle + P3(0.0, cos(0.28 + lift) * 0.17, -sin(0.28 + lift) * 0.17))
+            val p = phases[i]
+            val hipA = deg(hipAt(p))
+            val shin = hipA - deg(kneeAt(p))
+            val foot = shin + deg(ankleAt(p))
+            // il fianco della gamba in aria scende un po'
+            val hip = torso(P3(side * 0.085, 0.0, 0.93)) + P3(0.0, 0.0, -0.02 * amount * bump(p, 0.75, 0.12))
+            val knee = hip + dir(hipA, 0.43)
+            val ankle = knee + dir(shin, 0.43)
+            val forward = P3(0.0, cos(foot), sin(foot))
+            val sole = ankle + dir(foot, 0.07)
+            Leg(hip, knee, ankle, sole + forward * -0.06, sole + forward * 0.17)
         }
-        // il corpo scende quanto serve perché il piede più basso tocchi terra
-        val drop = 0.02 - legs.minOf { min(it.ankle.z, it.toe.z) }
+        val drop = -legs.minOf { min(it.heel.z, it.toe.z) }
         val arms = listOf(-1.0, 1.0).mapIndexed { i, side ->
-            val swing = if (t.walking) -0.85 * thighs[i] else 0.04
-            val bend = 0.18 + max(0.0, swing) * 0.8
-            val shoulder = P3(side * 0.205, 0.0, 1.425)
-            val elbow = shoulder + dir(swing, 0.29) + P3(side * 0.025, 0.0, 0.0)
-            val wrist = elbow + dir(swing + bend, 0.25) + P3(side * 0.015, 0.0, 0.0)
-            Arm(shoulder, elbow, wrist, wrist + dir(swing + bend, 0.06))
+            // il braccio va con la gamba opposta
+            val other = hipAt(phases[1 - i])
+            val swing = deg(if (run) 3 + amount * 0.9 * (other - 12) else 3 + amount * 0.75 * (other - 6.5))
+            val bend = deg(12 + amount * (if (run) 73 + 0.3 * Math.toDegrees(swing) else 10 + 0.8 * max(0.0, Math.toDegrees(swing))))
+            val shoulder = torso(P3(side * 0.205, 0.0, 1.425))
+            val elbow = shoulder + turn(dir(swing + lean, 0.29) + P3(side * 0.03, 0.0, 0.0), shouldersTurn)
+            val wrist = elbow + turn(dir(swing + bend + lean, 0.25) + P3(side * 0.015, 0.0, 0.0), shouldersTurn)
+            Arm(shoulder, elbow, wrist, wrist + turn(dir(swing + bend + lean, 0.06), shouldersTurn))
         }
         fun world(p: P3) = t.at + right * (p.x * k) + ahead * (p.y * k) + P3(0.0, 0.0, (p.z + drop) * k)
         fun at(p: P3) = Sight.project(pose, world(p), lens, w, h)
         fun depth(p: P3) = Sight.local(pose, world(p)).z
 
-        val chest = at(P3(0.0, 0.0, 1.25)) ?: return
+        val chest = at(torso(P3(0.0, 0.0, 1.25))) ?: return
         if (f * k / chest[2] * 1.75 < 2) return
         val shirt = tint(if (main) 0xFFD9573C.toInt() else 0xFF6F7B8C.toInt())
         val trousers = tint(if (main) 0xFF27344A.toInt() else 0xFF3A3F47.toInt())
@@ -1119,7 +1156,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         fun leg(l: Leg) {
             limb(l.hip, l.knee, 0.15, trousers)
             limb(l.knee, l.ankle, 0.115, trousers)
-            limb(l.ankle + P3(0.0, -0.03, 0.0), l.toe, 0.09, shoes)
+            // la scarpa: dal tallone alla punta, un po' sopra la suola
+            val lift = P3(0.0, 0.0, 0.035)
+            limb(l.heel + lift, l.toe + lift, 0.09, shoes)
         }
         fun arm(a: Arm) {
             limb(a.shoulder, a.elbow, 0.105, shirt)
@@ -1131,7 +1170,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val points = ArrayList<P3>()
             for ((z, half, deep) in sections) for (i in 0 until 12) {
                 val a = i * PI / 6
-                val p = at(P3(cos(a) * half, sin(a) * deep, z)) ?: return
+                val p = at(torso(P3(cos(a) * half, sin(a) * deep, z))) ?: return
                 points.add(P3(p[0], p[1]))
             }
             val outline = hull(points)
@@ -1139,8 +1178,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             outline.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x.toFloat(), p.y.toFloat()) else path.lineTo(p.x.toFloat(), p.y.toFloat()) }
             path.close()
             // la luce: il fianco al sole più chiaro, quello in ombra più scuro
-            val l = at(P3(-0.2, 0.0, sections[0].first))
-            val r = at(P3(0.2, 0.0, sections[0].first))
+            val l = at(torso(P3(-0.2, 0.0, sections[0].first)))
+            val r = at(torso(P3(0.2, 0.0, sections[0].first)))
             val facingSun = lighten(color, (if (ahead.dot(seen) > 0) ahead else ahead * -1.0))
             if (l != null && r != null && abs(r[0] - l[0]) > 1) {
                 paint.shader = LinearGradient(l[0].toFloat(), l[1].toFloat(), r[0].toFloat(), r[1].toFloat(),
@@ -1150,15 +1189,66 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.shader = null
         }
 
-        val body = depth(P3(0.0, 0.0, 1.2))
+        val body = depth(torso(P3(0.0, 0.0, 1.2)))
         val (behind, before) = arms.partition { depth(it.elbow) > body }
         behind.forEach { arm(it) }
         legs.sortedByDescending { depth(it.knee) }.forEach { leg(it) }
         trunk(listOf(Triple(0.8, 0.12, 0.09), Triple(0.97, 0.16, 0.11), Triple(1.05, 0.155, 0.1)), trousers)
         trunk(listOf(Triple(1.0, 0.165, 0.11), Triple(1.12, 0.15, 0.1), Triple(1.28, 0.18, 0.12), Triple(1.4, 0.215, 0.1), Triple(1.46, 0.14, 0.07)), shirt)
-        limb(P3(0.0, 0.0, 1.43), P3(0.0, 0.0, 1.52), 0.11, scale(skin, 0.9))
-        head(canvas, pose, t, at(P3(0.0, 0.0, 1.601)) ?: return, (0.119 * f * k / chest[2]).toFloat(), ahead, right)
+        limb(torso(P3(0.0, 0.0, 1.43)), torso(P3(0.0, 0.0, 1.52)), 0.11, scale(skin, 0.9))
+        head(canvas, pose, t, at(torso(P3(0.0, 0.0, 1.601))) ?: return, (0.119 * f * k / chest[2]).toFloat(), ahead, right)
         before.forEach { arm(it) }
+    }
+
+    /** Una campana che si ripete a ogni passo: le curve della camminata sono fatte di queste. */
+    private fun bump(p: Double, mu: Double, sigma: Double): Double {
+        var d = p - mu
+        d -= Math.rint(d)
+        return exp(-d * d / (2 * sigma * sigma))
+    }
+
+    /** Come cammina una persona adesso: quanto (0 ferma, 1 il passo pieno), se corre, e quanti metri fa ogni due passi. */
+    private class Gait(val amount: Double, val running: Boolean, val stride: Double)
+    private var gaits: Map<Thing, Gait> = emptyMap()
+
+    /** Chi si muove nel movimento: il soggetto (-1) e le persone di [Move.crowd], per posto nell'elenco. */
+    private fun walker(i: Int, s: Double): Thing? = if (i < 0) move.subject(s) else move.crowd(s).getOrNull(i)
+
+    /** Quanta strada fa [i] fra due punti del movimento. */
+    private fun walked(i: Int, a: Double, b: Double): Double {
+        val from = walker(i, a) ?: return 0.0
+        val to = walker(i, b) ?: return 0.0
+        return (to.at - from.at).length()
+    }
+
+    /** Il disegno va al massimo a questa velocità (parte del movimento al secondo). */
+    private val fastest by lazy { (0 until 1000).maxOf { Moves.progress((it + 1) / 1000.0) - Moves.progress(it / 1000.0) } * 1000 / (Moves.CYCLE / 1000.0) }
+
+    /** La velocità più alta di ognuno (m/s): decide se cammina o corre, e la lunghezza del passo. */
+    private val tops: Map<Int, Double> by lazy {
+        (listOf(-1) + move.crowd(0.0).indices).associateWith { i -> (0 until 50).maxOf { walked(i, it / 50.0, (it + 1) / 50.0) * 50 }.coerceAtMost(15.0) * fastest }
+    }
+
+    /** Il passo di ognuno a [s]: dalla velocità vera adesso, che sale alla partenza e scende all'arrivo. */
+    private fun gaitsAt(s: Double): Map<Thing, Gait> {
+        val now = ((SystemClock.uptimeMillis() - start) % Moves.CYCLE) / Moves.CYCLE.toDouble()
+        val rate = if (held != null) null else (Moves.progress(now + 0.002) - Moves.progress(now - 0.002)) / 0.004 / (Moves.CYCLE / 1000.0)
+        val result = HashMap<Thing, Gait>()
+        for ((i, top) in tops) {
+            val who = walker(i, s) ?: continue
+            val running = top > 3.4
+            val nominal = if (running) 4.0 else 1.4
+            val a = (s - 0.004).coerceAtLeast(0.0)
+            val b = (s + 0.004).coerceAtMost(1.0)
+            val amount = when {
+                !who.walking -> 0.0
+                rate == null -> 1.0
+                else -> (walked(i, a, b) / (b - a) * rate / nominal).coerceIn(0.0, 1.1)
+            }
+            val stride = (if (running) (top * 0.42).coerceIn(2.0, 3.2) else (top * 0.65).coerceIn(1.25, 1.7)) * who.height / 1.75
+            result[who] = Gait(amount, running, stride)
+        }
+        return result
     }
 
     /** La testa: di faccia il viso, di spalle i capelli, di profilo metà e metà col naso; da vicino occhi e bocca. */
