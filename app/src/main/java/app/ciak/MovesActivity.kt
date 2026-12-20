@@ -53,26 +53,14 @@ object MovePrefs {
     fun setSubject(store: Store, subject: Subject?) = store.prefs.edit().putString(SUBJECT, subject?.name).apply()
     private const val SUBJECT = "movimentiSoggetto"
 
-    /** Le stelle di un movimento: quelle messe da te, se le hai cambiate, altrimenti quelle consigliate. */
-    fun stars(store: Store, move: Move) = mine(store)[move.id] ?: move.stars
-    fun changed(store: Store, move: Move) = move.id in mine(store)
-    /** [n] null: tornano quelle consigliate. */
-    fun setStars(store: Store, move: Move, n: Int?) {
-        val now = mine(store).filterKeys { it != move.id } + listOfNotNull(n?.takeIf { it != move.stars }?.let { move.id to it })
-        store.prefs.edit().putString(STARS, now.entries.joinToString(",") { "${it.key}:${it.value}" }).apply()
+    /** I preferiti, segnati con la stella: all'inizio nessuno, li scegli tu. */
+    fun favorites(store: Store): List<String> = store.prefs.getString(FAVORITES, "").orEmpty().split(',').filter { Moves.byId(it) != null }
+    fun favorite(store: Store, id: String) = id in favorites(store)
+    fun setFavorite(store: Store, id: String, on: Boolean) {
+        val now = favorites(store).filter { it != id } + listOfNotNull(id.takeIf { on })
+        store.prefs.edit().putString(FAVORITES, now.joinToString(",")).apply()
     }
-    private fun mine(store: Store): Map<String, Int> = store.prefs.getString(STARS, "").orEmpty().split(',')
-        .mapNotNull { e -> e.split(':').takeIf { it.size == 2 }?.let { (id, n) -> n.toIntOrNull()?.takeIf { it in 1..3 }?.let { id to it } } }.toMap()
-    private const val STARS = "movimentiStelle"
-
-    /** Quante stelle almeno, per filtrare l'elenco. */
-    fun least(store: Store) = store.prefs.getInt(LEAST, 1)
-    fun setLeast(store: Store, n: Int) = store.prefs.edit().putInt(LEAST, n).apply()
-    private const val LEAST = "movimentiStelleAlmeno"
-
-    /** Le stelle scritte: piene e vuote. */
-    fun starText(n: Int) = "★".repeat(n) + "☆".repeat(3 - n)
-
+    private const val FAVORITES = "movimentiPreferiti"
     fun wanted(store: Store): List<String> = store.prefs.getString(WANT, "").orEmpty().split(',').filter { Moves.byId(it) != null }
     fun want(store: Store, id: String, on: Boolean) {
         val now = wanted(store).filter { it != id } + listOfNotNull(id.takeIf { on })
@@ -107,39 +95,38 @@ class MovesActivity : CiakActivity() {
         val body = page.body
         body.removeAllViews()
         val rig = MovePrefs.rig(store)
-        ui.choices(body, Rig.entries.map { it.label }, rig.label, optional = false) { label ->
+        val subject = MovePrefs.subject(store)
+        val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
+
+        // i filtri, in ordine: come riprendi, cosa riprendi
+        val filters = ui.card(body)
+        filters.addView(ui.text("Come riprendi", 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+        grid(filters, Rig.entries.map { it.label }, rig.label, 3) { label ->
             MovePrefs.setRig(store, Rig.entries.first { it.label == label })
             render()
         }
-        val subject = MovePrefs.subject(store)
-        body.addView(ui.text("Cosa riprendi", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 2).apply { leftMargin = ui.dp(4) })
-        ui.choices(body, listOf(ALL) + Subject.entries.map { it.short }, subject?.short ?: ALL, optional = false) { label ->
+        filters.addView(ui.text("Cosa riprendi", 12.5f, ui.color(R.color.muted)), ui.lp(top = 10, bottom = 6))
+        grid(filters, listOf(ALL) + Subject.entries.map { it.short }, subject?.short ?: ALL, 2) { label ->
             MovePrefs.setSubject(store, Subject.entries.firstOrNull { it.short == label })
             render()
         }
-        val least = MovePrefs.least(store)
-        val levels = listOf("Tutti", "★★ e ★★★", "Solo ★★★")
-        body.addView(ui.text("Importanza", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 2).apply { leftMargin = ui.dp(4) })
-        ui.choices(body, levels, levels[least - 1], optional = false) { label ->
-            MovePrefs.setLeast(store, levels.indexOf(label) + 1)
-            render()
+        if (rig == Rig.DRONE || subject != null)
+            filters.addView(ui.text("${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}" +
+                listOfNotNull(if (rig == Rig.DRONE) "col drone" else null, subject?.per).joinToString(" e ", prefix = " "),
+                12.5f, ui.color(R.color.muted)), ui.lp(top = 8))
+
+        val favorites = MovePrefs.favorites(store).mapNotNull { Moves.byId(it) }.filter(shown)
+        if (favorites.isNotEmpty()) {
+            val card = ui.card(body, "★ Preferiti")
+            favorites.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
-        val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) && MovePrefs.stars(store, m) >= least }
-        val notes = listOfNotNull(
-            if (rig == Rig.DRONE) "col drone" else null,
-            subject?.per,
-            if (least > 1) "con almeno ${"★".repeat(least)}" else null)
-        if (notes.isNotEmpty())
-            body.addView(ui.text("${notes.joinToString(" e ").replaceFirstChar { it.uppercase() }}: ${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}.",
-                13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 8).apply { leftMargin = ui.dp(4) })
         val wanted = MovePrefs.wanted(store).mapNotNull { Moves.byId(it) }.filter(shown)
         if (wanted.isNotEmpty()) {
             val card = ui.card(body, "Da provare")
             wanted.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
         for (part in Part.entries) {
-            // in ogni parte prima i più importanti
-            val moves = Moves.ALL.filter { it.part == part && shown(it) }.sortedByDescending { MovePrefs.stars(store, it) }
+            val moves = Moves.ALL.filter { it.part == part && shown(it) }
             if (moves.isEmpty()) continue
             val card = ui.card(body, part.title)
             card.addView(ui.text(part.subtitle, 13f, ui.color(R.color.muted)), ui.lp(bottom = 4).apply { topMargin = -ui.dp(6) })
@@ -154,7 +141,8 @@ class MovesActivity : CiakActivity() {
         val texts = ui.column()
         val title = ui.row()
         title.addView(ui.medium(ui.text(m.name, 15.5f)), LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        title.addView(ui.text(MovePrefs.starText(MovePrefs.stars(store, m)), 14f, ui.color(R.color.accent_text)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
+        if (MovePrefs.favorite(store, m.id))
+            title.addView(ui.text("★", 15f, ui.color(R.color.accent_text)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
         texts.addView(title, ui.lp())
         texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
         val way = m.way(rig)
@@ -169,6 +157,27 @@ class MovesActivity : CiakActivity() {
         ui.touchable(row, 12)
         row.setOnClickListener { MoveActivity.open(this, m.id) }
         parent.addView(row, ui.lp())
+    }
+
+    /** Una scelta su più righe, [columns] per riga, tutte larghe uguali: ordinata anche con le etichette lunghe. */
+    private fun grid(parent: LinearLayout, options: List<String>, selected: String, columns: Int, onPick: (String) -> Unit) {
+        options.chunked(columns).forEachIndexed { r, line ->
+            val row = ui.row()
+            for (c in 0 until columns) {
+                val o = line.getOrNull(c)
+                val params = LinearLayout.LayoutParams(0, ui.dp(36), 1f).apply { if (c > 0) leftMargin = ui.dp(8) }
+                if (o == null) { row.addView(View(this), params); continue }
+                val on = o == selected
+                row.addView(ui.chip(o, ui.color(if (on) R.color.on_primary else R.color.ink), ui.color(if (on) R.color.primary else R.color.selected)) {
+                    if (!on) onPick(o)
+                }.apply {
+                    gravity = android.view.Gravity.CENTER
+                    maxLines = 1
+                    setPadding(ui.dp(6), 0, ui.dp(6), 0)
+                }, params)
+            }
+            parent.addView(row, ui.lp(top = if (r > 0) 8 else 0))
+        }
     }
 
     companion object {
@@ -199,7 +208,7 @@ class MoveActivity : CiakActivity() {
     private lateinit var how: LinearLayout
     private lateinit var want: LinearLayout
     private var rig = Rig.GIMBAL
-    private lateinit var stars: LinearLayout
+    private lateinit var star: android.widget.TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -211,7 +220,17 @@ class MoveActivity : CiakActivity() {
         }
         // col drone se si fa (e quelli solo da drone partono col drone); altrimenti col gimbal
         rig = MovePrefs.rig(store).let { if (move.needsDrone) Rig.DRONE else if (move.way(it) == null) Rig.GIMBAL else it }
-        val page = ui.page(move.name, move.italian)
+        // la stella in alto a destra: tocca per metterlo fra i preferiti
+        star = ui.text("☆", 22f).apply {
+            gravity = android.view.Gravity.CENTER
+            background = ui.rounded(ui.color(R.color.selected), 20)
+            ui.touchable(this, 20, ui.color(R.color.selected))
+            setOnClickListener { MovePrefs.setFavorite(store, move.id, !MovePrefs.favorite(store, move.id)); paintStar() }
+        }
+        val page = ui.page(move.name, move.italian, trail = android.widget.FrameLayout(this).apply {
+            addView(star, android.widget.FrameLayout.LayoutParams(ui.dp(40), ui.dp(40)))
+        })
+        paintStar()
         val body = page.body
 
         val stage = ui.column().apply {
@@ -226,9 +245,6 @@ class MoveActivity : CiakActivity() {
         body.addView(stage, ui.lp(bottom = 12))
 
         val what = ui.card(body, "A cosa serve")
-        stars = ui.row()
-        what.addView(stars, ui.lp(bottom = 8))
-        renderStars()
         what.addView(ui.medium(ui.text(move.short, 15f)), ui.lp())
         what.addView(ui.text(move.why, 14.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
         if (move.also.isNotEmpty())
@@ -280,25 +296,13 @@ class MoveActivity : CiakActivity() {
         for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
     }
 
-    /** Le stelle: si toccano per cambiarle; se le hai cambiate, si torna a quelle consigliate. */
-    private fun renderStars() {
-        stars.removeAllViews()
-        stars.gravity = android.view.Gravity.CENTER_VERTICAL
-        val n = MovePrefs.stars(store, move)
-        stars.addView(ui.text("Importanza", 13f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(8) })
-        for (i in 1..3) stars.addView(ui.text(if (i <= n) "★" else "☆", 24f, ui.color(R.color.accent_text)).apply {
-            setPadding(ui.dp(3), 0, ui.dp(3), 0)
-            ui.touchable(this, 8)
-            contentDescription = "$i stelle"
-            setOnClickListener { MovePrefs.setStars(store, move, i); renderStars() }
-        })
-        val changed = MovePrefs.changed(store, move)
-        stars.addView(ui.text(if (changed) "le tue · torna a ${MovePrefs.starText(move.stars)}" else "consigliate · tocca per cambiarle",
-            12f, ui.color(R.color.muted)).apply {
-            if (changed) setOnClickListener { MovePrefs.setStars(store, move, null); renderStars() }
-        }, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(10) })
+    /** La stella in alto: piena se è fra i preferiti. */
+    private fun paintStar() {
+        val on = MovePrefs.favorite(store, move.id)
+        star.text = if (on) "★" else "☆"
+        star.setTextColor(ui.color(if (on) R.color.accent_text else R.color.muted))
+        star.contentDescription = if (on) "Togli dai preferiti" else "Aggiungi ai preferiti"
     }
-
     /** Per cosa va bene: nel disegno c'è una persona, ma spesso va bene anche una cosa, un mezzo, un posto. */
     private fun subjects(body: LinearLayout) {
         val set = move.subjects

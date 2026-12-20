@@ -25,7 +25,7 @@ enum class Subject(val label: String, val short: String, val per: String) {
     MOVING("Una persona che si muove", "Chi si muove", "per chi si muove"),
     OBJECT("Un oggetto o un monumento", "Oggetto o monumento", "per un oggetto o un monumento"),
     VEHICLE("Un mezzo in movimento: auto, moto, bici, barca", "Mezzo in movimento", "per un mezzo in movimento"),
-    PLACE("Un posto intero: paesaggio, piazza, città", "Posto", "per un posto intero"),
+    PLACE("Un posto intero: paesaggio, piazza, città", "Paesaggio", "per un posto intero"),
 }
 
 /** Col drone, cosa si riprende e le indicazioni di ogni movimento, per id. */
@@ -36,20 +36,6 @@ object MoveNotes {
     private val O = Subject.OBJECT
     private val V = Subject.VEHICLE
     private val L = Subject.PLACE
-
-    /**
-     * Quanto è importante, da 1 a 3 stelle: 3 i movimenti di base, che si usano sempre; 2 quelli utili, da avere in
-     * tasca; 1 gli effetti speciali, belli ma rari. Ognuno poi può mettere le sue ([MovePrefs.stars]).
-     */
-    val stars: Map<String, Int> = mapOf(
-        "pan" to 3, "tilt" to 3, "push-in" to 3, "pull-out" to 3, "tracking" to 3, "follow" to 3, "lead" to 3, "orbit" to 3,
-        "reveal" to 3, "slide" to 3, "crane" to 3, "drone" to 3, "static" to 3, "shoulder" to 3,
-        "whip" to 2, "dutch" to 2, "track" to 2, "arc" to 2, "push-tilt" to 2, "parallax" to 2, "car" to 2, "walk-talk" to 2,
-        "chase-car" to 2, "crane-down" to 2, "crane-over" to 2, "pedestal" to 2, "low" to 2, "high" to 2, "aerial-pullback" to 2,
-        "fpv" to 2, "floating" to 2, "hyperlapse" to 2, "zoom" to 2, "crash-zoom" to 2, "dolly-zoom" to 2,
-        "whip-tilt" to 1, "vortex" to 1, "spin" to 1, "double-dolly" to 1, "pass-through" to 1, "car-mount" to 1,
-        "earth-zoom" to 1, "falling" to 1, "snorricam" to 1, "robot-arm" to 1, "turntable" to 1, "eye" to 1,
-    )
 
     /** Per cosa va bene ogni movimento. */
     val subjects: Map<String, Set<Subject>> = mapOf(

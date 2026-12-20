@@ -29,7 +29,6 @@ class LogicTest {
             assertTrue(m.id, n!!.pairs.isNotEmpty() && n.pairs.all { (id, _) -> id != m.id && Moves.byId(id) != null })
             assertTrue(m.id, listOf(n.line.size, n.line.angle, n.line.motion, n.line.lens, n.line.time, n.line.tip, n.page, n.board).none { it.isBlank() })
             assertTrue(m.id, m.subjects.isNotEmpty() && MoveNotes.subjectNote(m.id, m.subjects).isNotBlank())
-            assertTrue(m.id, MoveNotes.stars[m.id] in 1..3)
             if (m.needsDrone) assertNotNull(m.id, m.drone)
             m.drone?.let { assertTrue(m.id, it.steps.isNotEmpty()) }
         }

@@ -145,8 +145,7 @@ che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scalett
 durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboard, con cosa si abbina e in quali film vederlo.
 Ogni movimento dice anche per cosa va bene (`Subject`: persona ferma, persona che si muove, oggetto o monumento, mezzo
 in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.subject`).
-Le stelle (1–3, `MoveNotes.stars`) dicono quanto è importante: nell'elenco i più importanti vengono prima, si filtrano
-con «Importanza», e ognuno può cambiarle toccandole (`MovePrefs.stars`, salvate solo se diverse da quelle consigliate).
+La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
