@@ -55,8 +55,8 @@ class CameraActivity : CiakActivity() {
         private const val NAV = 62
         private const val DECK = 0xFF070C15.toInt()
         private const val WARN = 0xFFFFA726.toInt()
-        /** Ogni quanto si riscrive il tempo mentre registra, in millesimi: circa 30 volte al secondo. */
-        private const val REC_TICK = 33L
+        /** Ogni quanto si riscrive il tempo mentre registra, in millesimi: più spesso di un secondo, perché scatti al momento giusto. */
+        private const val REC_TICK = 100L
         /** Da aprire con la fotocamera finta. */
         const val DEMO = "prova"
     }
@@ -1744,10 +1744,11 @@ class CameraActivity : CiakActivity() {
     /** Un valore della striscia: l'etichetta e quanto spazio prende. Le altre impostazioni stanno nel pannello. */
     private class Info(val code: Int, val label: String, val weight: Float)
 
-    private val onLeft = listOf(Info(0xD23F, "PROFILO", 1.9f), Info(0xD286, "FPS", 1f), Info(0xD0D0, "FPS", 1f),
-        Info(0xD20D, "TEMPO", 1.2f), Info(0x5007, "DIAFR.", 1.1f))
-    private val onRight = listOf(Info(0xD21E, "ISO", 1.05f), Info(0x5010, "COMP.", 1.3f), Info(0x5005, "WB", 1.2f),
-        Info(0xD241, "FORMATO", 1.65f), Info(Ptp.RECORDING, "REGISTR.", 1.6f), Info(0xD218, "BAT.", 1.2f), Info(0x5001, "BAT.", 1.2f))
+    // a destra il file, col formato in fondo; a sinistra la luce e la batteria
+    private val onLeft = listOf(Info(0xD218, "BAT.", 1.2f), Info(0x5001, "BAT.", 1.2f), Info(0x5005, "WB", 1.2f),
+        Info(0x5007, "DIAFR.", 1.1f), Info(0xD21E, "ISO", 1.05f), Info(0x5010, "COMP.", 1.3f))
+    private val onRight = listOf(Info(0xD20D, "TEMPO", 1.2f), Info(Ptp.RECORDING, "REGISTR.", 1.6f), Info(0xD286, "FPS", 1f), Info(0xD0D0, "FPS", 1f),
+        Info(0xD23F, "PROFILO", 1.9f), Info(0xD241, "FORMATO", 1.65f))
 
     private fun infoIcon(code: Int): Int = when (code) {
         0x500E -> R.drawable.ic_videocam
@@ -1799,7 +1800,7 @@ class CameraActivity : CiakActivity() {
             fontFeatureSettings = "tnum" // le cifre larghe uguali: il tempo non balla
             setPadding(0, 0, ui.dp(6), 0)
         }.also {
-            // larga sempre uguale: i millesimi cambiano di continuo e non devono far rifare i conti a tutta la schermata
+            // larga sempre uguale: il tempo cambia ogni secondo e non deve far rifare i conti a tutta la schermata
             val width = kotlin.math.ceil(android.text.Layout.getDesiredWidth(bigTime(0), it.paint)).toInt() + ui.dp(8)
             bar.addView(it, LinearLayout.LayoutParams(width, ui.wrap))
         }
@@ -2510,12 +2511,9 @@ class CameraActivity : CiakActivity() {
 
     private fun recText(now: Long) = "● REC  ${timecode(recClock.millis(now))}$recRest"
 
-    /** I millesimi più piccoli: si leggono prima i secondi. */
-    private fun bigTime(millis: Long): CharSequence = android.text.SpannableString(timecode(millis)).apply {
-        setSpan(android.text.style.RelativeSizeSpan(0.72f), length - 4, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
+    private fun bigTime(millis: Long): CharSequence = timecode(millis)
 
-    /** Mentre registra i millesimi corrono: si riscrive solo il tempo. Se registra lo decide [renderRec]. */
+    /** Mentre registra il tempo corre: si riscrive solo quello. Se registra lo decide [renderRec]. */
     private val recTick: Runnable = object : Runnable {
         override fun run() {
             if (!resumed || sony == null || !recClock.running) return

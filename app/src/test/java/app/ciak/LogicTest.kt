@@ -598,9 +598,9 @@ class LogicTest {
         assertEquals("Auto", b(0xD21E, 0xFFFFFF))
         assertEquals("1250", b(0xD21E, 1250))
         assertEquals("+0,3", b(0x5010, 300))
-        assertEquals("00:04:12,345", timecode(252_345))
-        assertEquals("01:00:05,007", timecode(3_605_007))
-        assertEquals("00:00:00,000", timecode(0))
+        assertEquals("00:04:12", timecode(252_345))
+        assertEquals("01:00:05", timecode(3_605_007))
+        assertEquals("00:00:00", timecode(0))
         assertEquals("69 min", b(0xD24A, 4153))
         assertEquals("XAVC S 4K", b(0xD241, 8))
     }

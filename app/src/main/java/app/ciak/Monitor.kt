@@ -41,13 +41,13 @@ object Anamorphic {
         if (maxWidth / aspect <= maxHeight) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight
 }
 
-/** Il tempo di registrazione come su una fotocamera, coi millesimi: «00:04:12,345». */
+/** Il tempo di registrazione come su una fotocamera: «00:04:12». */
 fun timecode(millis: Long): String =
-    (millis / 1000).let { "%02d:%02d:%02d,%03d".format(it / 3600, it / 60 % 60, it % 60, millis % 1000) }
+    (millis / 1000).let { "%02d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) }
 
 /**
  * Da quanto sta registrando, in millesimi. La fotocamera dà solo i secondi interi (0xD261), letti ogni 2 secondi: in
- * mezzo conta il telefono, e a ogni lettura si corregge quanto basta per stare nel secondo che dice la fotocamera.
+ * mezzo conta il telefono, così i secondi scattano regolari, e a ogni lettura si corregge quanto basta per stare nel secondo che dice la fotocamera.
  */
 class RecClock {
     /** Può essere negativo: la registrazione può essere cominciata prima che il telefono si accendesse. */

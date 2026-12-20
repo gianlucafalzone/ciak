@@ -98,7 +98,7 @@ rapporto dice quanti ne sono arrivati, quanti no e perché. In verticale la foto
 FLAG_ACTIVITY_REORDER_TO_FRONT) e alle impostazioni. Con «Gira», o girando il telefono, va a schermo intero in
 orizzontale (`pin`: l'orientamento resta quello scelto finché il telefono non è girato allo stesso modo). Mentre registra «Esci», indietro e
 «Progetti» chiedono prima di fermare (`stopFirst`), e lo schermo resta acceso (FLAG_KEEP_SCREEN_ON), coi comandi a destra; per le lenti anamorfiche si allarga di 1,33 o 1,6 (`Anamorphic`), solo sul telefono. In alto ci sono i valori con le icone e il tempo di registrazione
-coi millesimi (`RecClock`: li conta il telefono, corretto a ogni lettura coi secondi interi di 0xD261), lo
+(`RecClock`: lo conta il telefono, corretto a ogni lettura coi secondi interi di 0xD261), lo
 swipe verso destra, o il logo in mezzo (`LogoButton`, che poi diventa una × per chiudere), apre il pannello con tutte.
 Toccando un valore si apre la ghiera, in piedi a sinistra. In basso una striscia uguale ha linee e mirino, contorno e zebra,
 lente, zoom e il resto. Le prime due icone aprono una linguetta (`Flap.kt`), qui e in verticale: una riga per voce, quello che si tocca vale subito. Lo zoom serve a mettere a fuoco a mano (`Magnify`): 2× e 4× li fa il telefono ingrandendo il JPEG (con due
