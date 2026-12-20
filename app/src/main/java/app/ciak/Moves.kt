@@ -145,6 +145,12 @@ class Move(
     val pose: (Double) -> Pose,
 ) {
     fun way(gimbal: Boolean) = if (gimbal) this.gimbal else hand
+    /** Come si fa col gimbal, a mano o col drone; null se col drone non si fa. */
+    fun way(rig: Rig): Way? = when (rig) { Rig.GIMBAL -> gimbal; Rig.HAND -> hand; Rig.DRONE -> drone }
+    val drone: Way? get() = MoveNotes.drone[id]
+    val notes: Notes? get() = MoveNotes.notes[id]
+    /** Si fa davvero solo col drone. */
+    val needsDrone: Boolean get() = id in MoveNotes.droneOnly
     fun mmAt(s: Double) = zoom?.invoke(s) ?: mm
     fun things(s: Double): List<Thing> = Moves.world + extras + crowd(s) + subject(s)
 }
@@ -992,9 +998,8 @@ object Moves {
             "Una ripresa aerea apre la scala geografica: il soggetto diventa piccolo nel paesaggio e si capisce dove siamo. " +
                 "È l'apertura classica (establishing shot) e dà un respiro epico.",
             Way(Level.HARD, listOf(
-                "Col gimbal non si fa: serve un drone. Il più vicino è il Boom con un'asta.",
-                "Col drone: sali piano e avanza insieme, inclinando la camera in giù.",
-                "Prima di volare guarda le regole: in Italia la registrazione su D-Flight e, sopra i 250 g, l'attestato A1/A3.")),
+                "Col gimbal non si fa: serve il drone (lo trovi in «Col drone»).",
+                "Il più vicino è il Boom con un'asta, o una panoramica da un punto alto.")),
             Way(Level.HARD, listOf(
                 "A mano non si fa: il modo più vicino è salire in un punto alto e fare una panoramica.")),
             listOf("Questa la fa il drone, non la Sony.",
@@ -1011,9 +1016,8 @@ object Moves {
             "Il soggetto diventa sempre più piccolo nel paesaggio: solitudine, la fine di una storia, o semplicemente «ecco " +
                 "dove siamo». È un finale classico.",
             Way(Level.HARD, listOf(
-                "Col gimbal non si fa: serve un drone. Il più vicino è un pull-out a piedi, partendo un po' in alto.",
-                "Col drone: parti vicino al soggetto, poi indietro e su insieme, con la camera sempre su di lui.",
-                "Molti droni lo fanno da soli (su DJI si chiama «Dronie»).")),
+                "Col gimbal non si fa: serve il drone (lo trovi in «Col drone»).",
+                "Il più vicino è un pull-out a piedi, partendo un po' in alto.")),
             Way(Level.HARD, listOf(
                 "A mano non si fa: un pull-out col grandangolo è la cosa più vicina.")),
             listOf("Questa la fa il drone, non la Sony.",
@@ -1029,9 +1033,8 @@ object Moves {
             "Un volo unico e continuo, vicino alle cose, con curve inclinate e tuffi: energia pura. Si usa per presentare un " +
                 "posto, una gara, un evento, o per entrare in un edificio senza stacchi.",
             Way(Level.HARD, listOf(
-                "Col gimbal non si fa: serve un drone FPV, spesso un «cinewhoop» con le protezioni attorno alle eliche.",
-                "La cosa più vicina: correre col gimbal in modalità FPV, che segue anche le inclinazioni.",
-                "Regole: in Italia registrazione su D-Flight e attestato; con gli occhiali serve un osservatore accanto a te.")),
+                "Col gimbal non si fa: serve un drone FPV (lo trovi in «Col drone»).",
+                "La cosa più vicina: correre col gimbal in modalità FPV, che segue anche le inclinazioni.")),
             Way(Level.HARD, listOf(
                 "A mano non si fa.",
                 "Puoi imitarne un pezzo correndo col grandangolo e inclinando la camera nelle curve.")),
@@ -1059,9 +1062,8 @@ object Moves {
             "Collega la scala più grande (il mondo, la città) a una persona sola: «fra tutti, proprio lui». È quasi sempre un " +
                 "effetto digitale, con le immagini dei satelliti all'inizio e una ripresa col drone alla fine.",
             Way(Level.HARD, listOf(
-                "Col gimbal non si fa: si monta in post-produzione.",
-                "Gira l'ultima parte col drone: una discesa in verticale fino al soggetto.",
-                "In montaggio la unisci alle immagini dall'alto (satellite o mappe 3D) con uno zoom animato.")),
+                "Col gimbal non si fa: si monta in post-produzione, con l'ultima parte girata col drone (vedi «Col drone»).",
+                "Il più vicino: dall'alto di una scala o di un balcone, scendendo sul soggetto.")),
             Way(Level.HARD, listOf(
                 "A mano si gira solo il pezzo finale: dall'alto di una scala o di un balcone, scendendo sul soggetto.")),
             listOf("È un effetto: la Sony gira al massimo la parte finale.",

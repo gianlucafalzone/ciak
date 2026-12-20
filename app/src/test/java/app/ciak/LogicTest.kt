@@ -23,7 +23,16 @@ class LogicTest {
         for (m in Moves.ALL) {
             assertTrue(m.id, m.gimbal.steps.isNotEmpty() && m.hand.steps.isNotEmpty() && m.sony.isNotEmpty() && m.mistakes.isNotEmpty())
             assertTrue(m.name, m.name in Choices.movement)
+            // la riga in scaletta e il resto, per tutti; si abbina con altri movimenti che esistono
+            val n = m.notes
+            assertNotNull(m.id, n)
+            assertTrue(m.id, n!!.pairs.isNotEmpty() && n.pairs.all { (id, _) -> id != m.id && Moves.byId(id) != null })
+            assertTrue(m.id, listOf(n.line.size, n.line.angle, n.line.motion, n.line.lens, n.line.time, n.line.tip, n.page, n.board).none { it.isBlank() })
+            if (m.needsDrone) assertNotNull(m.id, m.drone)
+            m.drone?.let { assertTrue(m.id, it.steps.isNotEmpty()) }
         }
+        assertTrue(MoveNotes.drone.keys.all { Moves.byId(it) != null } && MoveNotes.notes.keys.all { Moves.byId(it) != null })
+        assertTrue(MoveNotes.droneOnly.all { Moves.byId(it) != null })
         assertEquals(Part.entries.toSet(), Moves.ALL.map { it.part }.toSet())
         assertEquals(Choices.movement.size, Choices.movement.toSet().size)
         // il giro: fermo, poi parte e arriva piano, poi fermo

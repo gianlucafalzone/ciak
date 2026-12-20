@@ -39,13 +39,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Le preferenze della sezione: col gimbal o a mano, e i movimenti «da provare». */
+/** Le preferenze della sezione: col gimbal, a mano o col drone, e i movimenti «da provare». */
 object MovePrefs {
     private const val MODE = "movimentiModo"
     private const val WANT = "movimentiDaProvare"
 
-    fun gimbal(store: Store) = store.prefs.getString(MODE, "gimbal") != "mano"
-    fun setGimbal(store: Store, on: Boolean) = store.prefs.edit().putString(MODE, if (on) "gimbal" else "mano").apply()
+    fun rig(store: Store) = when (store.prefs.getString(MODE, "gimbal")) { "mano" -> Rig.HAND; "drone" -> Rig.DRONE; else -> Rig.GIMBAL }
+    fun setRig(store: Store, rig: Rig) = store.prefs.edit().putString(MODE, when (rig) { Rig.HAND -> "mano"; Rig.DRONE -> "drone"; Rig.GIMBAL -> "gimbal" }).apply()
+    fun gimbal(store: Store) = rig(store) == Rig.GIMBAL
 
     fun wanted(store: Store): List<String> = store.prefs.getString(WANT, "").orEmpty().split(',').filter { Moves.byId(it) != null }
     fun want(store: Store, id: String, on: Boolean) {
@@ -53,11 +54,12 @@ object MovePrefs {
         store.prefs.edit().putString(WANT, now.joinToString(",")).apply()
     }
 
-    const val WITH = "Col gimbal"
-    const val WITHOUT = "A mano"
 }
 
-/** I movimenti di ripresa, divisi in parti; in cima quelli segnati «da provare». Col gimbal o a mano vale per tutti. */
+/**
+ * I movimenti di ripresa, divisi in parti; in cima quelli segnati «da provare». Col gimbal, a mano o col drone vale per
+ * tutti: col drone restano solo quelli che col drone si fanno.
+ */
 class MovesActivity : CiakActivity() {
 
     private lateinit var ui: Ui
@@ -68,7 +70,7 @@ class MovesActivity : CiakActivity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         store = Store.get(this)
-        page = ui.page("Movimenti", "Come si fanno, col gimbal e a mano")
+        page = ui.page("Movimenti", "Come si fanno, col gimbal, a mano e col drone")
     }
 
     override fun onResume() {
@@ -79,33 +81,40 @@ class MovesActivity : CiakActivity() {
     private fun render() {
         val body = page.body
         body.removeAllViews()
-        val gimbal = MovePrefs.gimbal(store)
-        ui.choices(body, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT, optional = false) {
-            MovePrefs.setGimbal(store, it == MovePrefs.WITH)
+        val rig = MovePrefs.rig(store)
+        ui.choices(body, Rig.entries.map { it.label }, rig.label, optional = false) { label ->
+            MovePrefs.setRig(store, Rig.entries.first { it.label == label })
             render()
         }
-        val wanted = MovePrefs.wanted(store).mapNotNull { Moves.byId(it) }
+        val shown = { m: Move -> rig != Rig.DRONE || m.drone != null }
+        if (rig == Rig.DRONE)
+            body.addView(ui.text("Col drone si fanno ${Moves.ALL.count(shown)} movimenti su ${Moves.ALL.size}; gli altri sono col gimbal o a mano.",
+                13f, ui.color(R.color.muted)), ui.lp(bottom = 8).apply { leftMargin = ui.dp(4) })
+        val wanted = MovePrefs.wanted(store).mapNotNull { Moves.byId(it) }.filter(shown)
         if (wanted.isNotEmpty()) {
             val card = ui.card(body, "Da provare")
-            wanted.forEachIndexed { i, m -> row(card, m, gimbal, i > 0) }
+            wanted.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
         for (part in Part.entries) {
+            val moves = Moves.ALL.filter { it.part == part && shown(it) }
+            if (moves.isEmpty()) continue
             val card = ui.card(body, part.title)
             card.addView(ui.text(part.subtitle, 13f, ui.color(R.color.muted)), ui.lp(bottom = 4).apply { topMargin = -ui.dp(6) })
-            Moves.ALL.filter { it.part == part }.forEachIndexed { i, m -> row(card, m, gimbal, i > 0) }
+            moves.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
     }
 
-    private fun row(parent: LinearLayout, m: Move, gimbal: Boolean, divider: Boolean) {
+    private fun row(parent: LinearLayout, m: Move, rig: Rig, divider: Boolean) {
         if (divider) parent.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1).apply { leftMargin = ui.dp(124) })
         val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10)) }
-        row.addView(MoveView.thumb(this, m, 12, !gimbal), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
+        row.addView(MoveView.thumb(this, m, 12, rig == Rig.HAND), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
         val texts = ui.column()
         texts.addView(ui.medium(ui.text(m.name, 15.5f)))
         texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
-        val way = m.way(gimbal)
-        texts.addView(ui.text("${if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT}: ${way.level.label}", 12.5f, levelColor(ui, way.level), bold = true),
-            ui.lp(top = 3))
+        val way = m.way(rig)
+        val label = if (m.needsDrone && rig != Rig.DRONE) ui.text("Serve il drone", 12.5f, ui.color(R.color.accent_text), bold = true)
+            else ui.text("${rig.label}: ${way?.level?.label ?: "non si fa"}", 12.5f, way?.let { levelColor(ui, it.level) } ?: ui.color(R.color.muted), bold = true)
+        texts.addView(label, ui.lp(top = 3))
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         row.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_chevron)
@@ -126,8 +135,8 @@ class MovesActivity : CiakActivity() {
 }
 
 /**
- * Un movimento: il disegno che si muove, a cosa serve, come si fa (col gimbal o a mano: a mano il video trema un po'),
- * la Sony, gli errori.
+ * Un movimento: il disegno che si muove, a cosa serve, come si fa (col gimbal, a mano, col drone se si può: a mano il
+ * video trema un po'), la riga in scaletta, la sceneggiatura e lo storyboard, la Sony, gli errori, con cosa si abbina.
  */
 class MoveActivity : CiakActivity() {
 
@@ -142,7 +151,7 @@ class MoveActivity : CiakActivity() {
     private lateinit var view: MoveView
     private lateinit var how: LinearLayout
     private lateinit var want: LinearLayout
-    private var gimbal = true
+    private var rig = Rig.GIMBAL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,7 +161,8 @@ class MoveActivity : CiakActivity() {
             finish()
             return
         }
-        gimbal = MovePrefs.gimbal(store)
+        // col drone se si fa (e quelli solo da drone partono col drone); altrimenti col gimbal
+        rig = MovePrefs.rig(store).let { if (move.needsDrone) Rig.DRONE else if (move.way(it) == null) Rig.GIMBAL else it }
         val page = ui.page(move.name, move.italian)
         val body = page.body
 
@@ -161,7 +171,7 @@ class MoveActivity : CiakActivity() {
                 .apply { cornerRadius = ui.dpf(22f) }
             setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
         }
-        view = MoveView(this, move, full = true).apply { handheld = !gimbal }
+        view = MoveView(this, move, full = true).apply { handheld = rig == Rig.HAND }
         stage.addView(view, ui.lp())
         stage.addView(ui.text("Tocca per fermare, trascina di lato per andare avanti e indietro.", 12f, ui.color(R.color.on_header_muted)),
             ui.lp(top = 8).apply { leftMargin = ui.dp(4) })
@@ -182,18 +192,20 @@ class MoveActivity : CiakActivity() {
         }, ui.lp(top = 8, bottom = 4))
 
         val card = ui.card(body, "Come si fa")
-        ui.choices(card, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT, optional = false) {
-            gimbal = it == MovePrefs.WITH
-            MovePrefs.setGimbal(store, gimbal)
-            view.handheld = !gimbal
+        ui.choices(card, Rig.entries.filter { move.way(it) != null }.map { it.label }, rig.label, optional = false) { label ->
+            rig = Rig.entries.first { it.label == label }
+            MovePrefs.setRig(store, rig)
+            view.handheld = rig == Rig.HAND
             renderHow()
         }
         how = ui.column()
         card.addView(how, ui.lp())
         renderHow()
 
+        move.notes?.let { line(body, it.line) }
         bullets(ui.card(body, "Sulla Sony"), move.sony)
         bullets(ui.card(body, "Da evitare"), move.mistakes)
+        move.notes?.let { prepare(body, it) }
 
         want = ui.column()
         body.addView(want, ui.lp(top = 4))
@@ -202,14 +214,58 @@ class MoveActivity : CiakActivity() {
 
     private fun renderHow() {
         how.removeAllViews()
-        val way = move.way(gimbal)
-        how.addView(ui.text("Difficoltà ${if (gimbal) "col gimbal" else "a mano"}: ${way.level.label}", 13f,
+        val way = move.way(rig) ?: return
+        how.addView(ui.text("Difficoltà ${rig.with}: ${way.level.label}", 13f,
             MovesActivity.levelColor(ui, way.level), bold = true), ui.lp(bottom = 12))
         way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
-        how.addView(ui.text(if (gimbal) "I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
-            "PTF anche l'inclinazione, Lock tiene ferma la direzione."
-            else "Nel disegno, a mano, l'immagine trema un po': è quello che succede davvero, anche con lo SteadyShot.",
-            12.5f, ui.color(R.color.muted)), ui.lp(bottom = 4))
+        val notes = when (rig) {
+            Rig.GIMBAL -> listOf("I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
+                "PTF anche l'inclinazione, Lock tiene ferma la direzione.")
+            Rig.HAND -> listOf("Nel disegno, a mano, l'immagine trema un po': è quello che succede davvero, anche con lo SteadyShot.")
+            Rig.DRONE -> listOf(MoveNotes.DRONE_SET, MoveNotes.DRONE_RULES)
+        }
+        for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+    }
+
+    /** La riga in scaletta: taglio, angolazione, movimento, ottica, durata, e il consiglio. */
+    private fun line(body: LinearLayout, l: Line) {
+        val card = ui.card(body, "La riga in scaletta")
+        for ((k, v) in listOf("Taglio" to l.size, "Angolazione" to l.angle, "Movimento" to l.motion, "Ottica" to l.lens, "Durata" to l.time)) {
+            val row = ui.row().apply { gravity = android.view.Gravity.TOP }
+            row.addView(ui.text(k, 13f, ui.color(R.color.muted)), LinearLayout.LayoutParams(ui.dp(96), ui.wrap))
+            row.addView(ui.text(v, 14.5f), LinearLayout.LayoutParams(0, ui.wrap, 1f))
+            card.addView(row, ui.lp(top = 2, bottom = 6))
+        }
+        card.addView(ui.text(l.tip, 13.5f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 4))
+    }
+
+    /** Come lo scrivi in sceneggiatura e lo disegni nello storyboard; con cosa si abbina; dove vederlo. */
+    private fun prepare(body: LinearLayout, n: Notes) {
+        val card = ui.card(body, "Prima di girare")
+        card.addView(ui.medium(ui.text("Sulla pagina", 14f)), ui.lp())
+        card.addView(ui.text(n.page, 14.5f, ui.color(R.color.muted)), ui.lp(top = 2, bottom = 10))
+        card.addView(ui.medium(ui.text("Nello storyboard", 14f)), ui.lp())
+        card.addView(ui.text(n.board, 14.5f, ui.color(R.color.muted)), ui.lp(top = 2, bottom = 4))
+        val pairs = n.pairs.mapNotNull { (id, why) -> Moves.byId(id)?.let { it to why } }
+        if (pairs.isNotEmpty()) {
+            val with = ui.card(body, "Si abbina bene con")
+            pairs.forEachIndexed { i, (m, why) ->
+                if (i > 0) with.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
+                val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8)) }
+                val texts = ui.column()
+                texts.addView(ui.text(m.name, 15f, ui.color(R.color.accent_text), bold = true))
+                texts.addView(ui.text(why, 13.5f, ui.color(R.color.muted)), ui.lp(top = 2))
+                row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+                row.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ic_chevron)
+                    imageTintList = ColorStateList.valueOf(ui.color(R.color.muted))
+                }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
+                ui.touchable(row, 12)
+                row.setOnClickListener { open(this, m.id) }
+                with.addView(row, ui.lp())
+            }
+        }
+        if (n.films.isNotEmpty()) bullets(ui.card(body, "Guardalo nei film"), n.films)
     }
 
     private fun bullets(card: LinearLayout, items: List<String>) {
@@ -1649,7 +1705,7 @@ object MovesEntry {
         row.addView(MoveView.thumb(activity, Moves.byId("orbit")!!, 12), LinearLayout.LayoutParams(ui.dp(96), ui.dp(54)).apply { rightMargin = ui.dp(14) })
         val texts = ui.column()
         texts.addView(ui.text("Movimenti di ripresa", 17f, bold = true))
-        texts.addView(ui.text("Panoramiche, carrellate, gru, zoom… come si fanno, a mano e col gimbal", 13f, ui.color(R.color.muted)), ui.lp(top = 2))
+        texts.addView(ui.text("Panoramiche, carrellate, gru, zoom… come si fanno, a mano, col gimbal e col drone", 13f, ui.color(R.color.muted)), ui.lp(top = 2))
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         row.addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_chevron)

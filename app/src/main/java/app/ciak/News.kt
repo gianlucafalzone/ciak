@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-8", "20 dicembre 2026", "Movimenti: col drone, e la riga in scaletta", listOf(
+            "Oltre a «Col gimbal» e «A mano» c'è «Col drone»: 34 movimenti spiegati col drone, con le modalità automatiche, le impostazioni e le regole per volare in Italia. Scegliendo «Col drone» restano solo quelli che col drone si fanno.",
+            "Quelli che si fanno solo col drone (Aerea, Aerial pullback, FPV, Earth zoom) nell'elenco dicono «Serve il drone» e si aprono già col drone.",
+            "In ogni movimento c'è la riga in scaletta: taglio, angolazione, movimento, ottica, durata e un consiglio per girarla.",
+            "Poi «Prima di girare»: come scriverlo in sceneggiatura e come disegnarlo nello storyboard; con quali movimenti si abbina (toccandoli li apri) e in quali film guardarlo."
+        )),
         Entry("2026-12-20-7", "20 dicembre 2026", "Movimenti: l'omino si muove come una persona vera", listOf(
             "La camminata segue le misure vere del passo: il tallone tocca per primo, poi il piede si appoggia tutto, poi spinge sulla punta; il ginocchio si piega quando la gamba passa avanti.",
             "Il bacino gira a ogni passo e le spalle al contrario, il peso passa da un piede all'altro e il corpo si alza e si abbassa.",

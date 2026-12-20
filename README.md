@@ -139,7 +139,10 @@ Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul ter
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
 sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Sopra, una grana leggera;
-la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano» è una preferenza (`MovePrefs`).
+la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
+col drone l'elenco mostra solo i movimenti che col drone si fanno. In `MoveNotes` ci sono il modo col drone di ognuno, quelli
+che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scaletta (taglio, angolazione, movimento, ottica,
+durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboard, con cosa si abbina e in quali film vederlo.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
