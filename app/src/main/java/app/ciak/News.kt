@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-5", "20 dicembre 2026", "Movimenti: tutti quelli del cinema", listOf(
+            "Ventidue movimenti nuovi: whip tilt, arc shot, crane down, crane over, pedestal, double dolly, walk and talk, pass-through, car mount, chase car, aerial pullback, FPV, earth zoom, falling camera, fisso, camera fluttuante, snorricam, braccio robotico, turntable, iperlapse, crash zoom e zoom nell'occhio.",
+            "Quelli che hanno più nomi ora li dicono tutti, sotto «A cosa serve»: per esempio il push-in è anche «Dolly in», lo slide è anche «Slider shot» e «Truck shot», il boom è anche «Crane up» e «Jib shot».",
+            "Nei disegni ci sono anche strade e auto, porte da attraversare, e da vicino le persone hanno gli occhi.",
+            "Anche il fisso e l'iperlapse ora hanno la loro pagina; nella ripresa si scelgono fra i movimenti come gli altri.",
+        )),
         Entry("2026-12-20-4", "20 dicembre 2026", "Movimenti: il video più vero", listOf(
             "Il prato ora è steso per terra con la prospettiva vera: quando la camera si muove lo vedi scorrere come in una ripresa.",
             "Case, muri e colonne sono in 3D: girandoci attorno se ne vedono i lati, il tetto di coppi, le finestre con le persiane, i mattoni.",

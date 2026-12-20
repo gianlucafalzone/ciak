@@ -82,6 +82,30 @@ class LogicTest {
         // dutch e vortex: girano sull'asse, uno poco e fermo, l'altro un giro intero
         assertEquals(0.35, Moves.byId("dutch")!!.pose(1.0).roll, 0.001)
         assertEquals(2 * Math.PI, Moves.byId("vortex")!!.pose(1.0).roll, 0.001)
+        // gli altri nomi non si ripetono e non coincidono coi nomi dei movimenti
+        val names = Moves.ALL.flatMap { it.also } + Moves.ALL.map { it.name }
+        assertEquals(names.size, names.toSet().size)
+        // il soggetto resta al centro anche qui
+        for (id in listOf("arc", "double-dolly", "snorricam", "robot-arm", "pass-through", "chase-car", "aerial-pullback"))
+            for (s in listOf(0.0, 0.5, 1.0)) assertEquals("$id $s", w / 2, Moves.byId(id)!!.subject(s).at.let { shot(Moves.byId(id)!!, s, P3(it.x, it.y, if (id == "chase-car") 0.9 else 1.35)) }!![0], w * 0.03)
+        // crash zoom: quasi tutto lo zoom in un attimo; zoom nell'occhio: alla fine l'occhio è grande quanto un quarto del quadro
+        val crash = Moves.byId("crash-zoom")!!
+        assertTrue(crash.mmAt(0.6) - crash.mmAt(0.4) > 0.9 * (crash.mmAt(1.0) - crash.mmAt(0.0)))
+        val eye = Moves.byId("eye")!!
+        assertEquals(300.0, eye.mmAt(1.0), 0.01)
+        assertTrue(0.03 * Sight.focal(eye.mmAt(1.0), w) / (eye.subject(1.0).at.y - eye.pose(1.0).at.y) > w / 5)
+        // turntable: gira il soggetto, non la camera
+        val turntable = Moves.byId("turntable")!!
+        assertEquals(turntable.pose(0.0), turntable.pose(1.0))
+        assertEquals(2 * Math.PI, turntable.subject(1.0).facing - turntable.subject(0.0).facing, 0.001)
+        // pedestal: sale senza inclinarsi; earth zoom: da 200 m fino all'altezza degli occhi
+        val pedestal = Moves.byId("pedestal")!!
+        assertTrue(pedestal.pose(1.0).at.z > pedestal.pose(0.0).at.z + 1 && pedestal.pose(0.5).pitch == 0.0)
+        val earth = Moves.byId("earth-zoom")!!
+        assertTrue(earth.pose(0.0).at.z > 150 && earth.pose(1.0).at.z < 2 && earth.pose(0.0).pitch < -1.4)
+        // pass-through: si passa davvero dalla porta, sotto l'architrave
+        val door = Moves.byId("pass-through")!!
+        assertTrue(door.pose(0.0).at.y < -1.5 && door.pose(1.0).at.y > -1.5 && door.pose(0.5).at.z < 2.15)
         // la sfocatura: col 50 a f/2 il vicino è molto sfocato, col 16 a f/8 quasi niente
         assertTrue(Sight.blur(50.0, 2.0, 3.6, 1.1, 1000.0) > 15)
         assertTrue(Sight.blur(16.0, 8.0, 3.0, 1.0, 1000.0) < 2)

@@ -30,6 +30,7 @@ import android.widget.LinearLayout
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -165,6 +166,8 @@ class MoveActivity : CiakActivity() {
         val what = ui.card(body, "A cosa serve")
         what.addView(ui.medium(ui.text(move.short, 15f)), ui.lp())
         what.addView(ui.text(move.why, 14.5f, ui.color(R.color.muted)), ui.lp(top = 6, bottom = 4))
+        if (move.also.isNotEmpty())
+            what.addView(ui.text("Si chiama anche: ${move.also.joinToString(", ")}", 13f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 4))
 
         val card = ui.card(body, "Come si fa")
         ui.choices(card, listOf(MovePrefs.WITH, MovePrefs.WITHOUT), if (gimbal) MovePrefs.WITH else MovePrefs.WITHOUT, optional = false) {
@@ -382,6 +385,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private val src = FloatArray(8)
     private val dst = FloatArray(8)
     private val shadows = Path()
+    /** Il soggetto adesso: il fuoco è su di lui, e se è un'auto è quella rossa. */
+    private var target: Thing? = null
     private val face = Path()
 
     init {
@@ -490,12 +495,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         scene(canvas, pose, s, w, h)
         // il mosso: le rotazioni velocissime lasciano la scia
         if (move.blur) {
-            val speed = abs(move.pose((s + 0.01).coerceAtMost(1.0)).yaw - move.pose((s - 0.01).coerceAtLeast(0.0)).yaw)
-            if (speed > 0.05) for (i in 1..4) {
-                val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 70)
-                val earlier = (s - i * 0.012).coerceAtLeast(0.0)
-                scene(canvas, move.pose(earlier), earlier, w, h)
-                canvas.restoreToCount(layer)
+            val a = (s - 0.01).coerceAtLeast(0.0)
+            val b = (s + 0.01).coerceAtMost(1.0)
+            val from = move.pose(a)
+            val to = move.pose(b)
+            // gira, si inclina, rolla o zooma in fretta
+            val speed = abs(to.yaw - from.yaw) + abs(to.pitch - from.pitch) + abs(to.roll - from.roll) + abs(ln(move.mmAt(b) / move.mmAt(a)))
+            if (speed > 0.05) {
+                for (i in 1..4) {
+                    val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 70)
+                    val earlier = (s - i * 0.012).coerceAtLeast(0.0)
+                    lens = move.mmAt(earlier)
+                    scene(canvas, move.pose(earlier), earlier, w, h)
+                    canvas.restoreToCount(layer)
+                }
+                lens = move.mmAt(s)
             }
         }
         // l'obiettivo scurisce un po' gli angoli
@@ -563,8 +577,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.shader = null
         if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
 
-        val things = move.things(s)
-            .mapNotNull { t -> Sight.local(pose, t.at).z.takeIf { it > Sight.NEAR }?.let { t to it } }
+        target = move.subject(s)
+        val all = move.things(s)
+        for (t in all) if (t.kind == Thing.Kind.ROAD) road(canvas, pose, t, w, h)
+        // le cose solide si vedono anche col centro dietro la camera (l'auto su cui è montata)
+        val things = all
+            .mapNotNull { t ->
+                val depth = Sight.local(pose, t.at).z
+                if (depth > Sight.NEAR || corners(t)?.any { Sight.local(pose, it).z > Sight.NEAR } == true) t to depth else null
+            }
             .sortedByDescending { it.second }
         // le ombre per terra, sotto tutto, tutte insieme perché dove si sovrappongono non diventino più scure
         shadows.reset()
@@ -573,7 +594,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.maskFilter = if (full) blurOf(3f) else null
         canvas.drawPath(shadows, paint)
         paint.maskFilter = null
-        val subject = things.firstOrNull { it.first.kind == Thing.Kind.SUBJECT }?.second ?: 3.0
+        val subject = things.firstOrNull { it.first == target }?.second ?: 3.0
         for ((t, depth) in things) {
             haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth)
             // la sfocatura: il fuoco è sul soggetto
@@ -728,6 +749,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         face(canvas, pose, listOf(b.p(a, d, z0), b.p(a, -d, z0), b.p(a, -d, z1), b.p(a, d, z1)), b.side, color, w, h)
         face(canvas, pose, listOf(b.p(-a, -d, z0), b.p(-a, d, z0), b.p(-a, d, z1), b.p(-a, -d, z1)), b.side * -1.0, color, w, h)
         face(canvas, pose, listOf(b.p(-a, -d, z1), b.p(a, -d, z1), b.p(a, d, z1), b.p(-a, d, z1)), UP, color, w, h)
+        // da sotto, per un architrave sopra la camera
+        face(canvas, pose, listOf(b.p(-a, d, z0), b.p(a, d, z0), b.p(a, -d, z0), b.p(-a, -d, z0)), UP * -1.0, color, w, h)
     }
 
     /** I punti di una casa, di un muro o di una colonna: per l'ombra. */
@@ -739,13 +762,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 listOf(b.p(0.0, -t.width * 0.42, t.height), b.p(0.0, t.width * 0.42, t.height))
             Thing.Kind.WALL -> block(t.width / 2, 0.14, 0.0) + block(t.width / 2, 0.14, t.height)
             Thing.Kind.COLUMN -> block(t.width * 0.65, t.width * 0.65, 0.0) + block(t.width * 0.65, t.width * 0.65, t.height)
+            Thing.Kind.CAR -> block(0.9, 2.15, 0.0) + block(0.9, 2.15, 0.95) + block(0.8, 1.15, 1.45).map { it - b.front * 0.25 }
             else -> null
         }
     }
 
     /** L'ombra per terra, dalla parte opposta al sole: quella vera per case, muri e colonne, un'ombra morbida per il resto. */
     private fun shadow(pose: Pose, t: Thing, w: Double, h: Double) {
-        if (t.kind == Thing.Kind.MOUNTAIN || t.kind == Thing.Kind.CLOUD) return
+        if (t.kind == Thing.Kind.MOUNTAIN || t.kind == Thing.Kind.CLOUD || t.kind == Thing.Kind.ROAD) return
         val box = corners(t)
         if (box != null) {
             polygon(shadows, pose, hull(box.map { it - Sight.SUN * (it.z / Sight.SUN.z) }), w, h)
@@ -851,6 +875,45 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
     }
 
+    /** Un'auto: le ruote, la carrozzeria, l'abitacolo coi vetri scuri e il tetto, i fari davanti e i fanali dietro. */
+    private fun car(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val body = if (t == target) 0xFFC9452F.toInt() else 0xFF5D7186.toInt()
+        for (u in listOf(-0.79, 0.79)) for (v in listOf(-1.35, 1.35)) box(canvas, pose, Basis(b.p(u, v, 0.0), t.facing), 0.11, 0.33, 0.0, 0.64, 0xFF1C1F24.toInt(), w, h)
+        box(canvas, pose, b, 0.9, 2.15, 0.3, 0.95, body, w, h)
+        for ((v, color) in listOf(2.16 to 0xFFF4F0DC.toInt(), -2.16 to 0xFFB3262A.toInt())) {
+            val n = b.front * Math.signum(v)
+            if (!faces(pose, b.p(0.0, v, 0.6), n)) continue
+            val on = { x: Double, z: Double -> b.p(x * Math.signum(v), v, z) }
+            panel(canvas, pose, on, -0.82, -0.5, 0.66, 0.8, color, w, h)
+            panel(canvas, pose, on, 0.5, 0.82, 0.66, 0.8, color, w, h)
+        }
+        val cabin = Basis(b.p(0.0, -0.25, 0.0), t.facing)
+        box(canvas, pose, cabin, 0.8, 1.15, 0.95, 1.45, 0xFF2B3A4B.toInt(), w, h)
+        face(canvas, pose, listOf(cabin.p(-0.8, -1.15, 1.45), cabin.p(0.8, -1.15, 1.45), cabin.p(0.8, 1.15, 1.45), cabin.p(-0.8, 1.15, 1.45)), UP, body, w, h)
+    }
+
+    /** Una strada per terra: l'asfalto e, vicino alla camera, la riga in mezzo a tratti. */
+    private fun road(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val a = t.width / 2
+        val d = t.height / 2
+        haze = 0.0
+        face.reset()
+        if (polygon(face, pose, listOf(b.p(-a, -d, 0.005), b.p(a, -d, 0.005), b.p(a, d, 0.005), b.p(-a, d, 0.005)), w, h)) {
+            paint.color = 0xFF4B4E54.toInt()
+            canvas.drawPath(face, paint)
+        }
+        val here = (pose.at - t.at).dot(b.front)
+        var v = Math.floor((here - 20) / 6) * 6
+        while (v < min(d, here + 90)) {
+            if (v > -d) panel(canvas, pose, { x: Double, z: Double -> b.p(x, z, 0.01) }, -0.07, 0.07, v, v + 3, 0xFFE9E4D2.toInt(), w, h)
+            v += 6
+        }
+        for (x in listOf(-a + 0.25, a - 0.25)) panel(canvas, pose, { u: Double, z: Double -> b.p(u, z, 0.01) }, x - 0.06, x + 0.06,
+            max(-d, here - 20), min(d, here + 120), 0xFFE9E4D2.toInt(), w, h)
+    }
+
     /** Una colonna di pietra, con la base e il capitello. */
     private fun column(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
         val b = Basis(t.at, t.facing)
@@ -868,6 +931,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             Thing.Kind.HOUSE -> return house(canvas, pose, t, depth, w, h)
             Thing.Kind.WALL -> return wall(canvas, pose, t, depth, w, h)
             Thing.Kind.COLUMN -> return column(canvas, pose, t, w, h)
+            Thing.Kind.CAR -> return car(canvas, pose, t, w, h)
+            Thing.Kind.ROAD -> return
             else -> {}
         }
         val base = Sight.project(pose, t.at, lens, w, h) ?: return
@@ -939,7 +1004,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 paint.color = tint(0xFF4A8A4C.toInt())
                 for (b in blobs.take(5)) canvas.drawCircle(cx + b[0] * half + lit * half * 0.2f, cy + b[1] * tall * 0.4f - half * 0.16f, b[2] * half * 0.45f, paint)
             }
-            Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN -> {}
+            Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.ROAD -> {}
             Thing.Kind.POLE -> {
                 paint.color = tint(0xFF3B414C.toInt())
                 canvas.drawRect(bx - max(1f, half), ty, bx + max(1f, half), by, paint)
@@ -1035,6 +1100,27 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawOval(tx + back * head * 0.1f - head * 0.8f, hy - head * 1.12f, tx + back * head * 0.1f + head * 0.8f, hy + head * 0.4f, paint)
             }
         }
+        // da vicino, di faccia: gli occhi (il bianco, l'iride, la pupilla e il riflesso), le sopracciglia e la bocca
+        if (front > 0.35 && head > 5f) {
+            val ey = hy - head * 0.1f
+            for (side in listOf(-1f, 1f)) {
+                val ex = tx + side * head * 0.35f
+                paint.color = tint(0xFFF4F1EC.toInt())
+                canvas.drawOval(ex - head * 0.16f, ey - head * 0.085f, ex + head * 0.16f, ey + head * 0.085f, paint)
+                paint.color = tint(0xFF5E7B4C.toInt())
+                canvas.drawCircle(ex, ey, head * 0.075f, paint)
+                paint.color = 0xFF111111.toInt()
+                canvas.drawCircle(ex, ey, head * 0.034f, paint)
+                paint.color = 0xE6FFFFFF.toInt()
+                canvas.drawCircle(ex + head * 0.025f, ey - head * 0.025f, head * 0.014f, paint)
+                stroke.color = tint(0xFF3A2A22.toInt())
+                stroke.strokeWidth = max(1f, head * 0.045f)
+                canvas.drawLine(ex - head * 0.17f, ey - head * 0.2f, ex + head * 0.15f, ey - head * 0.23f, stroke)
+            }
+            stroke.color = tint(0xFFB5675A.toInt())
+            stroke.strokeWidth = max(1f, head * 0.05f)
+            canvas.drawLine(tx - head * 0.2f, hy + head * 0.55f, tx + head * 0.2f, hy + head * 0.55f, stroke)
+        }
     }
 
     // ---- la scena dall'alto
@@ -1072,7 +1158,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Thing.Kind.TREE -> { paint.color = 0xCC2C6E49.toInt(); canvas.drawCircle(x, y, half, paint) }
                 Thing.Kind.BUSH, Thing.Kind.PLANT -> { paint.color = 0xCC3E7A45.toInt(); canvas.drawCircle(x, y, max(half, dp(3f)), paint) }
                 Thing.Kind.COLUMN -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawRect(x - half, y - half, x + half, y + half, paint) }
-                Thing.Kind.WALL -> { paint.color = 0xFFA0644A.toInt(); canvas.drawRect(x - dp(3f), y - half, x + dp(3f), y + half, paint) }
+                Thing.Kind.WALL, Thing.Kind.ROAD, Thing.Kind.CAR -> {
+                    // lungo il suo lato, girato secondo facing
+                    val along = if (t.kind == Thing.Kind.ROAD) P3(sin(t.facing), cos(t.facing)) * (t.height / 2) else P3(cos(t.facing), -sin(t.facing)) * (t.width / 2)
+                    val car = t.kind == Thing.Kind.CAR
+                    stroke.color = when (t.kind) { Thing.Kind.ROAD -> 0xFF3A3E46.toInt(); Thing.Kind.CAR -> 0xFF8A93A3.toInt(); else -> 0xFFA0644A.toInt() }
+                    stroke.strokeWidth = if (t.kind == Thing.Kind.ROAD) (t.width * k).toFloat() else dp(6f)
+                    val tip = if (car) P3(sin(t.facing), cos(t.facing)) * 2.1 else along
+                    canvas.drawLine(sx(t.at.x - tip.x), sy(t.at.y - tip.y), sx(t.at.x + tip.x), sy(t.at.y + tip.y), stroke)
+                }
                 Thing.Kind.POLE -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawCircle(x, y, dp(2.5f), paint) }
                 Thing.Kind.HOUSE -> { paint.color = 0xFFB9A98F.toInt(); canvas.drawRect(x - half, y - half * 0.7f, x + half, y + half * 0.7f, paint) }
                 Thing.Kind.PERSON -> { paint.color = 0xFF8A96A6.toInt(); canvas.drawCircle(x, y, dp(5.5f), paint) }
@@ -1234,6 +1328,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Thing.Kind.BUSH -> {
                     paint.color = 0xCC3E7A45.toInt()
                     canvas.drawOval(x - half, sy(0.0) - tall, x + half, sy(0.0) + dp(1f), paint)
+                }
+                Thing.Kind.WALL, Thing.Kind.COLUMN -> {
+                    paint.color = if (t.kind == Thing.Kind.WALL) 0xFFA0644A.toInt() else 0xFF8A93A3.toInt()
+                    val thick = max(dp(3f), half * if (t.kind == Thing.Kind.WALL) 0.5f else 1f)
+                    canvas.drawRect(x - thick, sy(t.at.z + t.height), x + thick, sy(t.at.z), paint)
                 }
                 Thing.Kind.PERSON -> {
                     stroke.color = 0xFF8A96A6.toInt()

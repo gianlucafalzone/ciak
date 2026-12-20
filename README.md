@@ -140,6 +140,9 @@ Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul ter
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
 sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano» è una preferenza (`MovePrefs`).
+Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
+oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
+Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 

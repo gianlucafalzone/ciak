@@ -37,9 +37,12 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
     }
 }
 
-/** Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw). */
+/**
+ * Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw).
+ * Un'auto e una strada vanno verso [facing]; la strada è lunga [height].
+ */
 data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false) {
-    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, WALL, MOUNTAIN, CLOUD }
+    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, WALL, MOUNTAIN, CLOUD, CAR, ROAD }
 }
 
 /** Un ciuffo d'erba o una macchia del prato: [size] in metri, [tone] da 0 a 1 per il colore. */
@@ -103,7 +106,7 @@ enum class Part(val title: String, val subtitle: String) {
     ROTATE("Panoramiche", "La camera gira su sé stessa e non si sposta"),
     TRAVEL("Carrellate", "La camera si sposta: avanti, indietro, di lato, attorno"),
     HEIGHT("Verticali e aerei", "Su e giù: braccio, gru, drone"),
-    STYLE("Camera a mano e gimbal", "Il modo di portarla cambia la sensazione"),
+    STYLE("A mano, gimbal e rig", "Come la porti, o su cosa la monti, cambia la sensazione"),
     OPTICAL("Ottici", "Cambia la focale, non il posto"),
 }
 
@@ -114,7 +117,8 @@ enum class Diagram { TOP, SIDE, BACK }
  * Un movimento di ripresa: cosa è, come si fa col gimbal e a mano, cosa mettere sulla Sony e cosa evitare. Il disegno
  * è una scena vera in piccolo: [pose] dice dove sta la Sony e [subject] dove sta il soggetto, da 0 (partenza) a 1
  * (arrivo). [aperture] il diaframma per la sfocatura; [blur] il mosso delle rotazioni velocissime; [zoom] la focale che
- * cambia (altrimenti resta [mm]); [shake] quanto trema a mano.
+ * cambia (altrimenti resta [mm]); [shake] quanto trema a mano. [also] gli altri nomi con cui si trova; [crowd] le cose
+ * che si muovono oltre al soggetto.
  */
 class Move(
     val id: String,
@@ -133,13 +137,15 @@ class Move(
     val blur: Boolean = false,
     val zoom: ((Double) -> Double)? = null,
     val shake: Double = 1.0,
+    val also: List<String> = emptyList(),
     val extras: List<Thing> = emptyList(),
+    val crowd: (Double) -> List<Thing> = { emptyList() },
     val subject: (Double) -> Thing,
     val pose: (Double) -> Pose,
 ) {
     fun way(gimbal: Boolean) = if (gimbal) this.gimbal else hand
     fun mmAt(s: Double) = zoom?.invoke(s) ?: mm
-    fun things(s: Double): List<Thing> = Moves.world + extras + subject(s)
+    fun things(s: Double): List<Thing> = Moves.world + extras + crowd(s) + subject(s)
 }
 
 /** I movimenti: il catalogo, diviso in [Part]. */
@@ -196,7 +202,8 @@ object Moves {
         for (k in 0 until 16) {
             val a = Math.toRadians(k * 22.5 + (k * 53 % 9))
             val d = 13.0 + (k * 7 % 5) * 2.2
-            add(Thing(Thing.Kind.TREE, P3(d * sin(a), d * cos(a)), 4.5 + (k * 3 % 4) * 0.8, 2.6 + (k % 3) * 0.5))
+            // non in mezzo al viale davanti
+            if (k != 0) add(Thing(Thing.Kind.TREE, P3(d * sin(a), d * cos(a)), 4.5 + (k * 3 % 4) * 0.8, 2.6 + (k % 3) * 0.5))
         }
         add(house(-17.0, 24.0, 5.5, 7.0))
         add(house(21.0, 28.0, 6.5, 8.0))
@@ -237,6 +244,22 @@ object Moves {
     private val avenue = (-3..5).flatMap { listOf(tree(-2.6, it * 3.0, 4.6, 1.8), tree(2.6, it * 3.0 + 1.5, 4.6, 1.8)) }
     private const val DUTCH = 0.35
 
+    /** Un'auto che va verso [facing]. */
+    private fun car(x: Double, y: Double, facing: Double = 0.0) = Thing(Thing.Kind.CAR, P3(x, y), 1.45, 1.8, facing)
+
+    /** La strada per le riprese in auto, lontana dal paese: la corsia di destra, alberi e pali ai lati. */
+    private const val LANE = 71.75
+    private val road = listOf(Thing(Thing.Kind.ROAD, P3(70.0, 20.0), 320.0, 7.0, 0.0)) +
+        (-7..11).flatMap { listOf(tree(78.0, it * 9.0 + 2, 4.6 + (it + 7) % 3 * 0.7, 2.6), tree(62.0, it * 9.0 + 6.5, 4.4 + (it + 7) % 2 * 0.8, 2.4)) } +
+        (-4..7).map { Thing(Thing.Kind.POLE, P3(74.3, it * 15.0), 2.8, 0.14) }
+
+    /** Il volo del drone FPV: a zig-zag fra gli alberi, alto in mezzo. */
+    private fun fpvAt(s: Double) = P3(3.5 * sin(2 * PI * s), lerp(-26.0, -3.0, s), 1.3 + 2.4 * sin(PI * s))
+
+    /** Il muro con la porta del pass-through. */
+    private val doorway = (1..8).flatMap { listOf(Thing(Thing.Kind.WALL, P3(0.3 + it * 0.6, -1.5), 2.6, 0.62, PI), Thing(Thing.Kind.WALL, P3(-0.3 - it * 0.6, -1.5), 2.6, 0.62, PI)) } +
+        listOf(-0.3, 0.3).map { Thing(Thing.Kind.WALL, P3(it, -1.5, 2.15), 0.45, 0.62, PI) }
+
     val ALL: List<Move> = listOf(
         // ---- panoramiche
 
@@ -259,7 +282,7 @@ object Moves {
             listOf("Andare avanti e indietro senza meta: decidi prima dove finisci.",
                 "Cominciare o finire di scatto.",
                 "Panoramiche troppo veloci a 25p: l'immagine scatta."),
-            24.0,
+            24.0, also = listOf("Pan"),
             extras = listOf(house(-6.5, 7.0, 4.6, 5.5), tree(-3.6, 4.2), tree(-1.0, 8.5, 5.0, 2.6), tree(5.5, 7.5)),
             subject = { standing(2.4, 5.2) },
             pose = { s -> Pose(P3(0.0, -1.0, 1.55), lerp(-0.85, atan2(2.4, 6.2), s), -0.02) }),
@@ -281,7 +304,7 @@ object Moves {
                 "Salendo verso il cielo l'immagine si scurisce: scegli l'esposizione per dove finisci."),
             listOf("Fermarsi su un cielo vuoto.",
                 "Inclinare e intanto girare: diventa obliqua senza volerlo."),
-            28.0, diagram = Diagram.SIDE,
+            28.0, diagram = Diagram.SIDE, also = listOf("Tilt"),
             extras = listOf(tree(0.4, 3.0, 9.0, 3.6), tree(-4.0, 6.0), tree(4.2, 7.0)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -4.0, 1.5), lerp(P3(0.0, 0.0, 0.1), P3(0.3, 3.0, 7.2), s)) }),
@@ -310,6 +333,33 @@ object Moves {
             pose = { s ->
                 val from = Pose.look(P3(0.0, -0.5, 1.55), P3(-2.4, 3.6, 1.4))
                 val to = Pose.look(P3(0.0, -0.5, 1.55), P3(2.8, 3.2, 1.4))
+                val q = smooth((s - 0.42) / 0.16)
+                Pose(from.at, lerp(from.yaw, to.yaw, q), lerp(from.pitch, to.pitch, q))
+            }),
+
+        Move("whip-tilt", "Whip tilt", "Panoramica verticale a schiaffo", Part.ROTATE,
+            "Alzi o abbassi la camera di colpo: un tilt così veloce che diventa uno stacco.",
+            "Come il whip pan, ma in verticale: dal soggetto alla cima di un albero, da una finestra alla strada. Il mosso " +
+                "nasconde il passaggio, e in montaggio lo attacchi a una ripresa che comincia con lo stesso mosso.",
+            Way(Level.MEDIUM, listOf(
+                "Modalità PTF o FPV, con la risposta più veloce.",
+                "Inclina di scatto, o spingi la levetta fino in fondo.",
+                "Fermati netto: se la fine rimbalza, tagliala in montaggio.")),
+            Way(Level.EASY, listOf(
+                "Gomiti stretti, inclina la camera di scatto piegando i polsi.",
+                "Parti e finisci fermo, pulito.",
+                "Provalo più volte: per attaccarlo a un'altra ripresa serve la stessa velocità.")),
+            listOf("Tempo: 1/50 a 25p; per più mosso 1/25.",
+                "Fuoco fisso: nel mosso l'AF non serve.",
+                "Salendo verso il cielo l'immagine si scurisce: scegli l'esposizione di dove arrivi."),
+            listOf("Inclinare piano: diventa un tilt normale.",
+                "Girare anche di lato: il mosso va storto."),
+            24.0, diagram = Diagram.SIDE, blur = true,
+            extras = listOf(tree(0.6, 2.6, 8.5, 3.4), tree(-4.0, 6.0), tree(4.2, 7.0)),
+            subject = { standing() },
+            pose = { s ->
+                val from = Pose.look(P3(0.0, -4.0, 1.5), P3(0.0, 0.0, 1.3))
+                val to = Pose.look(P3(0.0, -4.0, 1.5), P3(0.6, 2.6, 7.6))
                 val q = smooth((s - 0.42) / 0.16)
                 Pose(from.at, lerp(from.yaw, to.yaw, q), lerp(from.pitch, to.pitch, q))
             }),
@@ -352,7 +402,7 @@ object Moves {
                 "Fuoco: f/5.6–f/8 e manuale, o AF-C sul soggetto."),
             listOf("Velocità che cambia durante il giro.",
                 "Cielo vuoto: senza niente attorno, il giro non si vede."),
-            16.0, diagram = Diagram.BACK, aperture = 5.6,
+            16.0, diagram = Diagram.BACK, aperture = 5.6, also = listOf("Camera roll", "Barrel roll"),
             extras = listOf(0.0, 60.0, 120.0, 240.0, 300.0).map { val a = Math.toRadians(it); tree(3.3 * sin(a), 3.3 * cos(a), 7.0 + (it / 60 % 2), 2.6) },
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -1.4, 0.5), P3(0.0, 0.0, 1.9), lerp(0.0, 2 * PI, s)) }),
@@ -380,7 +430,7 @@ object Moves {
             listOf("Andare veloci: il push-in funziona lento.",
                 "Arrivare troppo vicino col grandangolo: il viso si deforma.",
                 "Fermarsi di colpo."),
-            35.0, aperture = 2.8, extras = square,
+            35.0, aperture = 2.8, extras = square, also = listOf("Dolly in"),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-7.0, -2.0, s), 1.55), P3(0.0, 0.0, 1.45)) }),
 
@@ -403,7 +453,7 @@ object Moves {
                 "Tempo: 1/50 a 25p."),
             listOf("Inciampare: controlla il percorso prima.",
                 "Allontanarsi da un posto che non racconta niente: l'ambiente deve dire qualcosa."),
-            24.0, extras = square,
+            24.0, extras = square, also = listOf("Dolly out"),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-1.8, -8.5, s), 1.55), P3(0.0, 0.0, 1.35)) }),
 
@@ -494,7 +544,7 @@ object Moves {
                 "Tempo: 1/50 a 25p; un po' di mosso su quello che passa è naturale."),
             listOf("Ruotare invece di spostarsi.",
                 "Avvicinarsi e allontanarsi mentre si va di lato."),
-            35.0, aperture = 2.8,
+            35.0, aperture = 2.8, also = listOf("Tracking shot", "Carrellata laterale"),
             extras = (-4..4).map { Thing(Thing.Kind.POLE, P3(it * 2.4 - 0.3, -1.5), 2.7, 0.14) } +
                 (-5..5).map { tree(it * 3.0, 5.5, 4.0 + (it + 5) % 3 * 0.7, 2.2) },
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-3.5, 3.5, s), 0.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
@@ -518,7 +568,7 @@ object Moves {
                 "50p per rallentare (in 4K 50p la A7 IV ritaglia in Super 35: il 24 mm diventa come un 36)."),
             listOf("Distanza che cambia: tienila sempre uguale.",
                 "Il soggetto che si gira a guardare la camera."),
-            28.0, extras = avenue,
+            28.0, extras = avenue, also = listOf("Follow shot", "Steadicam", "Gimbal shot"),
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 7.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
             pose = { s -> val y = lerp(0.0, 7.0, s); Pose.look(P3(0.0, y - 2.6, 1.6), P3(0.0, y, 1.3)) }),
 
@@ -563,10 +613,32 @@ object Moves {
             listOf("La distanza che cambia durante il giro.",
                 "Il soggetto che esce dal centro.",
                 "Uno sfondo vuoto: senza niente dietro il giro non si nota."),
-            24.0, aperture = 2.8,
+            24.0, aperture = 2.8, also = listOf("Orbita a 360°", "360° shot"),
             extras = listOf(30.0, 100.0, 170.0, 235.0, 300.0).map { val a = Math.toRadians(it); tree(7.0 * sin(a), 7.0 * cos(a), 4.4, 2.0) },
             subject = { standing() },
             pose = { s -> val a = lerp(0.0, 2 * PI, s); Pose.look(P3(2.8 * sin(a), -2.8 * cos(a), 1.55), P3(0.0, 0.0, 1.4)) }),
+
+        Move("arc", "Arc shot", "Carrellata ad arco: un pezzo di giro", Part.TRAVEL,
+            "Ti sposti su un arco attorno al soggetto, per un quarto di giro o poco più.",
+            "È un'orbita corta e lenta: il punto di vista cambia, lo sfondo scivola dietro e il soggetto resta al centro. In un " +
+                "dialogo passa da sopra la spalla dell'altro al profilo; dà vita a una scena ferma senza distrarre.",
+            Way(Level.EASY, listOf(
+                "Modalità PF: ruoti mentre cammini di lato.",
+                "Stessa distanza dal soggetto per tutto l'arco: immagina una corda tesa fra voi.",
+                "Passo incrociato, lento, col busto verso il soggetto.")),
+            Way(Level.MEDIUM, listOf(
+                "Pochi passi di lato, ginocchia piegate, cinghia tesa.",
+                "Ruota il busto per tenere il soggetto al centro.",
+                "Grandangolo e SteadyShot «Attivo».")),
+            listOf("Obiettivo: 35–50 mm.",
+                "Fuoco: AF-C col volto; la distanza non cambia, va bene anche il manuale.",
+                "Girando cambia la luce: guarda che il viso non finisca in controluce."),
+            listOf("Avvicinarsi o allontanarsi lungo l'arco.",
+                "Un arco veloce: deve quasi non notarsi."),
+            35.0, aperture = 2.8,
+            extras = listOf(Thing(Thing.Kind.PERSON, P3(0.45, -1.3), 1.72, 0.5, 0.0), tree(-3.5, 4.0), tree(3.8, 5.5, 5.0, 2.4), house(-2.0, 11.0, 5.0, 7.0)),
+            subject = { standing() },
+            pose = { s -> val a = lerp(-0.12, 1.25, s); Pose.look(P3(3.0 * sin(a), -3.0 * cos(a), 1.6), P3(0.0, 0.0, 1.5)) }),
 
         Move("crane", "Boom", "Dolly, jib, gru: su e giù, finto drone", Part.HEIGHT,
             "Sali dal basso verso l'alto inclinando la camera in giù.",
@@ -588,10 +660,75 @@ object Moves {
                 "50p per rallentare: la salita sembra più lenta e grande."),
             listOf("Salire senza inclinare: alla fine si vede solo cielo.",
                 "Le braccia che tremano in cima: fermati prima di essere stanco."),
-            16.0, diagram = Diagram.SIDE, aperture = 5.6,
+            16.0, diagram = Diagram.SIDE, aperture = 5.6, also = listOf("Crane up", "Jib shot"),
             extras = listOf(Thing(Thing.Kind.BUSH, P3(0.0, -2.5), 0.75, 1.6), tree(-2.8, 1.5), tree(3.0, 2.6, 5.0, 2.4)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-3.3, -4.3, s), lerp(0.35, 2.7, s)), P3(0.0, 0.0, lerp(1.35, 0.5, s))) }),
+
+        Move("crane-down", "Crane down", "Gru in discesa", Part.HEIGHT,
+            "Scendi dall'alto fino all'altezza degli occhi del soggetto.",
+            "Si parte dalla vista d'insieme e si arriva al personaggio: è un modo classico di aprire una scena e di portare chi " +
+                "guarda dentro la storia.",
+            Way(Level.MEDIUM, listOf(
+                "Parti con le braccia in alto (meglio con un'asta), gimbal capovolto in modalità «torcia» se serve.",
+                "Scendi piano e intanto alza la camera (PTF o levetta) finché guarda dritto.",
+                "Arriva all'altezza degli occhi e fermati.")),
+            Way(Level.MEDIUM, listOf(
+                "Braccia sopra la testa, schermo girato in giù.",
+                "Abbassa le braccia piano, piegando anche le ginocchia.",
+                "Grandangolo e SteadyShot «Attivo».")),
+            listOf("Obiettivo: 16–24 mm.",
+                "Fuoco: col grandangolo a f/5.6 è a fuoco quasi tutto; oppure AF-C col volto.",
+                "50p per rallentare."),
+            listOf("Arrivare giù con la camera ancora inclinata.",
+                "Partire troppo in alto con le braccia: tremano."),
+            20.0, diagram = Diagram.SIDE, aperture = 5.6, extras = square,
+            subject = { standing() },
+            pose = { s -> Pose.look(P3(0.0, lerp(-5.0, -3.0, s), lerp(4.6, 1.55, s)), P3(0.0, 0.0, lerp(0.3, 1.5, s))) }),
+
+        Move("crane-over", "Crane over", "Gru che scavalca un ostacolo", Part.HEIGHT,
+            "Sali sopra un muro o una siepe e scopri cosa c'è dietro.",
+            "Il muro nasconde, poi la camera lo scavalca e la scena appare: è uno svelamento dall'alto, con l'attesa e la " +
+                "sorpresa.",
+            Way(Level.MEDIUM, listOf(
+                "Parti vicino al muro, con la camera all'altezza del muro o poco sotto.",
+                "Alza le braccia (meglio con un'asta) e inclina in giù mentre sali.",
+                "Modalità PTF, o la levetta per inclinare.")),
+            Way(Level.MEDIUM, listOf(
+                "Parti accovacciato dietro un muretto o una siepe bassa.",
+                "Alzati piano e solleva la camera, inclinandola un po' in giù.",
+                "SteadyShot «Attivo».")),
+            listOf("Obiettivo: 16–24 mm.",
+                "Fuoco: sul soggetto oltre il muro: area «Tracking», o fuoco manuale già lì.",
+                "Oltre il muro può esserci più luce: un'esposizione di mezzo."),
+            listOf("Un muro troppo alto per le tue braccia.",
+                "Il fuoco che resta sul muro."),
+            20.0, diagram = Diagram.SIDE,
+            extras = (-5..5).map { Thing(Thing.Kind.WALL, P3(it * 0.6, -1.6), 1.8, 0.62, PI) } + listOf(tree(-3.0, 3.5), tree(3.2, 4.5, 5.0, 2.4)),
+            subject = { standing(0.0, 2.2) },
+            pose = { s -> Pose.look(P3(0.0, lerp(-2.7, -2.2, s), lerp(1.0, 3.7, s)), P3(0.0, 2.2, lerp(1.3, 0.9, s))) }),
+
+        Move("pedestal", "Pedestal", "La camera sale dritta, senza inclinarsi", Part.HEIGHT,
+            "La camera sale o scende in verticale e continua a guardare dritto.",
+            "Cambia l'altezza ma non lo sguardo: le cose entrano ed escono dal basso e dall'alto dell'inquadratura. Serve per " +
+                "passare dalle mani al viso, o per scoprire qualcosa sopra una siepe o un tavolo.",
+            Way(Level.EASY, listOf(
+                "Modalità Lock: la camera resta dritta mentre sali.",
+                "Alza le braccia piano, oppure piega e distendi le ginocchia.",
+                "Al cinema è la colonna del carrello (il «pedestal») che sale.")),
+            Way(Level.MEDIUM, listOf(
+                "Gomiti stretti, sali distendendo le gambe, non le braccia.",
+                "Ancora meglio: un treppiede con la colonna centrale a manovella.",
+                "SteadyShot «Attivo».")),
+            listOf("Obiettivo: 24–50 mm.",
+                "La livella digitale aiuta a tenerla dritta.",
+                "Fuoco: AF-C sul soggetto."),
+            listOf("Inclinare mentre sali: diventa un boom.",
+                "Salire a scatti."),
+            35.0, diagram = Diagram.SIDE, aperture = 2.8,
+            extras = (-3..3).map { Thing(Thing.Kind.BUSH, P3(it * 0.75, -1.2), 1.15, 0.95) } + listOf(tree(-3.0, 3.0), tree(3.4, 4.0, 5.0, 2.4)),
+            subject = { standing() },
+            pose = { s -> Pose(P3(0.0, -4.2, lerp(0.75, 2.0, s)), 0.0, 0.0) }),
 
         Move("slide", "Slide", "Laterale, parallelo al soggetto", Part.TRAVEL,
             "Scorri di lato senza ruotare la camera: il soggetto attraversa l'inquadratura.",
@@ -610,7 +747,7 @@ object Moves {
                 "Tempo: 1/50 a 25p."),
             listOf("Ruotare mentre ci si sposta: allora è una parallasse.",
                 "Fermarsi a metà con uno scatto."),
-            35.0, aperture = 2.8,
+            35.0, aperture = 2.8, also = listOf("Slider shot", "Truck shot"),
             extras = listOf(Thing(Thing.Kind.BUSH, P3(-0.9, -1.7), 0.9, 0.9), Thing(Thing.Kind.BUSH, P3(1.6, -1.4), 0.8, 0.8)) +
                 (-4..4).map { tree(it * 3.0, 6.5, 4.2 + (it + 4) % 2 * 0.8, 2.3) },
             subject = { standing() },
@@ -654,7 +791,7 @@ object Moves {
                 "Fuoco: AF-C sul soggetto, o manuale."),
             listOf("Niente in primo piano: senza, la parallasse non si vede.",
                 "Andare veloci: il primo piano diventa una macchia."),
-            50.0, aperture = 2.0,
+            50.0, aperture = 2.0, also = listOf("Parallax shot"),
             extras = (-5..5).map { Thing(Thing.Kind.PLANT, P3(it * 0.9, -2.5), 0.8 + (it + 5) % 3 * 0.1, 0.45) } +
                 (-4..4).map { tree(it * 3.0, 7.0, 4.2 + (it + 4) % 2 * 0.8, 2.3) },
             subject = { standing() },
@@ -682,6 +819,123 @@ object Moves {
             extras = (-8..8).map { tree(6.0, it * 4.0, 4.6 + (it + 8) % 3 * 0.6, 2.6) } + (-5..5).map { Thing(Thing.Kind.POLE, P3(-1.7, it * 6.0 + 1), 2.6, 0.14) },
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(-12.0, 12.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
             pose = { s -> val y = lerp(-12.0, 12.0, s); Pose.look(P3(-3.4, y, 1.4), P3(0.0, y, 1.25)) }),
+
+        Move("double-dolly", "Double dolly", "Il soggetto scivola insieme alla camera", Part.TRAVEL,
+            "Soggetto e camera si muovono insieme, tutti e due su un carrello: lui sembra galleggiare.",
+            "Il soggetto non cammina ma avanza: il mondo gli scorre attorno e lui resta sospeso, fermo nell'inquadratura. È lo " +
+                "stile di Spike Lee: sogno, smarrimento, un momento fuori dal tempo.",
+            Way(Level.MEDIUM, listOf(
+                "Al cinema il soggetto sta su un carrello; tu puoi usare uno skate, un monopattino, una sedia con le ruote.",
+                "Tu davanti, all'indietro alla stessa velocità, col gimbal in modalità PF (o seduto su un altro mezzo con le ruote).",
+                "Inquadra dalla vita in su: il mezzo sotto non si deve vedere.")),
+            Way(Level.HARD, listOf(
+                "A mano, camminando all'indietro, i tuoi passi si vedono: siediti su qualcosa con le ruote e fatti spingere.",
+                "Grandangolo e SteadyShot «Attivo».")),
+            listOf("Obiettivo: 35–50 mm.",
+                "Fuoco: AF-C col volto; la distanza resta uguale.",
+                "Tempo: 1/50 a 25p."),
+            listOf("Il soggetto che si muove o dondola: deve stare fermo, come una statua.",
+                "Camera e soggetto a velocità diverse."),
+            35.0, aperture = 2.8, extras = avenue,
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(6.0, -1.0, s)), 1.75, 0.5, facing = PI) },
+            pose = { s -> val y = lerp(6.0, -1.0, s); Pose.look(P3(0.0, y - 2.3, 1.55), P3(0.0, y, 1.5)) }),
+
+        Move("walk-talk", "Walk and talk", "Due persone parlano camminando", Part.TRAVEL,
+            "Due persone camminano e parlano; la camera le precede all'indietro.",
+            "Il dialogo prende ritmo e intanto si vede il posto: la storia va avanti senza un momento fermo. È tipico delle serie " +
+                "(«West Wing»): tante informazioni, tanta energia.",
+            Way(Level.MEDIUM, listOf(
+                "Modalità PF, gimbal all'altezza del petto, all'indietro davanti a loro.",
+                "Qualcuno ti guida con una mano sulla spalla.",
+                "Tieni sempre la stessa distanza: sono loro a regolare il passo su di te.",
+                "Inquadrali tutti e due, dalla vita in su.")),
+            Way(Level.HARD, listOf(
+                "Camminare all'indietro senza tremare è difficile: grandangolo e SteadyShot «Attivo».",
+                "Passi corti, strisciando i piedi.",
+                "Inquadra un po' più largo e stringi in montaggio.")),
+            listOf("Obiettivo: 24–35 mm.",
+                "Fuoco: AF-C col volto; con due persone f/4–f/5.6, così sono a fuoco tutte e due.",
+                "Audio: il microfono sulla camera prende anche i tuoi passi: meglio due microfoni lavalier."),
+            listOf("Le due persone a distanze diverse dalla camera: una è sfocata.",
+                "Il percorso non provato: si inciampa a metà battuta."),
+            28.0, extras = avenue,
+            crowd = { s -> listOf(Thing(Thing.Kind.PERSON, P3(0.42, lerp(6.0, -1.0, s) + 0.1), 1.82, 0.5, PI, walking = moving(s))) },
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(-0.4, lerp(6.0, -1.0, s)), 1.7, 0.5, facing = PI, walking = moving(s)) },
+            pose = { s -> val y = lerp(6.0, -1.0, s); Pose.look(P3(0.0, y - 2.9, 1.55), P3(0.0, y, 1.45)) }),
+
+        Move("pass-through", "Pass-through", "Attraverso una porta, una finestra, un passaggio", Part.TRAVEL,
+            "La camera passa attraverso un'apertura: una porta, una finestra, un cancello.",
+            "Da fuori a dentro (o al contrario) in una ripresa sola: unisce due spazi e porta chi guarda dentro la scena. Col " +
+                "drone si passa anche fra i rami o sotto un ponte.",
+            Way(Level.MEDIUM, listOf(
+                "Modalità Lock o PF, gimbal basso e in avanti.",
+                "Avanza dritto e costante: l'apertura deve passare al centro.",
+                "Prova prima senza riprendere: braccia e gimbal devono passare.",
+                "Per una finestra: passi il gimbal a qualcuno dall'altra parte.")),
+            Way(Level.MEDIUM, listOf(
+                "Pochi passi lenti, camera davanti al petto.",
+                "Grandangolo: l'apertura sembra più grande e il passaggio più fluido.",
+                "SteadyShot «Attivo».")),
+            listOf("Obiettivo: 16–24 mm.",
+                "Fuori e dentro la luce è diversa: S-Log3 o HLG, e un'esposizione di mezzo.",
+                "Fuoco: AF-C sul soggetto; con le lenti manuali f/8 e fuoco a 3 m."),
+            listOf("Toccare lo stipite.",
+                "Rallentare proprio nel passaggio: è il momento che deve scorrere."),
+            20.0, aperture = 5.6,
+            extras = doorway + listOf(tree(-2.8, 2.0), tree(3.0, 3.5, 5.0, 2.4), house(0.8, 11.0, 5.5, 7.0)),
+            subject = { standing(0.0, 2.5) },
+            pose = { s -> Pose.look(P3(0.0, lerp(-6.0, 0.4, s), 1.45), P3(0.0, 2.5, 1.35)) }),
+
+        Move("car-mount", "Car mount", "La camera fissata all'auto", Part.TRAVEL,
+            "La camera è fissata alla carrozzeria e viaggia con l'auto.",
+            "L'auto resta ferma nell'inquadratura e la strada vola via: si sente la velocità come chi è a bordo. Si monta sul " +
+                "cofano, sulla fiancata, o dentro verso chi guida.",
+            Way(Level.MEDIUM, listOf(
+                "Qui il gimbal non serve: la camera deve muoversi con l'auto. Serve un supporto a ventosa robusto, meglio tre.",
+                "Se monti il gimbal sull'auto, modalità Lock: toglie le vibrazioni piccole.",
+                "Sempre una cinghia di sicurezza in più.",
+                "Prova piano in un parcheggio, prima di andare in strada.")),
+            Way(Level.MEDIUM, listOf(
+                "Il modo più semplice: dentro, la camera fissata al poggiatesta o appoggiata al cruscotto, verso chi guida.",
+                "Mai fuori dal finestrino tenuta a mano, a velocità alta.",
+                "Riprende chi non guida.")),
+            listOf("Obiettivo: 16–24 mm.",
+                "SteadyShot «Attivo» contro le vibrazioni.",
+                "Tempo: 1/50 a 25p, la strada mossa dà la velocità; di giorno serve un filtro ND.",
+                "Fuoco: manuale, fisso sull'auto o su chi guida."),
+            listOf("Ventose su superfici sporche o curve: si staccano.",
+                "Riprendere mentre si guida.",
+                "Strade aperte senza permessi: meglio una strada privata o chiusa."),
+            20.0, aperture = 5.6, extras = road,
+            subject = { s -> car(LANE, lerp(-40.0, 45.0, s)) },
+            pose = { s ->
+                val y = lerp(-40.0, 45.0, s)
+                Pose.look(P3(LANE + 1.45, y - 1.8, 1.2), P3(LANE + 0.1, y + 12.0, 0.65), 0.004 * sin(s * 700))
+            }),
+
+        Move("chase-car", "Chase car", "Un'auto ne insegue un'altra", Part.TRAVEL,
+            "Da un'auto riprendi un'altra auto che corre davanti.",
+            "L'inseguimento: l'auto davanti resta al centro, la strada scorre ai lati e sotto. Dà velocità e tensione; al cinema " +
+                "la camera sta su un braccio montato su un'auto apposta.",
+            Way(Level.MEDIUM, listOf(
+                "Dal sedile del passeggero, o dal bagagliaio aperto di un'auto davanti (per riprendere chi segue).",
+                "Modalità Lock o PF lenta, braccia appoggiate, cinghia al gimbal.",
+                "Le due auto alla stessa velocità, su una strada chiusa o senza traffico.")),
+            Way(Level.HARD, listOf(
+                "A mano trema: braccia appoggiate, SteadyShot «Attivo».",
+                "Riprese corte, a bassa velocità.")),
+            listOf("Obiettivo: 24–50 mm: col tele l'auto davanti sembra più vicina.",
+                "Tempo: 1/50 a 25p, e un filtro ND di giorno.",
+                "Fuoco: area «Tracking» sull'auto."),
+            listOf("Chi guida che si distrae per la ripresa.",
+                "Velocità alte su strade aperte: si fa solo in sicurezza e coi permessi."),
+            35.0, extras = road,
+            crowd = { s -> listOf(car(68.25, lerp(90.0, -70.0, s), PI)) },
+            subject = { s -> car(LANE, lerp(-45.0, 55.0, s)) },
+            pose = { s ->
+                val y = lerp(-45.0, 55.0, s)
+                Pose.look(P3(LANE - 0.4, y - 9.5, 1.7), P3(LANE, y + 2.0, 0.9), 0.003 * sin(s * 640))
+            }),
 
         // ---- verticali e aerei
 
@@ -746,12 +1000,125 @@ object Moves {
                 "Per montarle insieme: stessi fotogrammi (25p o 50p) e un profilo simile (S-Log3 con un log, o HLG)."),
             listOf("Volare sopra le persone.",
                 "Muoversi veloce: dall'alto ogni movimento si nota, vai piano."),
-            24.0, diagram = Diagram.SIDE, aperture = 2.8,
+            24.0, diagram = Diagram.SIDE, aperture = 2.8, also = listOf("Ripresa aerea", "Aerial shot"),
             extras = square,
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, lerp(-24.0, -14.0, s), lerp(5.0, 24.0, s)), P3(0.0, lerp(4.0, 10.0, s), 0.0)) }),
 
+        Move("aerial-pullback", "Aerial pullback", "Il drone si allontana e sale", Part.HEIGHT,
+            "Dal soggetto, il drone vola all'indietro e sale: il posto si apre attorno.",
+            "Il soggetto diventa sempre più piccolo nel paesaggio: solitudine, la fine di una storia, o semplicemente «ecco " +
+                "dove siamo». È un finale classico.",
+            Way(Level.HARD, listOf(
+                "Col gimbal non si fa: serve un drone. Il più vicino è un pull-out a piedi, partendo un po' in alto.",
+                "Col drone: parti vicino al soggetto, poi indietro e su insieme, con la camera sempre su di lui.",
+                "Molti droni lo fanno da soli (su DJI si chiama «Dronie»).")),
+            Way(Level.HARD, listOf(
+                "A mano non si fa: un pull-out col grandangolo è la cosa più vicina.")),
+            listOf("Questa la fa il drone, non la Sony.",
+                "Per montarle insieme: stessi fotogrammi (25p o 50p) e un profilo simile."),
+            listOf("Partire troppo vicino alla persona: le eliche sono pericolose.",
+                "Ostacoli dietro: il drone vola all'indietro, controlla prima."),
+            24.0, diagram = Diagram.SIDE, aperture = 5.6, extras = square,
+            subject = { standing() },
+            pose = { s -> Pose.look(P3(0.0, lerp(-2.6, -46.0, s), lerp(2.2, 36.0, s)), P3(0.0, 0.0, 1.2)) }),
+
+        Move("fpv", "FPV", "Il drone da corsa che vola fra le cose", Part.HEIGHT,
+            "Un drone piccolo e veloce, guidato con gli occhiali, vola basso fra alberi, persone e aperture.",
+            "Un volo unico e continuo, vicino alle cose, con curve inclinate e tuffi: energia pura. Si usa per presentare un " +
+                "posto, una gara, un evento, o per entrare in un edificio senza stacchi.",
+            Way(Level.HARD, listOf(
+                "Col gimbal non si fa: serve un drone FPV, spesso un «cinewhoop» con le protezioni attorno alle eliche.",
+                "La cosa più vicina: correre col gimbal in modalità FPV, che segue anche le inclinazioni.",
+                "Regole: in Italia registrazione su D-Flight e attestato; con gli occhiali serve un osservatore accanto a te.")),
+            Way(Level.HARD, listOf(
+                "A mano non si fa.",
+                "Puoi imitarne un pezzo correndo col grandangolo e inclinando la camera nelle curve.")),
+            listOf("La A7 IV è troppo pesante per un FPV piccolo: di solito si usa una camera leggera, tipo action cam.",
+                "Per montarle insieme: stessi fotogrammi e un profilo simile."),
+            listOf("Volare vicino alle persone senza esperienza e senza protezioni.",
+                "Curve a scatti: il volo deve essere continuo."),
+            16.0, aperture = 5.6,
+            extras = listOf(tree(-3.9, -12.0, 5.0, 2.4), tree(-0.6, -12.6, 4.6, 2.2), tree(4.6, -19.0), tree(1.0, -21.5), tree(-3.0, 3.0), tree(3.4, 4.0, 5.0, 2.4)),
+            subject = { standing() },
+            pose = { s ->
+                val p = fpvAt(s)
+                val d = fpvAt(s + 0.01) - fpvAt(s - 0.01)
+                val ahead = fpvAt(s + 0.02) - p
+                val behind = p - fpvAt(s - 0.02)
+                val turn = atan2(ahead.x, ahead.y) - atan2(behind.x, behind.y)
+                val look = Pose.look(p, P3(0.0, 0.0, 1.4))
+                val k = smooth((s - 0.7) / 0.3)
+                Pose(p, lerp(atan2(d.x, d.y), look.yaw, k), lerp(atan2(d.z, hypot(d.x, d.y)) * 0.5 - 0.1, look.pitch, k),
+                    (turn * 3.0).coerceIn(-0.6, 0.6) * (1 - k))
+            }),
+
+        Move("earth-zoom", "Earth zoom", "Dal cielo fino al soggetto", Part.HEIGHT,
+            "Da altissimo si scende in un colpo solo fino al soggetto.",
+            "Collega la scala più grande (il mondo, la città) a una persona sola: «fra tutti, proprio lui». È quasi sempre un " +
+                "effetto digitale, con le immagini dei satelliti all'inizio e una ripresa col drone alla fine.",
+            Way(Level.HARD, listOf(
+                "Col gimbal non si fa: si monta in post-produzione.",
+                "Gira l'ultima parte col drone: una discesa in verticale fino al soggetto.",
+                "In montaggio la unisci alle immagini dall'alto (satellite o mappe 3D) con uno zoom animato.")),
+            Way(Level.HARD, listOf(
+                "A mano si gira solo il pezzo finale: dall'alto di una scala o di un balcone, scendendo sul soggetto.")),
+            listOf("È un effetto: la Sony gira al massimo la parte finale.",
+                "Gira in 4K: puoi ritagliare per unire meglio i pezzi."),
+            listOf("Pezzi con luce e colori diversi: lo stacco si vede.",
+                "Velocità costante: l'effetto vuole la discesa veloce in alto e lenta alla fine."),
+            24.0, diagram = Diagram.SIDE, aperture = 8.0, extras = square,
+            subject = { standing() },
+            pose = { s ->
+                val z = 200.0 * Math.pow(1.6 / 200.0, s)
+                val down = lerp(1.52, 0.06, smooth((s - 0.5) / 0.5))
+                Pose(P3(0.0, -(z - 1.4) / tan(down), z), 0.0, -down)
+            }),
+
+        Move("falling", "Falling camera", "La camera cade", Part.HEIGHT,
+            "La camera cade, o sembra cadere, girando su sé stessa.",
+            "È lo sguardo di qualcosa o qualcuno che precipita: shock, perdita di controllo, la fine di qualcosa. Spesso finisce " +
+                "a terra, ferma, guardando in su.",
+            Way(Level.MEDIUM, listOf(
+                "Non far cadere la Sony: si finge. Abbassa il gimbal di colpo verso terra e intanto ruota l'asse (modalità FPV).",
+                "Finisci appoggiato a terra, inquadrando in su.",
+                "Il resto lo fa il montaggio: il mosso, l'accelerazione, il colpo finale col suono.")),
+            Way(Level.MEDIUM, listOf(
+                "Tieni la camera con due mani e abbassala veloce verso terra, ruotandola.",
+                "Per una caduta vera: una camera piccola ed economica, protetta, su un materasso.")),
+            listOf("Obiettivo: 16–24 mm.",
+                "Tempo: 1/50 o più lento, per il mosso.",
+                "Il cavo USB di Ciak: staccalo."),
+            listOf("Una caduta vera con la Sony.",
+                "Un movimento lento: deve sembrare la gravità, sempre più veloce."),
+            20.0, diagram = Diagram.SIDE, blur = true, extras = square,
+            subject = { standing(0.0, 1.1) },
+            pose = { s ->
+                val q = s * s
+                Pose.look(P3(0.0, -0.4, lerp(3.0, 0.2, q)), lerp(P3(0.0, 2.2, 0.0), P3(0.0, 1.1, 1.6), q), lerp(0.0, 1.2, q) + 0.25 * sin(q * PI * 3))
+            }),
+
         // ---- camera a mano e gimbal
+
+        Move("static", "Fisso", "Piano fisso: la camera non si muove", Part.STYLE,
+            "La camera sta ferma: si muovono solo le cose nell'inquadratura.",
+            "Il movimento lo fanno le persone, e chi guarda osserva senza essere guidato: calma, attenzione ai dettagli, a volte " +
+                "tensione. È la ripresa più usata: senza dei buoni fissi, anche i movimenti perdono forza.",
+            Way(Level.EASY, listOf(
+                "Il gimbal non serve; se lo usi, modalità Lock e appoggialo da qualche parte.",
+                "Meglio un treppiede: anche il gimbal in mano si muove un po'.")),
+            Way(Level.MEDIUM, listOf(
+                "Treppiede, o la camera appoggiata a un muretto o a un tavolo.",
+                "A mano: SteadyShot «Attivo», gomiti contro il corpo, respiro lento.",
+                "Fai entrare e uscire il soggetto dall'inquadratura.")),
+            listOf("Sul treppiede: SteadyShot spento, se no può muovere un po' l'immagine.",
+                "Fuoco: AF-C sul soggetto che si muove, o manuale dove passa.",
+                "Componi con la griglia: nel fisso conta tutta l'inquadratura."),
+            listOf("Un fisso che si muove appena: o fermo davvero, o un movimento deciso.",
+                "Lasciarlo lungo senza che succeda niente."),
+            35.0, aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square + listOf(house(0.5, 12.0, 5.5, 7.0)),
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-3.2, 3.2, s), 1.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
+            pose = { _ -> Pose.look(P3(0.0, -4.5, 1.5), P3(0.0, 1.0, 1.2)) }),
 
         Move("shoulder", "A spalla", "Camera a mano: urgenza e realismo", Part.STYLE,
             "La camera in mano o sulla spalla, che si muove col tuo corpo.",
@@ -770,9 +1137,128 @@ object Moves {
                 "Fuoco: AF-C col volto e il riconoscimento del soggetto."),
             listOf("Tremare troppo: chi guarda si stanca, o gli viene la nausea.",
                 "Usarla dove la scena è calma: non c'entra."),
-            28.0, aperture = 2.8, shake = 2.6, extras = square,
+            28.0, aperture = 2.8, shake = 2.6, also = listOf("Camera a mano", "Handheld"), extras = square,
             subject = { s -> Thing(Thing.Kind.SUBJECT, lerp(P3(-0.6, 0.0), P3(2.2, 2.6), s), 1.75, 0.5, facing = atan2(2.8, 2.6), walking = moving(s)) },
             pose = { s -> val at = lerp(P3(-0.6, 0.0), P3(2.2, 2.6), s); Pose.look(at + P3(-1.6, -1.6, 1.55), at + P3(0.0, 0.0, 1.35)) }),
+
+        Move("floating", "Camera fluttuante", "Floating camera: come in un sogno", Part.STYLE,
+            "La camera galleggia: sale e scende piano, ondeggia un po', senza una direzione precisa.",
+            "Non è lo sguardo di qualcuno: è sospesa, come in un sogno, in un ricordo, o come un fantasma. Rende un momento " +
+                "irreale o poetico.",
+            Way(Level.EASY, listOf(
+                "Il gimbal è perfetto: modalità PF, o FPV lenta.",
+                "Cammina piano, alza e abbassa le braccia dolcemente.",
+                "Se il gimbal lo permette (FPV), lascia che l'orizzonte ondeggi un po'.",
+                "Niente scatti: tutto lento.")),
+            Way(Level.HARD, listOf(
+                "A mano è difficile: il tremolio rompe la sensazione.",
+                "Grandangolo, SteadyShot «Attivo», e 50p da rallentare in montaggio.")),
+            listOf("Obiettivo: 24–35 mm.",
+                "50p, o 100p in Full HD, da rallentare: più è lento, più galleggia.",
+                "Fuoco: AF-C."),
+            listOf("Una direzione precisa: diventa una carrellata.",
+                "Velocità che cambia di colpo."),
+            28.0, aperture = 2.0, extras = square,
+            subject = { standing() },
+            pose = { s ->
+                val at = P3(1.4 * sin(PI * s) - 0.4, lerp(-6.0, -2.6, s), 1.45 + 0.4 * sin(2 * PI * s * 0.8))
+                Pose.look(at, P3(0.25 * sin(PI * s), 0.0, 1.45), 0.07 * sin(2 * PI * s * 1.3))
+            }),
+
+        Move("snorricam", "Snorricam", "La camera legata al corpo dell'attore", Part.STYLE,
+            "La camera è fissata al corpo del soggetto e lo guarda in faccia: lui resta fermo, il mondo gli ondeggia attorno.",
+            "Il soggetto non si muove nell'inquadratura, mentre tutto dietro dondola e scorre: smarrimento, panico, ubriachezza. " +
+                "È famosa in «Requiem for a Dream» e «Mean Streets».",
+            Way(Level.MEDIUM, listOf(
+                "Si imita col gimbal: il soggetto lo tiene lui, col braccio teso verso di sé, come un selfie (modalità Lock).",
+                "Grandangolo vicino al viso; lui cammina normalmente.")),
+            Way(Level.MEDIUM, listOf(
+                "Il rig vero è un'imbracatura col braccio che porta la camera davanti al viso; ne esistono di economiche.",
+                "Più semplice: il soggetto tiene la Sony con due mani, braccia tese, puntata verso di sé.",
+                "Lo schermo girato in avanti, per vedersi.")),
+            listOf("Obiettivo: 16–20 mm, vicino al viso.",
+                "La Sony pesa: sul corpo serve un supporto solido, o una camera più leggera.",
+                "Fuoco: AF-C col volto, o manuale a 60–80 cm."),
+            listOf("La camera che si muove rispetto al viso: deve essere rigida.",
+                "Usarla a lungo: stanca."),
+            20.0, extras = avenue,
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(-1.0, 8.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
+            pose = { s ->
+                val y = lerp(-1.0, 8.0, s)
+                val sway = if (moving(s)) sin(s * 2 * PI * 9) else 0.0
+                Pose.look(P3(0.03 * sway, y + 0.75, 1.36), P3(0.0, y, 1.56), 0.035 * sway)
+            }),
+
+        Move("robot-arm", "Braccio robotico", "Robotic arm: velocissimo e preciso", Part.STYLE,
+            "Un braccio robotico muove la camera velocissima e la ferma al millimetro.",
+            "Movimenti impossibili a mano: un giro rapido attorno al soggetto che si ferma di colpo, ripetibile identico. È lo " +
+                "stile delle pubblicità di cibo, prodotti e sport, spesso al rallentatore.",
+            Way(Level.HARD, listOf(
+                "Il braccio robotico è da studio. Col gimbal ne imiti un pezzo: un movimento corto e veloce (FPV o «sport»), poi fermo netto.",
+                "Ripetilo più volte: in montaggio scegli il migliore.",
+                "Giralo a 100p e rallentalo.")),
+            Way(Level.HARD, listOf(
+                "A mano un movimento veloce e preciso non viene: meglio uno slider motorizzato.")),
+            listOf("100p o 120p per il rallentatore (in 4K la A7 IV ritaglia).",
+                "Tempo: almeno 1/200, per avere tutto nitido.",
+                "Fuoco: manuale sul soggetto: il movimento è troppo veloce per l'AF."),
+            listOf("Movimento veloce senza rallentatore: si vede solo mosso.",
+                "Ostacoli sul percorso: prova sempre a vuoto."),
+            24.0, blur = true, extras = square,
+            subject = { standing() },
+            pose = { s ->
+                val q = smooth(smooth((s - 0.2) / 0.6))
+                val a = lerp(-1.0, 1.7, q)
+                val r = lerp(1.3, 1.7, q)
+                Pose.look(P3(r * sin(a), -r * cos(a), lerp(0.55, 2.0, q)), P3(0.0, 0.0, 1.35))
+            }),
+
+        Move("turntable", "Turntable", "Il soggetto gira, la camera no", Part.STYLE,
+            "Il soggetto sta su una pedana che gira; la camera è ferma.",
+            "Si vede il soggetto da tutti i lati senza muovere la camera: perfetto per i prodotti. Con una persona diventa " +
+                "strano e ipnotico, perché lo sfondo resta fermo.",
+            Way(Level.EASY, listOf(
+                "Il gimbal non serve: camera ferma, sul treppiede.",
+                "La pedana: una girevole per prodotti, o un piatto da torta per gli oggetti piccoli.",
+                "Velocità lenta e costante: meglio motorizzata.")),
+            Way(Level.EASY, listOf(
+                "Camera sul treppiede o appoggiata.",
+                "Una persona può girare piano su sé stessa a piccoli passi, o su una sedia girevole spinta da qualcuno.")),
+            listOf("Obiettivo: 35–85 mm.",
+                "Fuoco: manuale, la distanza non cambia.",
+                "Luce: girando ogni lato prende una luce diversa; illumina in modo uniforme."),
+            listOf("Il soggetto non al centro della pedana: oscilla.",
+                "Una pedana che gira a scatti."),
+            50.0, aperture = 2.8, extras = square,
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, 0.0), 1.75, 0.5, facing = PI + 2 * PI * s) },
+            pose = { _ -> Pose.look(P3(0.0, -3.4, 1.45), P3(0.0, 0.0, 1.2)) }),
+
+        Move("hyperlapse", "Iperlapse", "Hyperlapse: il time-lapse in movimento", Part.STYLE,
+            "Una foto ogni passo, poi tutte di seguito: il tempo corre e la camera vola nello spazio.",
+            "Le persone sfrecciano, le nuvole corrono, e la camera attraversa un posto in pochi secondi. Racconta una città, un " +
+                "viaggio, un evento lungo.",
+            Way(Level.EASY, listOf(
+                "Molti gimbal hanno la modalità Hyperlapse o Motionlapse: la fanno da soli, scattando mentre ti sposti.",
+                "Altrimenti: scegli un punto da inquadrare sempre, fai un passo (30–50 cm), scatta, e così via.",
+                "Servono tante foto: 25 foto fanno un secondo.")),
+            Way(Level.MEDIUM, listOf(
+                "Treppiede: spostalo di un passo alla volta, sempre puntato sullo stesso punto, e scatta.",
+                "Tieni il punto sempre allo stesso posto della griglia.",
+                "Poi si stabilizza in montaggio.")),
+            listOf("Foto, non video: tutto in manuale (diaframma, tempo, ISO, bilanciamento del bianco) e fuoco manuale.",
+                "Tempo lungo (1/4–1 s) con un filtro ND: il mosso delle persone dà la velocità.",
+                "Per il time-lapse da fermo la A7 IV ha la funzione di scatto a intervalli."),
+            listOf("Il punto di riferimento che si sposta: tutto balla.",
+                "Esposizione automatica: l'immagine sfarfalla."),
+            24.0, aperture = 8.0, extras = avenue + listOf(house(0.0, 24.0, 6.0, 8.0)),
+            crowd = { s ->
+                (0 until 8).map { k ->
+                    val dir = if (k % 2 == 0) 1.0 else -1.0
+                    Thing(Thing.Kind.PERSON, P3(dir * lerp(-2.2, 2.2, (s * 3 + k * 0.37) % 1.0), 9.0 + k), 1.7, 0.5, dir * PI / 2, walking = true)
+                } + (0 until 3).map { k -> Thing(Thing.Kind.CLOUD, P3(lerp(-520.0, 520.0, (s * 1.5 + k / 3.0) % 1.0), 440.0, 120.0 + k * 25), 26.0, 150.0) }
+            },
+            subject = { standing(0.6, 18.0) },
+            pose = { s -> Pose.look(P3(0.0, lerp(-6.0, 7.0, s), 1.6), P3(0.0, 24.0, 3.0)) }),
 
         // ---- ottici
 
@@ -793,10 +1279,31 @@ object Moves {
                 "Esposizione: certi zoom scuriscono un po' alla focale lunga."),
             listOf("Zoom avanti e indietro di continuo: stanca.",
                 "Zoom a scatti con la ghiera."),
-            24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 85.0, s) },
+            24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 85.0, s) }, also = listOf("Slow zoom in", "Slow zoom out"),
             extras = square + listOf(house(1.5, 14.0, 5.5, 7.0)),
             subject = { standing() },
             pose = { _ -> Pose.look(P3(0.0, -6.5, 1.55), P3(0.0, 0.0, 1.45)) }),
+
+        Move("crash-zoom", "Crash zoom", "Zoom velocissimo, a schiaffo", Part.OPTICAL,
+            "Uno zoom in avanti velocissimo, di colpo, sul soggetto.",
+            "Uno schiaffo visivo: sottolinea una reazione, una battuta, un dettaglio. È tipico dei film di arti marziali, degli " +
+                "spaghetti western e delle commedie.",
+            Way(Level.MEDIUM, listOf(
+                "Serve uno zoom: gira la ghiera di scatto, o comanda lo zoom dal gimbal alla velocità massima.",
+                "Fermati netto sul soggetto.",
+                "Più facile: fallo in montaggio, ingrandendo di colpo un'immagine 4K.")),
+            Way(Level.EASY, listOf(
+                "Mano sinistra sulla ghiera dello zoom: girala di scatto.",
+                "Camera appoggiata o sul treppiede: lo zoom ingrandisce anche il tremolio.")),
+            listOf("Obiettivo: uno zoom con la ghiera corta, come un 24–70 o un 24–105.",
+                "Fuoco: mettilo sul soggetto alla focale lunga, poi allarga e parti.",
+                "Tempo: 1/50 a 25p: il mosso nello zoom aiuta."),
+            listOf("Uno zoom lento: è un altro effetto.",
+                "Arrivare sfocati."),
+            24.0, blur = true, zoom = { s -> lerp(24.0, 105.0, smooth((s - 0.42) / 0.14)) },
+            extras = square + listOf(house(1.5, 14.0, 5.5, 7.0)),
+            subject = { standing() },
+            pose = { _ -> Pose.look(P3(0.0, -7.0, 1.55), P3(0.0, 0.0, 1.55)) }),
 
         Move("dolly-zoom", "Dolly zoom", "Effetto Vertigo: carrellata e zoom al contrario", Part.OPTICAL,
             "Ti allontani e intanto zoomi: il soggetto resta uguale, lo sfondo si deforma.",
@@ -816,10 +1323,31 @@ object Moves {
                 "Lo «Zoom immagine chiara» della A7 IV aiuta coi fissi."),
             listOf("Il soggetto che cambia grandezza: zoom e passi non vanno insieme.",
                 "Uno sfondo troppo vicino o vuoto: l'effetto non si vede."),
-            24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 70.0, s) },
+            24.0, aperture = 4.0, zoom = { s -> lerp(24.0, 70.0, s) }, also = listOf("Effetto Vertigo", "Vertigo shot"),
             extras = avenue.filter { it.at.y > 2 } + listOf(house(0.0, 13.0, 5.5, 8.0)),
             subject = { standing() },
             pose = { s -> Pose.look(P3(0.0, -2.2 * lerp(24.0, 70.0, s) / 24.0, 1.55), P3(0.0, 0.0, 1.5)) }),
+
+        Move("eye", "Zoom nell'occhio", "Zoom into the eye: dentro lo sguardo", Part.OPTICAL,
+            "Ti avvicini e zoomi fino a riempire l'inquadratura con un occhio.",
+            "Si entra nella testa del personaggio: un ricordo, un pensiero, un passaggio verso un'altra scena. Spesso l'ultima " +
+                "parte, dentro la pupilla, è un effetto digitale.",
+            Way(Level.MEDIUM, listOf(
+                "Push-in lento verso il viso, mentre lo zoom stringe.",
+                "L'ultima parte col macro: un primissimo piano dell'occhio, da attaccare in montaggio.",
+                "Il soggetto deve stare fermissimo.")),
+            Way(Level.MEDIUM, listOf(
+                "Camera sul treppiede col tele, zoom lento verso l'occhio.",
+                "Poi il dettaglio con un obiettivo macro, da vicinissimo.",
+                "Unisci i pezzi in montaggio, magari con una dissolvenza.")),
+            listOf("Obiettivo: un tele (70–200) per il viso e un macro (90 mm) per l'occhio.",
+                "Fuoco: AF-C col riconoscimento dell'occhio della A7 IV.",
+                "Da vicino la profondità di campo è di pochi millimetri: f/5.6–f/8."),
+            listOf("Fuoco sulle ciglia invece che sull'occhio.",
+                "Luce piatta: un riflesso nell'occhio (una luce davanti) lo rende vivo."),
+            35.0, aperture = 5.6, zoom = { s -> 35.0 * Math.pow(300.0 / 35.0, s) }, extras = square,
+            subject = { standing() },
+            pose = { s -> Pose.look(P3(0.0, lerp(-4.5, -0.9, s), 1.613), P3(0.042, 0.0, 1.613)) }),
     )
 
     fun byId(id: String?) = ALL.firstOrNull { it.id == id }
