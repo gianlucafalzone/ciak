@@ -34,6 +34,7 @@ class ShotActivity : CiakActivity() {
     private lateinit var note: EditText
     private lateinit var when_: LinearLayout
     private lateinit var takes: LinearLayout
+    private lateinit var moveHelp: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,7 +98,15 @@ class ShotActivity : CiakActivity() {
         ui.label(how, "Inquadratura")
         ui.choices(how, Choices.framing, shot.framing) { shot = shot.copy(framing = it) }
         ui.label(how, "Movimento")
-        ui.choices(how, Choices.movement, shot.movement) { shot = shot.copy(movement = it) }
+        // una ripresa vecchia può avere un movimento che non c'è più fra le scelte: resta
+        val moves = Choices.movement + listOfNotNull(shot.movement.takeIf { it.isNotEmpty() && it !in Choices.movement })
+        ui.choices(how, moves, shot.movement) {
+            shot = shot.copy(movement = it)
+            renderMoveHelp()
+        }
+        moveHelp = ui.column()
+        how.addView(moveHelp, ui.lp())
+        renderMoveHelp()
         lens = ui.field(how, "Obiettivo", shot.lens, hint = "Es.: 24-70 GM II a 35 mm")
         val known = store.lenses().filter { it != shot.lens }
         if (known.isNotEmpty()) {
@@ -142,6 +151,16 @@ class ShotActivity : CiakActivity() {
             save()
             finish()
         }, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { leftMargin = ui.dp(6) })
+    }
+
+    /** Sotto il movimento scelto: come si fa; se non è fra quelli spiegati, la strada per vederli tutti. */
+    private fun renderMoveHelp() {
+        moveHelp.removeAllViews()
+        val move = Moves.byName(shot.movement)
+        if (move != null) ui.menuRow(moveHelp, "Come si fa: ${move.name}", move.short, R.drawable.ic_moves) { MoveActivity.open(this, move.id) }
+        else ui.menuRow(moveHelp, "Movimenti di ripresa", "Come si fanno, col gimbal e a mano", R.drawable.ic_moves) {
+            startActivity(Intent(this, MovesActivity::class.java))
+        }
     }
 
     /** L'ora: quella scritta o, se c'è la luce, quella calcolata col posto e il giorno. */

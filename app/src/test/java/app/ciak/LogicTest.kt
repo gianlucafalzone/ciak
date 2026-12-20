@@ -16,6 +16,54 @@ import kotlin.math.abs
 
 class LogicTest {
 
+    /** I movimenti: tutti completi, e i disegni fanno quello che dicono. */
+    @Test
+    fun moves() {
+        assertEquals(Moves.ALL.size, Moves.ALL.map { it.id }.toSet().size)
+        for (m in Moves.ALL) {
+            assertTrue(m.id, m.gimbal.steps.isNotEmpty() && m.hand.steps.isNotEmpty() && m.sony.isNotEmpty() && m.mistakes.isNotEmpty())
+            assertTrue(m.name, m.name in Choices.movement)
+        }
+        assertEquals(setOf(Part.AHEAD, Part.SIDE, Part.DEPTH, Part.HEIGHT), Moves.ALL.map { it.part }.toSet())
+        // il giro: fermo, poi parte e arriva piano, poi fermo
+        assertEquals(0.0, Moves.progress(0.05), 0.0)
+        assertEquals(1.0, Moves.progress(0.9), 0.0)
+        assertEquals(0.4, Moves.progress(Moves.cycleAt(0.4)), 0.001)
+        val w = 1600.0
+        val h = 900.0
+        fun shot(m: Move, s: Double, p: P3) = Sight.project(m.pose(s), p, m.mm, w, h)
+        fun subject(m: Move, s: Double, z: Double = 1.35) = m.subject(s).at.let { shot(m, s, P3(it.x, it.y, z)) }!!
+        fun tall(m: Move, s: Double) = subject(m, s, 0.0)[1] - subject(m, s, 1.75)[1]
+        // dietro la fotocamera non si vede
+        assertNull(Sight.project(Pose(P3(0.0, 0.0, 1.5), 0.0), P3(0.0, -2.0, 1.5), 35.0, w, h))
+        // push-in: il soggetto cresce; pull-out: diventa piccolo
+        assertTrue(tall(Moves.byId("push-in")!!, 1.0) > 3 * tall(Moves.byId("push-in")!!, 0.0))
+        assertTrue(tall(Moves.byId("pull-out")!!, 1.0) < tall(Moves.byId("pull-out")!!, 0.0) / 3)
+        // orbit, follow, tracking: il soggetto resta al centro
+        for (id in listOf("orbit", "follow", "lead", "tracking", "parallax"))
+            for (s in listOf(0.0, 0.3, 0.7, 1.0)) assertEquals("$id $s", w / 2, subject(Moves.byId(id)!!, s)[0], w * 0.02)
+        // orbit: alla fine si è tornati al punto di partenza, a metà si è dall'altra parte
+        val orbit = Moves.byId("orbit")!!
+        assertEquals(orbit.pose(0.0).at.y, orbit.pose(1.0).at.y, 0.001)
+        assertTrue(orbit.pose(0.5).at.y > 2)
+        // reveal: all'inizio la colonna copre il soggetto, alla fine no
+        val reveal = Moves.byId("reveal")!!
+        val column = reveal.extras.first { it.kind == Thing.Kind.COLUMN }
+        fun covered(s: Double): Boolean {
+            val pose = reveal.pose(s)
+            val c = Sight.project(pose, column.at + P3(0.0, 0.0, 1.35), reveal.mm, w, h)!!
+            val half = column.width / 2 * Sight.focal(reveal.mm, w) / c[2]
+            return abs(subject(reveal, s)[0] - c[0]) < half
+        }
+        assertTrue(covered(0.0))
+        assertFalse(covered(1.0))
+        // crane: sale e alla fine guarda in giù
+        val crane = Moves.byId("crane")!!
+        assertTrue(crane.pose(1.0).at.z > 2 && crane.pose(0.0).at.z < 0.5 && crane.pose(1.0).pitch < -0.2)
+        // low mode: rasoterra e guarda in su
+        assertTrue(Moves.byId("low")!!.pose(0.5).let { it.at.z < 0.3 && it.pitch > 0 })
+    }
+
     private fun near(expected: String, actual: LocalTime?, minutes: Int = 3) {
         assertNotNull("manca $expected", actual)
         val diff = abs(LocalTime.parse(expected).toSecondOfDay() - actual!!.toSecondOfDay()) / 60

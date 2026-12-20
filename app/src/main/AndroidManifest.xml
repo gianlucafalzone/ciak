@@ -84,6 +84,12 @@
             android:name=".NewsActivity"
             android:exported="false" />
         <activity
+            android:name=".MovesActivity"
+            android:exported="false" />
+        <activity
+            android:name=".MoveActivity"
+            android:exported="false" />
+        <activity
             android:name=".IdeasActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

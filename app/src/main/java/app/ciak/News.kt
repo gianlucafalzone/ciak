@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-20-2", "20 dicembre 2026", "Movimenti di ripresa", listOf(
+            "Nella pagina iniziale c'è la nuova sezione <b>Movimenti di ripresa</b>, divisa in parti: avanti e indietro, di lato e attorno, profondità, in alto e in basso.",
+            "Ci sono push-in, pull-out, follow, lead, tracking, orbit, reveal, parallax, crane e low mode. Ognuno ha un <b>disegno che si muove</b>: sopra la scena dall'alto, con te e il soggetto, sotto quello che vede la Sony con quell'obiettivo.",
+            "Tocca il disegno per fermarlo, trascina di lato per andare avanti e indietro.",
+            "Per ognuno: a cosa serve, come si fa <b>col gimbal</b> o <b>a mano</b> (con la difficoltà), cosa mettere sulla Sony e cosa evitare. Quelli che ti piacciono li segni «Da provare».",
+            "Nella ripresa, il movimento si sceglie fra questi, e sotto c'è «Come si fa».",
+        )),
         Entry("2026-12-20-1", "20 dicembre 2026", "Barra in alto riordinata, tempo senza millesimi", listOf(
             "A schermo intero, in alto a destra: <b>formato</b> in fondo, poi profilo, fps, impostazione di registrazione e tempo. A sinistra batteria, WB, diaframma, ISO e compensazione.",
             "Il tempo di ripresa torna senza i millesimi: ore, minuti e secondi.",

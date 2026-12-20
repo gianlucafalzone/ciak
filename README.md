@@ -128,6 +128,11 @@ Sony (SSH, dal firmware 2.00) non è ancora fatta: va spenta, e col punto di acc
 Sulla A7 IV il menu è Rete › Cnct./Remote Sht. › Remote Shoot Function (Remote Shooting, Pairing, Wi-Fi Direct Info.)
 e Rete › Network Option › Access Authen. Settings. Da provare.
 
+I movimenti di ripresa (push-in, orbit, reveal, crane…) sono una sezione a parte, dalla pagina iniziale e dalla ripresa:
+`Moves` li elenca con le istruzioni col gimbal e a mano, e per il disegno una scena in metri (soggetto, alberi, colonne,
+montagne lontane) con la posa della Sony da 0 a 1. `MoveView` la disegna dall'alto (o di lato, per l'altezza) e come la
+vede l'obiettivo, con la prospettiva vera (`Sight`: 36 mm di sensore, 16:9), e la ripete; si ferma toccandola.
+
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 
 ## Cosa sta dove
@@ -143,6 +148,8 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Sony.kt` | la sessione con la Sony |
 | `SettingsActivity.kt` | le Impostazioni di Ciak e l'aspetto (grandezza delle scritte, tema) di tutte le schermate |
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
+| `Moves.kt` | i movimenti di ripresa (catalogo, istruzioni) e la scena 3D dei disegni (senza Android, nei test) |
+| `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |

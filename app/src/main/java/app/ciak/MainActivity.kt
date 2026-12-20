@@ -94,6 +94,7 @@ class MainActivity : CiakActivity() {
         val body = page.body
 
         sonyCard(body)
+        MovesEntry.card(this, ui, body)
 
         fun create() = ProjectEditor.edit(this, null) { ProjectActivity.open(this, it.id) }
         val head = ui.row()

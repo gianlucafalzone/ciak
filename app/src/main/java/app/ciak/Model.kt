@@ -166,8 +166,8 @@ data class Project(
 /** Le scelte pronte delle riprese (si può sempre scrivere altro). */
 object Choices {
     val framing = listOf("Totale", "Campo medio", "Piano americano", "Primo piano", "Dettaglio", "Soggettiva", "Dall'alto")
-    val movement = listOf("Fisso", "Panoramica", "Inclinazione", "Avanti", "Laterale", "Gimbal che segue", "A mano",
-        "Timelapse", "Iperlapse")
+    /** Quelli spiegati nella sezione dei movimenti hanno lo stesso nome, così dalla ripresa si arriva a come si fa. */
+    val movement = listOf("Fisso", "Panoramica", "Inclinazione") + Moves.ALL.map { it.name } + listOf("Timelapse", "Iperlapse")
     val fps = listOf("24p", "25p", "30p", "50p", "60p", "100p", "120p")
     val profile = listOf("S-Cinetone", "S-Log3", "HLG", "Standard")
     val seconds = listOf(5, 10, 20, 30, 60)
