@@ -691,7 +691,11 @@ class CameraActivity : CiakActivity() {
             contentDescription = "Scatta una foto"
             visibility = View.GONE
         }.also { buttons.addView(it, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.CENTER)) }
-        middle.addView(buttons, LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { leftMargin = ui.dp(12); rightMargin = ui.dp(12) })
+        // sotto il Rec, i preset: più impostazioni con un tocco
+        val recColumn = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        recColumn.addView(buttons, LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
+        recColumn.addView(presetChip(icon = true), LinearLayout.LayoutParams(ui.dp(96), ui.dp(30)).apply { topMargin = ui.dp(8) })
+        middle.addView(recColumn, LinearLayout.LayoutParams(ui.dp(96), ui.wrap).apply { leftMargin = ui.dp(6); rightMargin = ui.dp(6) })
         deckMeter = SoundMeter(this, compact = true).apply { setOnClickListener { switchSound() } }
             .also { middle.addView(it, LinearLayout.LayoutParams(0, ui.dp(54), 1f)) }
         content.addView(middle, ui.lp())
@@ -1256,10 +1260,11 @@ class CameraActivity : CiakActivity() {
         side.addView(infoEye, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { topMargin = ui.dp(10) })
         space()
         monitorRec = recButton(white).also { side.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68))) }
+        val preset = presetChip(icon = false).also { side.addView(it, LinearLayout.LayoutParams(ui.match, ui.dp(32)).apply { topMargin = ui.dp(12) }) }
         space()
         val power = ui.iconButton(R.drawable.ic_power, white, glass) { toggleVideo() }.apply { contentDescription = "Accendi o spegni il video" }
         side.addView(power)
-        sideExtras = listOf(exit, power)
+        sideExtras = listOf(exit, preset, power)
         root.addView(side, LinearLayout.LayoutParams(ui.dp(92), ui.match))
 
         // i comandi non finiscono sotto il foro della fotocamera del telefono
@@ -2116,6 +2121,162 @@ class CameraActivity : CiakActivity() {
     private fun recording(s: Sony) = if (s.protocol >= 300) s.prop(0xD197)?.value == 2L else recGuess
 
     private fun recButton(ring: Int) = RecButton(this, ui.color(R.color.rec), ring).apply { setOnClickListener { toggleRec() } }
+
+    // ---- i preset: più impostazioni della fotocamera con un tocco
+
+    /** Il pulsante dei preset, sotto il Rec. */
+    private fun presetChip(icon: Boolean) = ui.chip("Preset", ui.color(R.color.on_header), 0xFF141B27.toInt()) { presets() }.apply {
+        gravity = Gravity.CENTER
+        setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ui.color(R.color.ripple)),
+            ui.square(0xFF141B27.toInt(), 0xFF2A3546.toInt()), null)
+        if (icon) lead(this, R.drawable.ic_tune, ui.color(R.color.on_header), 15, 5)
+        contentDescription = "Preset: più impostazioni della fotocamera con un tocco"
+    }
+
+    /** L'elenco dei preset: un tocco li manda alla fotocamera, tenendo premuto si cambiano. */
+    private fun presets() {
+        val s = sony ?: return
+        val list = Presets.load(Store.get(this).prefs)
+        val box = ui.column().apply { setPadding(ui.dp(22), ui.dp(4), ui.dp(22), ui.dp(4)) }
+        lateinit var dialog: AlertDialog
+        box.addView(ui.text("Tocca un preset: le impostazioni vanno alla fotocamera tutte insieme. Tienilo premuto per cambiarlo o toglierlo.",
+            13f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+        if (list.isEmpty()) box.addView(ui.text("Nessun preset: salva le impostazioni di adesso.", 14f, ui.color(R.color.muted)), ui.lp(top = 8, bottom = 8))
+        list.forEachIndexed { i, preset ->
+            if (i > 0) ui.divider(box)
+            val row = ui.column().apply { setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10)) }
+            row.addView(ui.medium(ui.text(preset.name, 15.5f)), ui.lp())
+            row.addView(ui.text(preset.summary(), 12.5f, ui.color(R.color.muted)), ui.lp(top = 2))
+            ui.touchable(row, 6)
+            row.setOnClickListener { dialog.dismiss(); applyPreset(s, preset) }
+            row.setOnLongClickListener { dialog.dismiss(); editPreset(s, i); true }
+            box.addView(row, ui.lp())
+        }
+        box.addView(ui.soft("Salva le impostazioni di adesso") { dialog.dismiss(); newPreset(s) }, ui.lp(top = 12, bottom = 8))
+        dialog = AlertDialog.Builder(this).setTitle("Preset")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Chiudi", null).show()
+    }
+
+    private fun editPreset(s: Sony, index: Int) {
+        val prefs = Store.get(this).prefs
+        val list = Presets.load(prefs)
+        val preset = list.getOrNull(index) ?: return
+        AlertDialog.Builder(this).setTitle(preset.name)
+            .setItems(arrayOf("Aggiorna con le impostazioni di adesso", "Rinomina", "Elimina")) { _, which ->
+                when (which) {
+                    0 -> newPreset(s, index)
+                    1 -> namePreset(preset.name) { name -> Presets.save(prefs, list.toMutableList().apply { set(index, Preset(name, preset.values)) }) }
+                    else -> {
+                        Presets.save(prefs, list.filterIndexed { i, _ -> i != index })
+                        Toast.makeText(this, "Preset «${preset.name}» tolto", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.setNegativeButton("Annulla", null).show()
+    }
+
+    /** Si sceglie cosa mettere nel preset, coi valori di adesso; poi il nome. [replace]: quello da aggiornare. */
+    private fun newPreset(s: Sony, replace: Int? = null) {
+        val prefs = Store.get(this).prefs
+        val old = replace?.let { Presets.load(prefs).getOrNull(it) }
+        fun now(code: Int) = s.prop(code) ?: if (code == Presets.FPS) s.prop(0xD0D0) else null
+        val codes = Presets.ORDER.filter { now(it) != null }
+        if (codes.isEmpty()) {
+            Toast.makeText(this, "La fotocamera non dà ancora le impostazioni: riprova fra un attimo.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = codes.map { "${Presets.names[it]}: ${Presets.full(it, now(it)!!.value)}" } + "Registrazione: sempre la più alta che c'è"
+        val oldCodes = old?.values?.map { it.first }?.toSet()
+        val oldHighest = old?.values?.any { it.first == Ptp.RECORDING && it.second == Presets.MAX }
+        val checked = BooleanArray(labels.size) { i ->
+            if (i < codes.size) {
+                val code = codes[i]
+                if (oldCodes != null) code in oldCodes && !(code == Ptp.RECORDING && oldHighest == true)
+                else code in Presets.USUAL && code != Ptp.RECORDING
+            } else oldHighest ?: (Ptp.RECORDING in codes)
+        }
+        AlertDialog.Builder(this).setTitle("Cosa mettere nel preset")
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Avanti") { _, _ ->
+                val chosen = codes.filterIndexed { i, _ -> checked[i] }.toSet()
+                val made = Presets.capture("", s.props, chosen, checked.last())
+                if (made.values.isEmpty()) {
+                    Toast.makeText(this, "Non hai scelto niente.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                namePreset(old?.name ?: Presets.suggestedName(made.values)) { name ->
+                    val list = Presets.load(prefs).toMutableList()
+                    val preset = Preset(name, made.values)
+                    if (replace != null && replace < list.size) list[replace] = preset else list += preset
+                    Presets.save(prefs, list)
+                    Toast.makeText(this, "Preset «$name» salvato", Toast.LENGTH_SHORT).show()
+                }
+            }.setNegativeButton("Annulla", null).show()
+    }
+
+    private fun namePreset(start: String, done: (String) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            setText(start)
+            setSelection(text.length)
+            isSingleLine = true
+        }
+        val frame = FrameLayout(this).apply { setPadding(ui.dp(22), ui.dp(4), ui.dp(22), 0); addView(input) }
+        AlertDialog.Builder(this).setTitle("Nome del preset").setView(frame)
+            .setPositiveButton("Salva") { _, _ -> done(input.text.toString().trim().ifEmpty { start }) }
+            .setNegativeButton("Annulla", null).show()
+    }
+
+    /**
+     * Manda il preset alla fotocamera, un'impostazione alla volta nell'ordine giusto: si rilegge prima di ognuna, perché
+     * le scelte cambiano (la registrazione dipende da formato e fotogrammi). Alla fine si controlla cosa ha preso davvero.
+     */
+    private fun applyPreset(s: Sony, preset: Preset) {
+        if (recording(s)) {
+            Toast.makeText(this, "Mentre registri la fotocamera non cambia formato e fotogrammi: ferma prima.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Metto «${preset.name}»…", Toast.LENGTH_SHORT).show()
+        work {
+            val problems = ArrayList<String>()
+            val sent = ArrayList<Triple<Int, String, Long>>()
+            for ((asked, value) in Presets.sorted(preset.values)) {
+                s.readProps()
+                val code = if (asked == Presets.FPS && s.prop(asked) == null) 0xD0D0 else asked
+                val name = Presets.names[asked] ?: Ptp.hex(asked)
+                val p = s.prop(code)
+                val target = p?.let { Presets.resolve(it, value) }
+                when {
+                    p == null -> problems += "$name: questa fotocamera non lo dà"
+                    automatic(s, code) -> problems += "$name: in questo modo lo decide la fotocamera"
+                    !p.writable || !p.enabled -> problems += "$name: adesso non si può cambiare"
+                    target == null -> problems += "$name: ${Presets.full(asked, value)} non c'è fra le scelte"
+                    else -> {
+                        sent += Triple(code, name, target)
+                        if (p.value != target) {
+                            val answer = s.set(p, target)
+                            if (answer != Ptp.OK) problems += "$name: la fotocamera risponde ${Ptp.hex(answer)}"
+                            Thread.sleep(150)
+                        }
+                    }
+                }
+            }
+            Thread.sleep(300)
+            s.readProps()
+            for ((code, name, target) in sent) {
+                val now = s.prop(code) ?: continue
+                if (now.value != target && problems.none { it.startsWith("$name:") }) problems += "$name: è rimasto ${Ptp.format(now)}"
+            }
+            main.post {
+                if (sony !== s) return@post
+                lastReport = s.report()
+                renderLive()
+                if (problems.isEmpty()) Toast.makeText(this, "«${preset.name}»: fatto", Toast.LENGTH_SHORT).show()
+                else AlertDialog.Builder(this).setTitle("«${preset.name}»: fatto in parte")
+                    .setMessage(problems.joinToString("\n")).setPositiveButton("Ok", null).show()
+            }
+        }
+    }
 
     /** Avvia la registrazione, o la ferma se sta registrando; poi si rilegge per vedere se l'ha fatto davvero. */
     private fun toggleRec(stop: Boolean = false) {

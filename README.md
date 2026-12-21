@@ -28,6 +28,12 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   vivo quello che la fotocamera inquadra (solo col cavo). In «MTP» legge le clip. Il
   «Rapporto per Claude» dice cosa ha risposto la fotocamera (senza il numero di serie): va mandato per far
   funzionare meglio il collegamento. Quando si collega la Sony, Android propone di aprire Ciak.
+- **Preset**: il pulsante sotto il Rec (in verticale e a schermo intero) manda alla Sony più impostazioni insieme
+  (profilo, formato, fotogrammi, registrazione, tempo, ISO e altre). Vanno una alla volta in un ordine fisso
+  (`Presets.ORDER`): il profilo prima dell'ISO, formato e fotogrammi prima della registrazione. Prima di ognuna si
+  rileggono le scelte; «la registrazione più alta» si sceglie fra quelle che restano. Alla fine si rilegge e si dice
+  cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
+  XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
 - **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare su WhatsApp, link per un altro telefono.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
@@ -171,6 +177,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
 | `Moves.kt` | i movimenti di ripresa (catalogo, istruzioni) e la scena 3D dei disegni (senza Android, nei test) |
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
+| `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |
 | `*Activity.kt` | le schermate |
 | `Ui.kt`, `Rows.kt` | i mattoni delle schermate (gli stessi di Viaggi) |

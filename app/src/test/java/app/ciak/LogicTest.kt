@@ -16,6 +16,23 @@ import kotlin.math.abs
 
 class LogicTest {
 
+    /** I preset: la registrazione più alta, gli ISO col segno dell'S-Log3, il riassunto, il salvataggio. */
+    @Test
+    fun presets() {
+        assertEquals(0x34L, Presets.best(listOf(0x3CL, 0x34L, 0x38L)))
+        val iso = Ptp.Prop(0xD21E, 6, true, true, 0x10000320, choices = listOf(0x10000320L, 0x10000640L))
+        assertEquals(0x10000640L, Presets.resolve(iso, 1600L))
+        assertNull(Presets.resolve(Ptp.Prop(0xD241, 2, true, true, 8, choices = listOf(8L, 9L)), 0xBL))
+        assertEquals("PP8 S-Log3 · XAVC S 4K · 25p · Registr. massima · 1/50 · ISO 800", Presets.FIRST.summary())
+        val props = listOf(Ptp.Prop(0xD21E, 6, true, true, 800), Ptp.Prop(0xD0D0, 2, true, true, 6), Ptp.Prop(Ptp.RECORDING, 4, true, true, 0x38))
+        val made = Presets.capture("x", props, setOf(0xD21E, Presets.FPS, Ptp.RECORDING), highest = true)
+        assertEquals(listOf(Presets.FPS to 6L, Ptp.RECORDING to Presets.MAX, 0xD21E to 800L), made.values)
+        assertEquals("25p", Presets.suggestedName(made.values))
+        val back = Preset.parse(JSONObject(Presets.FIRST.toJson().toString()))
+        assertEquals(Presets.FIRST.name, back.name)
+        assertEquals(Presets.FIRST.values, back.values)
+    }
+
     /** I movimenti: tutti completi, e i disegni fanno quello che dicono. */
     @Test
     fun moves() {
