@@ -144,7 +144,10 @@ sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calc
 Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul terreno con una matrice prospettica
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
-sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Sopra, una grana leggera;
+sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le persone hanno le giunture
+in 3D (`person`): braccia e gambe sono tubi che si assottigliano (`tube`), la testa (`head`) è una mesh di facce
+piccole, pelle sotto e capelli sopra divisi lungo l'attaccatura (`HAIRLINE`), disegnate dalla più lontana, con
+orecchie, occhi, naso e bocca messi sulla superficie: girandoci attorno cambia senza scatti. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
 col drone l'elenco mostra solo i movimenti che col drone si fanno. In `MoveNotes` ci sono il modo col drone di ognuno, quelli
 che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scaletta (taglio, angolazione, movimento, ottica,

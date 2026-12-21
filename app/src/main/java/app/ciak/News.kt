@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-4", "21 dicembre 2026", "Movimenti: l'omino più vero", listOf(
+            "Le braccia scendono lungo il corpo, col gomito appena piegato e le mani a metà coscia; la maglietta ha le maniche corte e le spalle scendono dal collo.",
+            "La testa è in 3D: girandoci attorno si vede piano piano il viso, il profilo col naso e l'orecchio, la nuca coi capelli, senza scatti.",
+            "I capelli seguono l'attaccatura vera: la fronte, le basette, sopra le orecchie e giù fino alla nuca, con le ciocche."
+        )),
         Entry("2026-12-21-3", "21 dicembre 2026", "Preset: più impostazioni con un tocco", listOf(
             "Sotto il Rec c'è «Preset», in verticale e a schermo intero: tocca un preset e la Sony cambia tutte le sue impostazioni insieme.",
             "C'è già quello di esempio: PP8 S-Log3, XAVC S 4K, 25p, la registrazione più alta che c'è, 1/50, ISO 800.",
