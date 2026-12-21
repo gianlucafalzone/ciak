@@ -421,6 +421,46 @@ class Ui(val activity: Activity) {
         return row
     }
 
+    /** Il titolo di un gruppo di riquadri: maiuscolo, piccolo e spaziato. */
+    fun caption(parent: LinearLayout, value: String, top: Int = 0) {
+        parent.addView(text(value.uppercase(), 10f, color(R.color.muted), bold = true).apply { letterSpacing = 0.12f }, lp(top = top, bottom = 6))
+    }
+
+    /**
+     * Una scelta a riquadri squadrati, [columns] per riga, larghi uguali: scritte in maiuscolo piccolo, il bordo azzurro
+     * su quello scelto. Più ordinata dei bottoni tondi, anche con le etichette lunghe (la scritta si stringe se serve).
+     */
+    fun tiles(parent: LinearLayout, options: List<String>, selected: String, columns: Int, onPick: (String) -> Unit) {
+        options.chunked(columns).forEachIndexed { r, line ->
+            val row = row()
+            for (c in 0 until columns) {
+                val o = line.getOrNull(c)
+                val params = LinearLayout.LayoutParams(0, dp(36), 1f).apply { if (c > 0) leftMargin = dp(6) }
+                if (o == null) { row.addView(View(activity), params); continue }
+                val on = o == selected
+                row.addView(text(o.uppercase(), 11f, color(if (on) R.color.accent_text else R.color.ink), bold = true).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    letterSpacing = 0.08f
+                    setPadding(dp(4), 0, dp(4), 0)
+                    setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                    val base = GradientDrawable().apply {
+                        cornerRadius = dpf(3f)
+                        setColor(color(if (on) R.color.glow else R.color.bg))
+                        setStroke(dp(1), color(if (on) R.color.primary else R.color.line))
+                    }
+                    background = RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), base, null)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = o
+                    isSelected = on
+                    setOnClickListener { if (!on) onPick(o) }
+                }, params)
+            }
+            parent.addView(row, lp(top = if (r > 0) 6 else 0))
+        }
+    }
+
     /** Un'etichetta piccola sopra una scelta o un campo. */
     fun label(parent: LinearLayout, value: String) {
         parent.addView(text(value, 12.5f, color(R.color.muted)), lp(top = 12, bottom = 6))

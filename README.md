@@ -145,7 +145,7 @@ che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scalett
 durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboard, con cosa si abbina e in quali film vederlo.
 Ogni movimento dice anche per cosa va bene (`Subject`: persona ferma, persona che si muove, oggetto o monumento, mezzo
 in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.subject`).
-La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco.
+La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.

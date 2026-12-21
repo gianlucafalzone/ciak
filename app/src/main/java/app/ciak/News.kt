@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-1", "21 dicembre 2026", "Movimenti: «Tutti» e i riquadri squadrati", listOf(
+            "In «Come riprendi» c'è anche «Tutti»: l'elenco mostra tutti i movimenti e, per ognuno, la difficoltà col gimbal, a mano e col drone insieme («–» dove non si fa).",
+            "I filtri non sono più pulsanti tondi ma riquadri squadrati, con le scritte in maiuscolo piccolo e il bordo azzurro su quello scelto, come nei menu delle cineprese.",
+            "Anche la scelta col gimbal, a mano o col drone nella pagina di un movimento usa gli stessi riquadri."
+        )),
         Entry("2026-12-20-11", "20 dicembre 2026", "Movimenti: i preferiti, e i filtri in ordine", listOf(
             "Al posto delle stelle da 1 a 3 c'è una stella sola: i preferiti. All'inizio non ce n'è nessuno, li scegli tu.",
             "Nella pagina di un movimento tocca la stella in alto a destra; i preferiti compaiono in cima all'elenco, in «★ Preferiti», con la stella accanto al nome.",

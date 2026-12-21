@@ -1,10 +1,10 @@
 package app.ciak
 
 /** Come porti la camera: col gimbal, a mano o col drone. */
-enum class Rig(val label: String, val with: String) {
-    GIMBAL("Col gimbal", "col gimbal"),
-    HAND("A mano", "a mano"),
-    DRONE("Col drone", "col drone"),
+enum class Rig(val label: String, val with: String, val short: String) {
+    GIMBAL("Col gimbal", "col gimbal", "Gimbal"),
+    HAND("A mano", "a mano", "Mano"),
+    DRONE("Col drone", "col drone", "Drone"),
 }
 
 /**

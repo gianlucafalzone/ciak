@@ -44,8 +44,12 @@ object MovePrefs {
     private const val MODE = "movimentiModo"
     private const val WANT = "movimentiDaProvare"
 
-    fun rig(store: Store) = when (store.prefs.getString(MODE, "gimbal")) { "mano" -> Rig.HAND; "drone" -> Rig.DRONE; else -> Rig.GIMBAL }
-    fun setRig(store: Store, rig: Rig) = store.prefs.edit().putString(MODE, when (rig) { Rig.HAND -> "mano"; Rig.DRONE -> "drone"; Rig.GIMBAL -> "gimbal" }).apply()
+    /** Come riprendi, il filtro dell'elenco: null vuol dire tutti (gimbal, mano e drone insieme). */
+    fun listRig(store: Store): Rig? = when (store.prefs.getString(MODE, "gimbal")) { "tutti" -> null; "mano" -> Rig.HAND; "drone" -> Rig.DRONE; else -> Rig.GIMBAL }
+    fun setListRig(store: Store, rig: Rig?) = store.prefs.edit().putString(MODE, when (rig) { null -> "tutti"; Rig.HAND -> "mano"; Rig.DRONE -> "drone"; Rig.GIMBAL -> "gimbal" }).apply()
+    fun rig(store: Store) = listRig(store) ?: Rig.GIMBAL
+    /** Il modo scelto in un movimento diventa il filtro dell'elenco, se non è su «Tutti». */
+    fun setRig(store: Store, rig: Rig) { if (listRig(store) != null) setListRig(store, rig) }
     fun gimbal(store: Store) = rig(store) == Rig.GIMBAL
 
     /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
@@ -94,20 +98,20 @@ class MovesActivity : CiakActivity() {
     private fun render() {
         val body = page.body
         body.removeAllViews()
-        val rig = MovePrefs.rig(store)
+        val rig = MovePrefs.listRig(store)
         val subject = MovePrefs.subject(store)
         val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
 
-        // i filtri, in ordine: come riprendi, cosa riprendi
+        // i filtri, in ordine: come riprendi, cosa riprendi; riquadri squadrati, larghi uguali
         val filters = ui.card(body)
-        filters.addView(ui.text("Come riprendi", 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
-        grid(filters, Rig.entries.map { it.label }, rig.label, 3) { label ->
-            MovePrefs.setRig(store, Rig.entries.first { it.label == label })
+        ui.caption(filters, "Come riprendi")
+        ui.tiles(filters, listOf(ALL_RIGS) + Rig.entries.map { it.short }, rig?.short ?: ALL_RIGS, 4) { label ->
+            MovePrefs.setListRig(store, Rig.entries.firstOrNull { it.short == label })
             render()
         }
-        filters.addView(ui.text("Cosa riprendi", 12.5f, ui.color(R.color.muted)), ui.lp(top = 10, bottom = 6))
-        grid(filters, listOf(ALL) + Subject.entries.map { it.short }, subject?.short ?: ALL, 2) { label ->
-            MovePrefs.setSubject(store, Subject.entries.firstOrNull { it.short == label })
+        ui.caption(filters, "Cosa riprendi", top = 12)
+        ui.tiles(filters, listOf(ALL) + Subject.entries.map { tag(it) }, subject?.let { tag(it) } ?: ALL, 3) { label ->
+            MovePrefs.setSubject(store, Subject.entries.firstOrNull { tag(it) == label })
             render()
         }
         if (rig == Rig.DRONE || subject != null)
@@ -134,7 +138,24 @@ class MovesActivity : CiakActivity() {
         }
     }
 
-    private fun row(parent: LinearLayout, m: Move, rig: Rig, divider: Boolean) {
+    /** Il nome corto di cosa riprendi, che sta in un riquadro. */
+    private fun tag(s: Subject) = when (s) { Subject.OBJECT -> "Oggetto"; Subject.VEHICLE -> "Mezzo"; else -> s.short }
+
+    /** Con «Tutti»: la difficoltà col gimbal, a mano e col drone, una dopo l'altra; «–» dove non si fa. */
+    private fun allLevels(m: Move): CharSequence = android.text.SpannableStringBuilder().apply {
+        Rig.entries.forEachIndexed { i, r ->
+            if (i > 0) append(" · ")
+            append("${r.short}\u00A0")
+            val way = m.way(r)?.takeIf { !m.needsDrone || r == Rig.DRONE }
+            val start = length
+            append(way?.level?.label ?: "–")
+            if (i < Rig.entries.size - 1) append("\u00A0")
+            setSpan(android.text.style.ForegroundColorSpan(way?.let { levelColor(ui, it.level) } ?: ui.color(R.color.muted)), start, length, 0)
+            if (way != null) setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, 0)
+        }
+    }
+
+    private fun row(parent: LinearLayout, m: Move, rig: Rig?, divider: Boolean) {
         if (divider) parent.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1).apply { leftMargin = ui.dp(124) })
         val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10)) }
         row.addView(MoveView.thumb(this, m, 12, rig == Rig.HAND), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
@@ -145,8 +166,9 @@ class MovesActivity : CiakActivity() {
             title.addView(ui.text("★", 15f, ui.color(R.color.accent_text)), LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(6) })
         texts.addView(title, ui.lp())
         texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
-        val way = m.way(rig)
-        val label = if (m.needsDrone && rig != Rig.DRONE) ui.text("Serve il drone", 12.5f, ui.color(R.color.accent_text), bold = true)
+        val way = rig?.let { m.way(it) }
+        val label = if (rig == null) ui.text("", 12.5f, ui.color(R.color.muted)).apply { text = allLevels(m) }
+            else if (m.needsDrone && rig != Rig.DRONE) ui.text("Serve il drone", 12.5f, ui.color(R.color.accent_text), bold = true)
             else ui.text("${rig.label}: ${way?.level?.label ?: "non si fa"}", 12.5f, way?.let { levelColor(ui, it.level) } ?: ui.color(R.color.muted), bold = true)
         texts.addView(label, ui.lp(top = 3))
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
@@ -159,29 +181,9 @@ class MovesActivity : CiakActivity() {
         parent.addView(row, ui.lp())
     }
 
-    /** Una scelta su più righe, [columns] per riga, tutte larghe uguali: ordinata anche con le etichette lunghe. */
-    private fun grid(parent: LinearLayout, options: List<String>, selected: String, columns: Int, onPick: (String) -> Unit) {
-        options.chunked(columns).forEachIndexed { r, line ->
-            val row = ui.row()
-            for (c in 0 until columns) {
-                val o = line.getOrNull(c)
-                val params = LinearLayout.LayoutParams(0, ui.dp(36), 1f).apply { if (c > 0) leftMargin = ui.dp(8) }
-                if (o == null) { row.addView(View(this), params); continue }
-                val on = o == selected
-                row.addView(ui.chip(o, ui.color(if (on) R.color.on_primary else R.color.ink), ui.color(if (on) R.color.primary else R.color.selected)) {
-                    if (!on) onPick(o)
-                }.apply {
-                    gravity = android.view.Gravity.CENTER
-                    maxLines = 1
-                    setPadding(ui.dp(6), 0, ui.dp(6), 0)
-                }, params)
-            }
-            parent.addView(row, ui.lp(top = if (r > 0) 8 else 0))
-        }
-    }
-
     companion object {
         private const val ALL = "Tutto"
+        private const val ALL_RIGS = "Tutti"
         fun levelColor(ui: Ui, level: Level) = ui.color(when (level) {
             Level.EASY -> R.color.ok
             Level.MEDIUM -> R.color.accent_text
@@ -261,12 +263,20 @@ class MoveActivity : CiakActivity() {
         subjects(body)
 
         val card = ui.card(body, "Come si fa")
-        ui.choices(card, Rig.entries.filter { move.way(it) != null }.map { it.label }, rig.label, optional = false) { label ->
-            rig = Rig.entries.first { it.label == label }
-            MovePrefs.setRig(store, rig)
-            view.handheld = rig == Rig.HAND
-            renderHow()
+        val rigs = Rig.entries.filter { move.way(it) != null }
+        val pick = ui.column()
+        card.addView(pick, ui.lp(bottom = 12))
+        fun renderPick() {
+            pick.removeAllViews()
+            ui.tiles(pick, rigs.map { it.label }, rig.label, rigs.size) { label ->
+                rig = Rig.entries.first { it.label == label }
+                MovePrefs.setRig(store, rig)
+                view.handheld = rig == Rig.HAND
+                renderPick()
+                renderHow()
+            }
         }
+        renderPick()
         how = ui.column()
         card.addView(how, ui.lp())
         renderHow()
