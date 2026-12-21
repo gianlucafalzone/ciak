@@ -652,7 +652,7 @@ class CameraActivity : CiakActivity() {
         left.addView(ui.chip("Esci", white, ui.color(R.color.on_header_chip)) { leave() }.apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(11), ui.dp(10), ui.dp(15), ui.dp(10))
-            background = ui.rounded(ui.color(R.color.on_header_chip), 20)
+            background = ui.square(ui.color(R.color.on_header_chip))
             lead(this, R.drawable.ic_close, white, 16, 5)
             contentDescription = if (trying) "Esci dalla prova" else "Esci e scollega la fotocamera"
         }, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL))
@@ -1210,9 +1210,10 @@ class CameraActivity : CiakActivity() {
     /** Il pulsante per passare da verticale a orizzontale e ritorno: in alto a destra in tutte e due. */
     private fun turnChip(says: String, tap: () -> Unit) = ui.chip("Gira", ui.color(R.color.on_primary), ui.color(R.color.primary), tap).apply {
         gravity = Gravity.CENTER
-        setPadding(ui.dp(13), ui.dp(10), ui.dp(15), ui.dp(10))
-        background = ui.rounded(ui.color(R.color.primary), 20)
-        lead(this, R.drawable.ic_rotate, ui.color(R.color.on_primary), 18, 6)
+        setPadding(ui.dp(8), ui.dp(10), ui.dp(10), ui.dp(10))
+        letterSpacing = 0.04f
+        background = ui.square(ui.color(R.color.primary))
+        lead(this, R.drawable.ic_rotate, ui.color(R.color.on_primary), 18, 5)
         contentDescription = says
     }
 
@@ -1613,7 +1614,7 @@ class CameraActivity : CiakActivity() {
             val spoken = "${Ptp.propNames[code]}: ${if (p == null) "la fotocamera non lo dà" else text}"
             deckSwitch[code]?.let { pill ->
                 val ink = ui.color(if (on) R.color.accent else if (free) R.color.on_header else R.color.on_header_muted)
-                pill.view.background = ui.rounded(if (on) 0x333DA9FF else 0xFF141B27.toInt(), 10)
+                pill.view.background = ui.square(if (on) 0x333DA9FF else 0xFF141B27.toInt(), if (on) ui.color(R.color.primary) else 0xFF2A3546.toInt())
                 pill.icon.imageTintList = android.content.res.ColorStateList.valueOf(ink)
                 pill.name.setTextColor(ink)
                 pill.value.setTextColor(if (on) ink else ui.color(R.color.on_header_muted))

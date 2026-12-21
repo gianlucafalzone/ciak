@@ -44,8 +44,10 @@ class Flap(private val activity: Activity, private val ui: Ui, private val ancho
                 contentDescription = "$title: ${option.label}"
                 if (option.dot == null) {
                     text = option.label
-                    textSize = 12.5f
+                    textSize = 11.5f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    isAllCaps = true
+                    letterSpacing = 0.08f
                     maxLines = 1
                     minWidth = ui.dp(46)
                     setPadding(ui.dp(12), 0, ui.dp(12), 0)
@@ -75,13 +77,13 @@ class Flap(private val activity: Activity, private val ui: Ui, private val ancho
                 val on = i == at
                 chip.isSelected = on
                 val dot = options[i].dot
-                chip.background = if (dot == null) ui.rounded(ui.color(if (on) R.color.primary else R.color.on_header).let { if (on) it else 0xFF26334A.toInt() }, 17)
+                chip.background = if (dot == null) ui.square(if (on) 0x333DA9FF else 0xFF0C1119.toInt(), if (on) ui.color(R.color.primary) else 0xFF2A3546.toInt())
                     else GradientDrawable().apply {
                         setColor(dot)
-                        cornerRadius = ui.dp(17).toFloat()
+                        cornerRadius = ui.dpf(3f)
                         setStroke(ui.dp(if (on) 3 else 8), if (on) 0xFFFFFFFF.toInt() else 0xFF26334A.toInt())
                     }
-                if (dot == null) chip.setTextColor(ColorStateList.valueOf(ui.color(if (on) R.color.on_primary else R.color.on_header)))
+                if (dot == null) chip.setTextColor(ColorStateList.valueOf(if (on) 0xFF5CBBFF.toInt() else ui.color(R.color.on_header)))
             }
         }
         // la scelta fatta si vede intera anche se è in fondo alla fila, con un po' di quella accanto

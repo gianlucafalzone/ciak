@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-2", "21 dicembre 2026", "Tutta l'app coi pulsanti squadrati", listOf(
+            "I pulsanti tondi non ci sono più: in tutta l'app le scelte sono riquadri quasi a spigolo, con le scritte in maiuscolo piccolo e il bordo azzurro su quella scelta.",
+            "Così anche i pulsanti grandi («Collega», «Salva», «Aggiungi»), le etichette («Adesso», «Nuova»), «Esci» e «Gira» sul video e le scelte nel pannello del video dal vivo."
+        )),
         Entry("2026-12-21-1", "21 dicembre 2026", "Movimenti: «Tutti» e i riquadri squadrati", listOf(
             "In «Come riprendi» c'è anche «Tutti»: l'elenco mostra tutti i movimenti e, per ognuno, la difficoltà col gimbal, a mano e col drone insieme («–» dove non si fa).",
             "I filtri non sono più pulsanti tondi ma riquadri squadrati, con le scritte in maiuscolo piccolo e il bordo azzurro su quello scelto, come nei menu delle cineprese.",

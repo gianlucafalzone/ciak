@@ -130,10 +130,31 @@ class Ui(val activity: Activity) {
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         }
 
-    /** Un'etichetta tonda cliccabile (le categorie). */
-    fun chip(label: String, fg: Int, bg: Int, onClick: () -> Unit): TextView = text(label, 13f, fg, bold = true).apply {
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = rounded(bg, 16)
+    /** La forma dei pulsanti: un riquadro quasi a spigolo, col bordo se serve. */
+    fun square(bg: Int, stroke: Int? = null, radius: Float = 3f): GradientDrawable = GradientDrawable().apply {
+        setColor(bg)
+        cornerRadius = dpf(radius)
+        stroke?.let { setStroke(dp(1), it) }
+    }
+
+    /** Le scritte dei pulsanti: maiuscolo piccolo e spaziato (il testo resta com'è, cambia solo come si vede). */
+    fun caps(view: TextView, spacing: Float = 0.08f): TextView = view.apply {
+        isAllCaps = true
+        letterSpacing = spacing
+    }
+
+    /** Un riquadro scelto (bordo azzurro, scritta azzurra) o no (bordo sottile): come nei menu delle cineprese. */
+    fun paintTile(view: TextView, on: Boolean) {
+        view.setTextColor(color(if (on) R.color.accent_text else R.color.ink))
+        view.background = RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)),
+            square(color(if (on) R.color.glow else R.color.bg), color(if (on) R.color.primary else R.color.line)), null)
+        view.isSelected = on
+    }
+
+    /** Un pulsante piccolo a riquadro (le categorie, le azioni veloci). */
+    fun chip(label: String, fg: Int, bg: Int, onClick: () -> Unit): TextView = caps(text(label, 11.5f, fg, bold = true)).apply {
+        setPadding(dp(12), dp(9), dp(12), dp(9))
+        background = square(bg)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         setOnClickListener { onClick() }
@@ -256,9 +277,9 @@ class Ui(val activity: Activity) {
     fun menuGap(parent: LinearLayout) = parent.addView(View(activity), lp(height = dp(10)))
 
     /** Un'etichetta piena («Nuova»). */
-    fun pill(label: String, bg: Int, fg: Int): TextView = text(label, 12f, fg, bold = true).apply {
-        setPadding(dp(10), dp(3), dp(10), dp(3))
-        background = rounded(bg, 12)
+    fun pill(label: String, bg: Int, fg: Int): TextView = caps(text(label, 10.5f, fg, bold = true)).apply {
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+        background = square(bg)
     }
 
     /** Il pulsante pieno di una scheda («Salva», «Scarica»). */
@@ -267,10 +288,10 @@ class Ui(val activity: Activity) {
     /** Il pulsante meno importante: stessa forma, senza colore. */
     fun soft(label: String, onClick: () -> Unit): TextView = pillButton(label, color(R.color.ink), color(R.color.selected), onClick)
 
-    fun pillButton(label: String, fg: Int, bg: Int, onClick: () -> Unit): TextView = text(label, 15f, fg, bold = true).apply {
+    fun pillButton(label: String, fg: Int, bg: Int, onClick: () -> Unit): TextView = caps(text(label, 13f, fg, bold = true), 0.06f).apply {
         gravity = Gravity.CENTER
-        setPadding(dp(18), dp(13), dp(18), dp(13))
-        background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(bg, 24), rounded(0xFFFFFFFF.toInt(), 24))
+        setPadding(dp(18), dp(14), dp(18), dp(14))
+        background = RippleDrawable(ColorStateList.valueOf(0x33000000), square(bg, radius = 4f), square(0xFFFFFFFF.toInt(), radius = 4f))
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -423,7 +444,7 @@ class Ui(val activity: Activity) {
 
     /** Il titolo di un gruppo di riquadri: maiuscolo, piccolo e spaziato. */
     fun caption(parent: LinearLayout, value: String, top: Int = 0) {
-        parent.addView(text(value.uppercase(), 10f, color(R.color.muted), bold = true).apply { letterSpacing = 0.12f }, lp(top = top, bottom = 6))
+        parent.addView(caps(text(value, 10f, color(R.color.muted), bold = true), 0.12f), lp(top = top, bottom = 6))
     }
 
     /**
@@ -438,22 +459,15 @@ class Ui(val activity: Activity) {
                 val params = LinearLayout.LayoutParams(0, dp(36), 1f).apply { if (c > 0) leftMargin = dp(6) }
                 if (o == null) { row.addView(View(activity), params); continue }
                 val on = o == selected
-                row.addView(text(o.uppercase(), 11f, color(if (on) R.color.accent_text else R.color.ink), bold = true).apply {
+                row.addView(caps(text(o, 11f, bold = true)).apply {
                     gravity = Gravity.CENTER
                     maxLines = 1
-                    letterSpacing = 0.08f
                     setPadding(dp(4), 0, dp(4), 0)
                     setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                    val base = GradientDrawable().apply {
-                        cornerRadius = dpf(3f)
-                        setColor(color(if (on) R.color.glow else R.color.bg))
-                        setStroke(dp(1), color(if (on) R.color.primary else R.color.line))
-                    }
-                    background = RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), base, null)
+                    paintTile(this, on)
                     isClickable = true
                     isFocusable = true
                     contentDescription = o
-                    isSelected = on
                     setOnClickListener { if (!on) onPick(o) }
                 }, params)
             }
@@ -478,8 +492,7 @@ class Ui(val activity: Activity) {
         fun paint() {
             options.forEachIndexed { i, o ->
                 val on = o == current
-                chips[i].setTextColor(if (on) color(R.color.on_primary) else color(R.color.ink))
-                chips[i].background = rounded(if (on) color(R.color.primary) else color(R.color.selected), 16)
+                paintTile(chips[i], on)
             }
         }
         options.forEachIndexed { i, o ->
@@ -488,8 +501,11 @@ class Ui(val activity: Activity) {
                 paint()
                 onPick(current)
             }
+            chip.gravity = Gravity.CENTER
+            chip.minWidth = dp(56)
+            chip.setPadding(dp(12), 0, dp(12), 0)
             chips += chip
-            row.addView(chip, LinearLayout.LayoutParams(wrap, wrap).apply { if (i > 0) leftMargin = dp(8) })
+            row.addView(chip, LinearLayout.LayoutParams(wrap, dp(34)).apply { if (i > 0) leftMargin = dp(6) })
         }
         paint()
         // la scelta fatta si vede anche se è in fondo alla fila
