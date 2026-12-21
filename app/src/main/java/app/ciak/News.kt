@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-8", "21 dicembre 2026", "Movimenti: Snorricam e braccio robotico", listOf(
+            "Nella Snorricam, con la camera vicinissima al viso, la persona non è più inclinata.",
+            "Nel braccio robotico la scia del mosso è continua e la persona non si moltiplica più.",
+            "Nello «Zoom nell'occhio» l'occhio arriva nitido fino in fondo."
+        )),
         Entry("2026-12-21-7", "21 dicembre 2026", "Movimenti: la persona senza immagini doppie", listOf(
             "La persona non si sdoppia più: si vede un'immagine sola, e ce ne sono molte di più, così girandole attorno si muove fluida.",
             "Con la camera vicina e dall'alto, come nell'«High mode», le persone restano alte giuste: sono disegnate con la prospettiva della camera.",

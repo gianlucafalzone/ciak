@@ -719,13 +719,18 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // gira, si inclina, rolla o zooma in fretta
             val speed = abs(to.yaw - from.yaw) + abs(to.pitch - from.pitch) + abs(to.roll - from.roll) + abs(ln(move.mmAt(b) / move.mmAt(a)))
             if (speed > 0.05) {
-                for (i in 1..4) {
-                    val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 70)
-                    val earlier = (s - i * 0.012).coerceAtLeast(0.0)
+                // la media di più istanti appena prima, tutti col peso uguale: una scia continua, non copie staccate; le
+                // persone in ogni istante con l'immagine scelta da adesso, così braccia e gambe non si sdoppiano
+                val steps = 6
+                seenFrom = pose
+                for (i in 1..steps) {
+                    val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 255 / (i + 1))
+                    val earlier = (s - i * 0.048 / steps).coerceAtLeast(0.0)
                     lens = move.mmAt(earlier)
                     scene(canvas, move.pose(earlier), earlier, w, h)
                     canvas.restoreToCount(layer)
                 }
+                seenFrom = null
                 lens = move.mmAt(s)
             }
         }
@@ -1276,10 +1281,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (pxPerM * 1.75 < 3) return
         // da dove la guarda la camera: il lato (0 di fronte, 90 alla sua sinistra) e quanto dall'alto, verso il punto
         // del corpo all'altezza della camera (da vicino al viso conta il viso, non i piedi)
-        val toCamera = pose.at - t.at
+        val from = seenFrom ?: pose
+        val toCamera = from.at - t.at
         val az = Math.toDegrees(atan2(-toCamera.dot(right), toCamera.dot(ahead)))
-        val aim = pose.at.z.coerceIn(0.4 * k, 1.6 * k)
-        val el = Math.toDegrees(atan2(pose.at.z - aim, hypot(toCamera.x, toCamera.y)))
+        val aim = from.at.z.coerceIn(0.4 * k, 1.6 * k)
+        val el = Math.toDegrees(atan2(from.at.z - aim, hypot(toCamera.x, toCamera.y)))
         val phase = t.at.dot(ahead) / gait.stride
         val name = People.pose(gait.amount, gait.running, phase)
         val sharp = softness < 0.7
@@ -1307,6 +1313,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 bitmap = other.second
             } else bitmap = Sprites.now(context, want.file) ?: return
         }
+        // la parte del corpo che la camera ha davanti (il punto dell'asse della persona più vicino al centro
+        // dell'immagine) e quanto è larga la zona su cui stenderla: stretta da vicino, dove la prospettiva cambia in fretta
+        var center = 0.9
+        var best = Double.MAX_VALUE
+        for (i in 0..17) {
+            val p = Sight.project(pose, t.at + P3(0.0, 0.0, i * 0.1 * k), lens, w, h) ?: continue
+            val d = hypot(p[0] - w / 2, p[1] - h / 2)
+            if (d < best) {
+                best = d
+                center = i * 0.1
+            }
+        }
+        val close = Sight.local(pose, t.at + P3(0.0, 0.0, center * k)).z
+        val span = (0.35 * close / k).coerceIn(0.12, 0.85)
+        fit = center.coerceIn(span, 1.7 - span) to span
         val m = spriteMatrix(pose, t, shown, group.pxPerM, k, right, ahead, bitmap, w, h) ?: return
         sprite.colorFilter = if (haze > 0.01) hazeFilter(haze) else null
         sprite.alpha = 255
@@ -1315,9 +1336,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.drawBitmap(bitmap, m, sprite)
             // vicinissimi, proprio di fronte: sopra il viso nitido e poi l'occhio (immagini apposta, molto più grandi,
             // fatte dallo stesso lato: cadono negli stessi punti)
+            // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
+            val headDepth = Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
+            val headPx = if (headDepth > Sight.NEAR) Sight.focal(lens, w) / headDepth * k else 0.0
             if (main && name == "stand" && shown.az == 0 && shown.el == 0) for (detail in listOf("f", "e")) {
                 val g = groups[detail] ?: continue
-                if (pxPerM < g.pxPerM * 0.3) continue
+                if (headPx < g.pxPerM * 0.25) continue
                 val s = g.sprites["stand"]?.get(0)?.firstOrNull() ?: continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
                 canvas.drawBitmap(b, spriteMatrix(pose, t, s, g.pxPerM, k, right, ahead, b, w, h) ?: continue, sprite)
@@ -1343,15 +1367,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     /**
      * Da [bitmap] (l'immagine [s], con [pxPerM] del suo gruppo) allo schermo: tre punti della persona, scalata di [k] e
-     * girata con [right] e [ahead], vanno dove li vede la camera. Di solito i piedi, la testa e un fianco; dall'alto a
-     * piombo piedi e testa nell'immagine coincidono, e allora tre punti all'altezza delle spalle. Null se un punto è
+     * girata con [right] e [ahead], vanno dove li vede la camera: due sull'asse del corpo attorno alla parte che la camera
+     * ha davanti e uno di fianco ([fit]: da lontano dai piedi alla testa, da vicino stretti attorno al viso); dall'alto a
+     * piombo i punti dell'asse nell'immagine coincidono, e allora tre punti all'altezza delle spalle. Null se un punto è
      * dietro la camera o se la persona verrebbe girata al contrario o schiacciata in una riga.
      */
     private fun spriteMatrix(pose: Pose, t: Thing, s: People.Sprite, pxPerM: Double, k: Double, right: P3, ahead: P3,
                              bitmap: Bitmap, w: Double, h: Double): Matrix? {
         val across = People.across(s)
+        val (center, span) = fit
         val points = if (s.el < 80) {
-            listOf(P3(0.0, 0.0, 0.0), P3(0.0, 0.0, 1.5), P3(0.0, 0.0, 0.9) + across * 0.4)
+            listOf(P3(0.0, 0.0, center - span), P3(0.0, 0.0, center + span), P3(0.0, 0.0, center) + across * span)
         } else {
             val top = P3(0.0, 0.0, 1.4)
             listOf(top, top + across * 0.4, top + People.upward(s) * 0.4)
@@ -1378,6 +1404,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     private val spriteMatrixOut = Matrix()
+    /** Per [spriteMatrix]: l'altezza (m della persona di Blender) attorno a cui stenderla e di quanto in su e in giù. */
+    private var fit = 0.85 to 0.85
+    /** Mentre si disegna la scia del mosso: da dove scegliere le immagini delle persone (la camera di adesso). */
+    private var seenFrom: Pose? = null
     private val sprite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     /** Quanto è sfocata la cosa che si sta disegnando (pixel), per le persone. */
     private var softness = 0.0

@@ -151,7 +151,10 @@ curve del passo di prima, `tools/persona/gait.py`), ritagliata e in WebP; un ind
 terra in ogni immagine. `person` sceglie il gruppo (il soggetto, il soggetto da vicino, le altre persone con la giacca; di
 fronte da vicinissimo anche il viso e l'occhio), la posa dal passo (`Gait`) e una sola immagine, quella del lato più vicino
 (`People.nearest`: due sfumate fanno braccia e gambe doppie). Le immagini sono senza prospettiva: `spriteMatrix` la stende
-perché piedi, testa e un fianco (`People.at`) cadano dove li vede la camera, così da vicino e dall'alto ha l'altezza giusta;
+perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
+lontano dai piedi alla testa, da vicino stretti attorno al viso) cadano dove li vede la camera, così da vicino e
+dall'alto ha l'altezza giusta e nella Snorricam non si piega; nel mosso (`blur`) la scia è la media di sette istanti,
+con le persone sempre nell'immagine scelta da adesso;
 gli occhi stanno a `People.EYE`. Le immagini si aprono a parte (`Sprites.load`, con le vicine in anticipo) e intanto resta
 quella accanto. La sfoca disegnandola piccola e ingrandendola, e le dà il colore dell'aria. Per rifare le immagini: `tools/persona/make.sh`. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
