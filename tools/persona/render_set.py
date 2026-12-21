@@ -92,8 +92,17 @@ def tallest():
 
 temp = os.path.join(out, "_temp_" + name + ".png")
 lines = []
+# REUSE=<cartella>: le immagini già fatte lì (stessa posa, altezza e lato) si ricopiano invece di rifarle
+old = {}
+if os.environ.get("REUSE"):
+    import shutil
+    with open(os.path.join(os.environ["REUSE"], name + ".txt")) as fh:
+        for ln in fh.read().split("\n")[1:]:
+            if ln.strip():
+                old[tuple(ln.split()[:3])] = ln
 gait.apply(rig, "stand")
-lines.append("SET %s %d %d %.4f %.4f" % (name, width, height, height / SPAN, tallest()))
+# l'ortografica prende SPAN sul lato più lungo dell'immagine
+lines.append("SET %s %d %d %.4f %.4f" % (name, width, height, max(width, height) / SPAN, tallest()))
 for part in spec.split(";"):
     kind, els, count = part.split(":")
     frames = 1 if kind == "stand" else (gait.WALK_FRAMES if kind == "walk" else gait.RUN_FRAMES)
@@ -103,6 +112,12 @@ for part in spec.split(";"):
         for el in [int(e) for e in els.split(",")]:
             for i in range(int(count)):
                 az = 360.0 * i / int(count)
+                file = "%s_e%d_a%d.webp" % (pose, el, int(round(az)))
+                key = (pose, str(el), str(int(round(az))))
+                if key in old and os.path.exists(os.path.join(os.environ["REUSE"], name, file)):
+                    shutil.copyfile(os.path.join(os.environ["REUSE"], name, file), os.path.join(folder, file))
+                    lines.append(old[key])
+                    continue
                 place_camera(az, el)
                 scene.render.image_settings.file_format = "PNG"
                 scene.render.image_settings.color_mode = "RGBA"
@@ -120,7 +135,6 @@ for part in spec.split(";"):
                 crop = px[y0:y1, x0:x1].copy()
                 holes.clear(crop)
                 h, w = crop.shape[:2]
-                file = "%s_e%d_a%d.webp" % (pose, el, int(round(az)))
                 out_img = bpy.data.images.new("ritaglio", w, h, alpha=True)
                 out_img.pixels = crop[::-1].ravel()
                 scene.render.image_settings.file_format = "WEBP"

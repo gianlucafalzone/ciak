@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-7", "21 dicembre 2026", "Movimenti: la persona senza immagini doppie", listOf(
+            "La persona non si sdoppia più: si vede un'immagine sola, e ce ne sono molte di più, così girandole attorno si muove fluida.",
+            "Con la camera vicina e dall'alto, come nell'«High mode», le persone restano alte giuste: sono disegnate con la prospettiva della camera.",
+            "Il viso e l'occhio nei primi piani cadono esattamente sulla persona."
+        )),
         Entry("2026-12-21-6", "21 dicembre 2026", "Movimenti: una persona vera al posto dell'omino", listOf(
             "Nei video dei movimenti c'è una persona realistica: maglietta bianca, jeans, scarpe bianche. Le altre persone della scena hanno la giacca.",
             "È fatta in 3D da tutti i lati e dall'alto: girandoci attorno la vedi davvero di fianco e di spalle, e cammina e corre col passo giusto.",

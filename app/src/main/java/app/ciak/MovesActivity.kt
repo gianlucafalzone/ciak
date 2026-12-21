@@ -604,6 +604,19 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private fun cycle() = ((SystemClock.uptimeMillis() - start) % Moves.CYCLE) / Moves.CYCLE.toDouble()
     fun progress() = held ?: Moves.progress(cycle())
 
+    /** Un'immagine di una persona è pronta: si ridisegna, anche fermi. */
+    private val redraw: () -> Unit = { postInvalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Sprites.ready = redraw
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Sprites.ready === redraw) Sprites.ready = null
+        super.onDetachedFromWindow()
+    }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
         val frame = w * 9 / 16
@@ -1241,10 +1254,13 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     /**
      * Una persona: l'immagine della persona vera (vedi [People]) vista da dove sta la camera, ferma o al passo giusto
-     * della camminata o della corsa ([Gait]). Fra i due lati più vicini le immagini si sfumano, così girandole attorno
-     * non scatta. È scalata perché gli occhi stiano a [People.EYE] (per chi è alto 1,75 m), coi piedi sul suo punto per
-     * terra; da vicino e ferma c'è l'immagine grande, le altre persone hanno la loro. Fuori fuoco la si disegna
-     * piccola e poi la si ingrandisce, e si sfoca; lontano prende il colore dell'aria come il resto.
+     * della camminata o della corsa ([Gait]): quella del lato più vicino, una sola. Le immagini sono fatte senza
+     * prospettiva: la si stende perché i piedi, la testa e un fianco cadano dove li vede la camera, così da vicino e
+     * dall'alto la persona ha l'altezza giusta e passando da un'immagine all'altra non cambia misura. È scalata perché gli
+     * occhi stiano a [People.EYE] (per chi è alto 1,75 m); da vicino e ferma c'è l'immagine grande, le altre persone hanno
+     * la loro, e di fronte da vicinissimo sopra ci vanno il viso e l'occhio. Le immagini si aprono a parte ([Sprites]):
+     * finché quella giusta non è pronta resta una accanto. Fuori fuoco la si disegna piccola e poi la si ingrandisce, e si
+     * sfoca; lontano prende il colore dell'aria come il resto.
      */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
         val groups = Sprites.groups(context)
@@ -1253,7 +1269,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val ahead = P3(sin(t.facing), cos(t.facing))
         val right = P3(cos(t.facing), -sin(t.facing))
         val gait = gaits[t] ?: Gait(if (t.walking) 1.0 else 0.0, false, 1.45 * t.height / 1.75)
-        val ground = Sight.project(pose, t.at, lens, w, h) ?: return
         val middle = t.at + P3(0.0, 0.0, k)
         val depth = Sight.local(pose, middle).z
         if (depth < Sight.NEAR) return
@@ -1265,7 +1280,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val az = Math.toDegrees(atan2(-toCamera.dot(right), toCamera.dot(ahead)))
         val aim = pose.at.z.coerceIn(0.4 * k, 1.6 * k)
         val el = Math.toDegrees(atan2(pose.at.z - aim, hypot(toCamera.x, toCamera.y)))
-        val name = People.pose(gait.amount, gait.running, t.at.dot(ahead) / gait.stride)
+        val phase = t.at.dot(ahead) / gait.stride
+        val name = People.pose(gait.amount, gait.running, phase)
         val sharp = softness < 0.7
         val large = groups["l"]
         val group = when {
@@ -1273,36 +1289,44 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             sharp && name == "stand" && large != null && el < 30 && pxPerM > (groups["m"]?.pxPerM ?: 0.0) * 1.2 -> large
             else -> groups["m"]
         } ?: return
-        val (first, second, weight) = People.pick(group, name, el, az) ?: return
-        val scale = (pxPerM / group.pxPerM).toFloat()
-        fun place(s: People.Sprite, into: RectF) {
-            val left = ground[0].toFloat() + (s.x - s.ax) * scale
-            val top = ground[1].toFloat() + (s.y - s.ay) * scale
-            into.set(left, top, left + s.w * scale, top + s.h * scale)
+        val want = People.nearest(group, name, el, az) ?: return
+        // pronte in anticipo: i lati accanto e il passo dopo
+        val near = People.around(group, want, 2)
+        near.take(2).forEach { Sprites.load(context, it.file) }
+        if (name != "stand") {
+            val next = People.pose(gait.amount, gait.running, phase + 1.0 / (if (gait.running) People.RUN else People.WALK))
+            People.nearest(group, next, el, az)?.let { Sprites.load(context, it.file) }
         }
-        place(first, spriteRect)
-        place(second, spriteOther)
-        val blend = weight > 0.04
+        var shown = want
+        var bitmap = Sprites.cached(want.file)
+        if (bitmap == null) {
+            Sprites.load(context, want.file)
+            val other = near.firstNotNullOfOrNull { n -> Sprites.cached(n.file)?.let { n to it } }
+            if (other != null) {
+                shown = other.first
+                bitmap = other.second
+            } else bitmap = Sprites.now(context, want.file) ?: return
+        }
+        val m = spriteMatrix(pose, t, shown, group.pxPerM, k, right, ahead, bitmap, w, h) ?: return
         sprite.colorFilter = if (haze > 0.01) hazeFilter(haze) else null
+        sprite.alpha = 255
         val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
         if (blur <= 1f) {
-            drawSprite(canvas, first, spriteRect, 255)
-            if (blend) drawSprite(canvas, second, spriteOther, (weight * 255).toInt())
-            // vicinissimi, di fronte: sopra il viso nitido e poi l'occhio (immagini apposta, molto più grandi)
-            if (main && name == "stand" && abs(az) < 12 && abs(el) < 12) for (detail in listOf("f", "e")) {
+            canvas.drawBitmap(bitmap, m, sprite)
+            // vicinissimi, proprio di fronte: sopra il viso nitido e poi l'occhio (immagini apposta, molto più grandi,
+            // fatte dallo stesso lato: cadono negli stessi punti)
+            if (main && name == "stand" && shown.az == 0 && shown.el == 0) for (detail in listOf("f", "e")) {
                 val g = groups[detail] ?: continue
                 if (pxPerM < g.pxPerM * 0.3) continue
                 val s = g.sprites["stand"]?.get(0)?.firstOrNull() ?: continue
-                val z = (pxPerM / g.pxPerM).toFloat()
-                val left = ground[0].toFloat() + (s.x - s.ax) * z
-                val top = ground[1].toFloat() + (s.y - s.ay) * z
-                spriteRect.set(left, top, left + s.w * z, top + s.h * z)
-                drawSprite(canvas, s, spriteRect, 255)
+                val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
+                canvas.drawBitmap(b, spriteMatrix(pose, t, s, g.pxPerM, k, right, ahead, b, w, h) ?: continue, sprite)
             }
             return
         }
         // sfocata: la persona piccola su un foglio a parte, poi ingrandita (il filtro la ammorbidisce)
-        val bounds = RectF(spriteRect).apply { if (blend) union(spriteOther) }
+        val bounds = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()).also { m.mapRect(it) }
+        if (!bounds.intersect(-w.toFloat(), -h.toFloat(), 2 * w.toFloat(), 2 * h.toFloat())) return
         val sw = (bounds.width() / blur).toInt() + 2
         val sh = (bounds.height() / blur).toInt() + 2
         val sheet = scratch(sw, sh)
@@ -1312,16 +1336,49 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         sheetCanvas.translate(-bounds.left, -bounds.top)
         val filter = sprite.colorFilter
         sprite.colorFilter = null
-        drawSprite(sheetCanvas, first, spriteRect, 255)
-        if (blend) drawSprite(sheetCanvas, second, spriteOther, (weight * 255).toInt())
+        sheetCanvas.drawBitmap(bitmap, m, sprite)
         sprite.colorFilter = filter
-        sprite.alpha = 255
         canvas.drawBitmap(sheet, Rect(0, 0, sw, sh), RectF(bounds.left, bounds.top, bounds.left + sw * blur, bounds.top + sh * blur), sprite)
     }
 
+    /**
+     * Da [bitmap] (l'immagine [s], con [pxPerM] del suo gruppo) allo schermo: tre punti della persona, scalata di [k] e
+     * girata con [right] e [ahead], vanno dove li vede la camera. Di solito i piedi, la testa e un fianco; dall'alto a
+     * piombo piedi e testa nell'immagine coincidono, e allora tre punti all'altezza delle spalle. Null se un punto è
+     * dietro la camera o se la persona verrebbe girata al contrario o schiacciata in una riga.
+     */
+    private fun spriteMatrix(pose: Pose, t: Thing, s: People.Sprite, pxPerM: Double, k: Double, right: P3, ahead: P3,
+                             bitmap: Bitmap, w: Double, h: Double): Matrix? {
+        val across = People.across(s)
+        val points = if (s.el < 80) {
+            listOf(P3(0.0, 0.0, 0.0), P3(0.0, 0.0, 1.5), P3(0.0, 0.0, 0.9) + across * 0.4)
+        } else {
+            val top = P3(0.0, 0.0, 1.4)
+            listOf(top, top + across * 0.4, top + People.upward(s) * 0.4)
+        }
+        val fx = bitmap.width.toDouble() / s.w
+        val fy = bitmap.height.toDouble() / s.h
+        val src = FloatArray(6)
+        val dst = FloatArray(6)
+        points.forEachIndexed { i, p ->
+            val image = People.at(s, pxPerM, p)
+            src[2 * i] = (image[0] * fx).toFloat()
+            src[2 * i + 1] = (image[1] * fy).toFloat()
+            val world = t.at + right * (p.x * k) + ahead * (p.y * k) + P3(0.0, 0.0, p.z * k)
+            val screen = Sight.project(pose, world, lens, w, h) ?: return null
+            dst[2 * i] = screen[0].toFloat()
+            dst[2 * i + 1] = screen[1].toFloat()
+        }
+        fun area(q: FloatArray) = (q[2] - q[0]) * (q[5] - q[1]) - (q[4] - q[0]) * (q[3] - q[1])
+        val a = area(src)
+        val b = area(dst)
+        // girata al contrario o schiacciata in una riga: meglio niente
+        if (a * b <= 0f) return null
+        return spriteMatrixOut.apply { setPolyToPoly(src, 0, dst, 0, 3) }
+    }
+
+    private val spriteMatrixOut = Matrix()
     private val sprite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val spriteRect = RectF()
-    private val spriteOther = RectF()
     /** Quanto è sfocata la cosa che si sta disegnando (pixel), per le persone. */
     private var softness = 0.0
     private var sheet: Bitmap? = null
@@ -1331,12 +1388,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val old = sheet
         if (old != null && old.width >= w && old.height >= h) return old
         return Bitmap.createBitmap(max(w, old?.width ?: 0), max(h, old?.height ?: 0), Bitmap.Config.ARGB_8888).also { sheet = it }
-    }
-
-    private fun drawSprite(canvas: Canvas, s: People.Sprite, at: RectF, alpha: Int) {
-        val bitmap = Sprites.bitmap(context, s.file) ?: return
-        sprite.alpha = alpha
-        canvas.drawBitmap(bitmap, null, at, sprite)
     }
 
     /** I colori verso quello dell'aria di [amount] (0–1), come [tint]. */
@@ -1740,15 +1791,38 @@ object MovesEntry {
 /** Le immagini delle persone (vedi [People]): gli indici letti una volta, le immagini tenute in memoria finché c'è posto. */
 private object Sprites {
     private var groups: Map<String, People.Group>? = null
-    private val cache = object : android.util.LruCache<String, Bitmap>(40 * 1024 * 1024) {
+    /** Le immagini già aperte: un quarto della memoria dell'app, fino a 192 MB (quella grande da vicino è 5 MB). */
+    private val cache = object : android.util.LruCache<String, Bitmap>(min(Runtime.getRuntime().maxMemory() / 4, 192L shl 20).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+    private val loading = HashSet<String>()
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "persona").apply { isDaemon = true } }
+
+    /** Chi ridisegnare quando un'immagine chiesta con [load] è pronta. */
+    @Volatile var ready: (() -> Unit)? = null
 
     fun groups(context: Context): Map<String, People.Group> = groups ?: listOf("m", "l", "c", "f", "e").mapNotNull { name ->
         runCatching { context.assets.open("persona/$name.txt").bufferedReader().use { People.parse(it.readText()) } }.getOrNull()
     }.associateBy { it.name }.also { groups = it }
 
-    fun bitmap(context: Context, file: String): Bitmap? = cache.get(file) ?: runCatching {
-        context.assets.open(file).use { BitmapFactory.decodeStream(it) }
-    }.getOrNull()?.also { cache.put(file, it) }
+    /** L'immagine se è già aperta. */
+    fun cached(file: String): Bitmap? = cache.get(file)
+
+    /** Apre l'immagine a parte, senza fermare il disegno; poi chiama [ready]. */
+    fun load(context: Context, file: String) {
+        if (cache.get(file) != null) return
+        synchronized(loading) { if (!loading.add(file)) return }
+        val app = context.applicationContext
+        worker.execute {
+            decode(app, file)?.let { cache.put(file, it) }
+            synchronized(loading) { loading.remove(file) }
+            ready?.invoke()
+        }
+    }
+
+    /** L'immagine subito, aprendola qui se serve: solo quando non c'è niente da mostrare intanto. */
+    fun now(context: Context, file: String): Bitmap? = cache.get(file) ?: decode(context, file)?.also { cache.put(file, it) }
+
+    private fun decode(context: Context, file: String): Bitmap? =
+        runCatching { context.assets.open(file).use { BitmapFactory.decodeStream(it) } }.getOrNull()
 }

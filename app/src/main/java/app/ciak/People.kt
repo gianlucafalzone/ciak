@@ -1,7 +1,9 @@
 package app.ciak
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
 
 /**
  * Le persone vere dei disegni dei movimenti: immagini fatte prima in Blender con una persona di MakeHuman (CC0), da
@@ -60,20 +62,50 @@ object People {
         return (if (running) "run" else "walk") + i.toString().padStart(2, '0')
     }
 
-    /**
-     * Le due immagini più vicine di lato a [az] (con quanto pesa la seconda, per sfumarle) all'elevazione più vicina a [el];
-     * se il gruppo non ha la posa, la persona ferma.
-     */
-    fun pick(group: Group, pose: String, el: Double, az: Double): Triple<Sprite, Sprite, Double>? {
+    /** Le immagini di [pose] (o della persona ferma, se il gruppo non ce l'ha) all'elevazione più vicina a [el], per lato. */
+    private fun row(group: Group, pose: String, el: Double): List<Sprite>? {
         val byEl = group.sprites[pose] ?: group.sprites["stand"] ?: return null
         val level = byEl.keys.minByOrNull { abs(it - el) } ?: return null
-        val list = byEl[level] ?: return null
-        if (list.isEmpty()) return null
+        return byEl[level]?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * L'immagine col lato più vicino ad [az] all'elevazione più vicina a [el]. Una sola: due sfumate insieme fanno vedere
+     * braccia e gambe doppie, perché da due lati diversi non cadono negli stessi punti.
+     */
+    fun nearest(group: Group, pose: String, el: Double, az: Double): Sprite? {
+        val list = row(group, pose, el) ?: return null
         val turn = ((az % 360) + 360) % 360
-        val step = 360.0 / list.size
-        val i = floor(turn / step).toInt() % list.size
-        val next = (i + 1) % list.size
-        val weight = (turn - list[i].az) / step
-        return Triple(list[i], list[next], weight.coerceIn(0.0, 1.0))
+        return list[Math.round(turn / (360.0 / list.size)).toInt() % list.size]
+    }
+
+    /** Le immagini accanto a [s] (lo stesso gruppo, posa ed elevazione), da [n] lati in qua e in là: la più vicina prima. */
+    fun around(group: Group, s: Sprite, n: Int): List<Sprite> {
+        val list = group.sprites[s.pose]?.get(s.el) ?: return emptyList()
+        val i = list.indexOf(s)
+        if (i < 0) return emptyList()
+        return (1..n).flatMap { d -> listOf(list[(i + d) % list.size], list[((i - d) % list.size + list.size) % list.size]) }.distinct() - s
+    }
+
+    /**
+     * Dove cade nell'immagine ritagliata [s] (pixel, x da sinistra e y dall'alto) il punto [p] della persona di Blender
+     * (metri: x alla sua destra, y davanti a lei, z in alto, i piedi in 0), con [pxPerM] del gruppo. Le immagini sono
+     * fatte con la camera ortografica dal lato [Sprite.az] e dall'alto di [Sprite.el]: a destra nell'immagine va verso
+     * la sinistra della persona quando la camera le sta davanti.
+     */
+    fun at(s: Sprite, pxPerM: Double, p: P3): DoubleArray =
+        doubleArrayOf(s.ax + p.dot(across(s)) * pxPerM - s.x, s.ay - p.dot(upward(s)) * pxPerM - s.y)
+
+    /** Verso destra nell'immagine [s], come punto della persona (orizzontale, lungo 1). */
+    fun across(s: Sprite): P3 {
+        val a = Math.toRadians(s.az.toDouble())
+        return P3(-cos(a), -sin(a), 0.0)
+    }
+
+    /** Verso l'alto nell'immagine [s], come punto della persona (lungo 1): dall'alto a piombo è orizzontale. */
+    fun upward(s: Sprite): P3 {
+        val a = Math.toRadians(s.az.toDouble())
+        val e = Math.toRadians(minOf(s.el.toDouble(), 89.9))
+        return P3(sin(a) * sin(e), -cos(a) * sin(e), cos(e))
     }
 }

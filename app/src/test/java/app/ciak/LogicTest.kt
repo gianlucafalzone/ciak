@@ -13,6 +13,7 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlin.math.cos
 
 class LogicTest {
 
@@ -904,18 +905,31 @@ class LogicTest {
         assertEquals("m", g.name)
         assertEquals(278.2609, g.pxPerM, 1e-6)
         assertEquals("persona/m/walk03_e0_a90.webp", g.sprites["walk03"]!![0]!![1].file)
-        // fra 0° e 90°, a 30°: la prima a 0°, la seconda a 90°, pesa un terzo
-        val (a, b, w) = People.pick(g, "stand", 5.0, 30.0)!!
-        assertEquals(0, a.az)
-        assertEquals(90, b.az)
-        assertEquals(1 / 3.0, w, 1e-9)
-        // dopo l'ultimo lato si torna al primo; -45° è 315°
-        val (c, d, _) = People.pick(g, "stand", 0.0, -45.0)!!
-        assertEquals(270, c.az)
-        assertEquals(0, d.az)
+        // una sola immagine, del lato più vicino: a 30° quella a 0°, a 50° quella a 90°; -45° è 315°, vicino a 270° e 0°
+        assertEquals(0, People.nearest(g, "stand", 5.0, 30.0)!!.az)
+        assertEquals(90, People.nearest(g, "stand", 5.0, 50.0)!!.az)
+        assertEquals(0, People.nearest(g, "stand", 0.0, -30.0)!!.az)
+        assertEquals(270, People.nearest(g, "stand", 0.0, -60.0)!!.az)
         // l'elevazione più vicina; una posa che non c'è diventa ferma
-        assertEquals(35, People.pick(g, "stand", 30.0, 0.0)!!.first.el)
-        assertEquals("stand", People.pick(g, "run02", 0.0, 0.0)!!.first.pose)
+        assertEquals(35, People.nearest(g, "stand", 30.0, 0.0)!!.el)
+        assertEquals("stand", People.nearest(g, "run02", 0.0, 0.0)!!.pose)
+        // accanto: prima i due lati vicini, poi quelli dopo; mai lei stessa
+        val front = People.nearest(g, "stand", 0.0, 0.0)!!
+        assertEquals(listOf(90, 270, 180), People.around(g, front, 2).map { it.az })
+        // dove cade un punto della persona: i piedi sul punto per terra (meno il ritaglio); di fronte la testa sopra,
+        // e la destra della persona a sinistra nell'immagine; dal suo fianco sinistro (90°) quello che ha davanti va a sinistra
+        val feet = People.at(front, 278.2609, P3(0.0, 0.0, 0.0))
+        assertEquals(160.0 - 85, feet[0], 1e-6)
+        assertEquals(601.6 - 88, feet[1], 1e-4)
+        val head = People.at(front, 278.2609, P3(0.0, 0.0, 1.0))
+        assertEquals(feet[0], head[0], 1e-6)
+        assertEquals(feet[1] - 278.2609, head[1], 1e-4)
+        assertTrue(People.at(front, 278.2609, P3(0.3, 0.0, 0.0))[0] < feet[0])
+        val side = People.nearest(g, "stand", 0.0, 90.0)!!
+        assertTrue(People.at(side, 278.2609, P3(0.0, 0.3, 0.0))[0] < People.at(side, 278.2609, P3(0.0, 0.0, 0.0))[0])
+        // dall'alto la testa si avvicina ai piedi
+        val high = People.nearest(g, "stand", 35.0, 0.0)!!
+        assertEquals(278.2609 * cos(Math.toRadians(35.0)), People.at(high, 278.2609, P3(0.0, 0.0, 0.0))[1] - People.at(high, 278.2609, P3(0.0, 0.0, 1.0))[1], 1e-4)
         assertEquals("stand", People.pose(0.1, false, 0.5))
         assertEquals("walk03", People.pose(1.0, false, 0.26))
         assertEquals("walk00", People.pose(1.0, false, 2.01))

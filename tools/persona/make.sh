@@ -27,8 +27,8 @@ $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
 rm -rf sprites && mkdir sprites
 S="$W\\sprites"
-$B -b subject.blend -P render_set.py -- "$S" m 640 80 "stand:0,35,70,90:24;walk:0,35,70:12;run:0,35:12"
-$B -b subject.blend -P render_set.py -- "$S" l 1800 82 "stand:0,20:24"
+$B -b subject.blend -P render_set.py -- "$S" m 640 80 "stand:0,35:72;stand:70:36;stand:90:24;walk:0,35:24;walk:70:12;run:0,35:24"
+$B -b subject.blend -P render_set.py -- "$S" l 1800 82 "stand:0,20:48"
 $B -b crowd.blend -P render_set.py -- "$S" c 320 80 "stand:0,35,70,90:12;walk:0,35,70:12;run:0,35:12"
 # da vicinissimo, solo di fronte: il viso e l'occhio sinistro (People.MODEL_EYE)
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 "stand:0:1"
