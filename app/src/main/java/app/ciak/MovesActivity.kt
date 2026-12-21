@@ -367,7 +367,37 @@ class MoveActivity : CiakActivity() {
                 with.addView(row, ui.lp())
             }
         }
-        if (n.films.isNotEmpty()) bullets(ui.card(body, "Guardalo nei film"), n.films)
+        films(body, Films.of(move.id))
+    }
+
+    /**
+     * I film dove si vede: titolo e anno, la scena, cosa guardare, e due pulsanti per la scena su YouTube e i fotogrammi
+     * su Google Immagini (nell'app non ci sono: sono dei film).
+     */
+    private fun films(body: LinearLayout, films: List<Film>) {
+        if (films.isEmpty()) return
+        val card = ui.card(body, "Guardalo nei film")
+        films.forEachIndexed { i, film ->
+            if (i > 0) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1, top = 14, bottom = 14))
+            card.addView(ui.medium(ui.text(film.title + (film.year?.let { " · $it" } ?: ""), 15f)), ui.lp())
+            card.addView(ui.text(film.scene, 14.5f), ui.lp(top = 4))
+            card.addView(ui.text(film.look, 14f, ui.color(R.color.muted)), ui.lp(top = 4))
+            val buttons = ui.row()
+            for ((label, url) in listOf("Scena" to film.video(), "Fotogrammi" to film.frames())) {
+                val button = ui.chip(label, ui.color(R.color.ink), ui.color(R.color.bg)) { web(url) }
+                ui.paintTile(button, label == "Scena")
+                buttons.addView(button, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(8) })
+            }
+            card.addView(buttons, ui.lp(top = 10))
+        }
+        card.addView(ui.text("«Scena» la cerca su YouTube, «Fotogrammi» su Google Immagini.", 12f, ui.color(R.color.muted)), ui.lp(top = 14))
+    }
+
+    private fun web(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+        }
     }
 
     private fun bullets(card: LinearLayout, items: List<String>) {

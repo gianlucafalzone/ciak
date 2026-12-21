@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-21-5", "21 dicembre 2026", "Movimenti: più film, con la scena da guardare", listOf(
+            "In «Guardalo nei film» ci sono più film per movimento: per ognuno la scena e cosa guardare nella ripresa.",
+            "«Scena» la cerca su YouTube, «Fotogrammi» mostra le immagini del film su Google Immagini (nell'app non ci sono: sono dei film)."
+        )),
         Entry("2026-12-21-4", "21 dicembre 2026", "Movimenti: l'omino più vero", listOf(
             "Le braccia scendono lungo il corpo, col gomito appena piegato e le mani a metà coscia; la maglietta ha le maniche corte e le spalle scendono dal collo.",
             "La testa è in 3D: girandoci attorno si vede piano piano il viso, il profilo col naso e l'orecchio, la nuca coi capelli, senza scatti.",

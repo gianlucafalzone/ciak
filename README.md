@@ -151,7 +151,8 @@ orecchie, occhi, naso e bocca messi sulla superficie: girandoci attorno cambia s
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
 col drone l'elenco mostra solo i movimenti che col drone si fanno. In `MoveNotes` ci sono il modo col drone di ognuno, quelli
 che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scaletta (taglio, angolazione, movimento, ottica,
-durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboard, con cosa si abbina e in quali film vederlo.
+durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboard, con cosa si abbina. In `Films` i film dove vederlo:
+la scena, cosa guardare e due link, alla scena su YouTube e ai fotogrammi su Google Immagini (nell'app non ci sono).
 Ogni movimento dice anche per cosa va bene (`Subject`: persona ferma, persona che si muove, oggetto o monumento, mezzo
 in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.subject`).
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.
@@ -180,6 +181,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
 | `Moves.kt` | i movimenti di ripresa (catalogo, istruzioni) e la scena 3D dei disegni (senza Android, nei test) |
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
+| `Films.kt` | i film dove si vede ogni movimento: la scena, cosa guardare, i link a YouTube e a Google Immagini |
 | `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |
 | `*Activity.kt` | le schermate |

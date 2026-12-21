@@ -880,4 +880,18 @@ class LogicTest {
         assertEquals(4.toByte(), end[12])
         assertTrue(PtpIp.refusal(byteArrayOf(2, 0, 0, 0)).contains("già collegata"))
     }
+
+    @Test fun films() {
+        val ids = Moves.ALL.map { it.id }.toSet()
+        assertTrue(Films.byMove.keys.all { it in ids })
+        assertTrue(Films.byMove.size >= 30)
+        for (film in Films.byMove.values.flatten()) {
+            assertTrue(film.title, film.scene.isNotBlank() && film.look.isNotBlank() && film.search.isNotBlank())
+            assertTrue(film.year == null || film.year in 1930..2030)
+        }
+        val godfather = Films.of("push-in").first()
+        assertEquals("https://www.youtube.com/results?search_query=The+Godfather+restaurant+scene+Michael+Sollozzo", godfather.video())
+        assertTrue(godfather.frames().startsWith("https://www.google.com/search?tbm=isch&q=The+Godfather"))
+        assertTrue(Films.of("nessuno").isEmpty())
+    }
 }
