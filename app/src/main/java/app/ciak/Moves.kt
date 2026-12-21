@@ -1352,7 +1352,7 @@ object Moves {
                 "Luce piatta: un riflesso nell'occhio (una luce davanti) lo rende vivo."),
             35.0, english = "zoom into eye shot", aperture = 5.6, zoom = { s -> 35.0 * Math.pow(300.0 / 35.0, s) }, extras = square,
             subject = { standing() },
-            pose = { s -> Pose.look(P3(0.0, lerp(-4.5, -0.9, s), 1.613), P3(0.042, 0.0, 1.613)) }),
+            pose = { s -> Pose.look(P3(0.0, lerp(-4.5, -0.9, s), People.EYE.z), People.EYE) }),
     )
 
     fun byId(id: String?) = ALL.firstOrNull { it.id == id }

@@ -144,10 +144,13 @@ sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calc
 Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul terreno con una matrice prospettica
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
-sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le persone hanno le giunture
-in 3D (`person`): braccia e gambe sono tubi che si assottigliano (`tube`), la testa (`head`) è una mesh di facce
-piccole, pelle sotto e capelli sopra divisi lungo l'attaccatura (`HAIRLINE`), disegnate dalla più lontana, con
-orecchie, occhi, naso e bocca messi sulla superficie: girandoci attorno cambia senza scatti. Sopra, una grana leggera;
+sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le persone sono immagini vere
+(`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender da tutti i lati, con la
+camera a più altezze, ferma, in 12 passi di camminata e 8 di corsa (le stesse curve del passo di prima, `tools/persona/gait.py`),
+ritagliata e in WebP; un indice per gruppo dice dove cade il punto per terra in ogni immagine. `person` sceglie il gruppo
+(il soggetto, il soggetto da vicino, le altre persone con la giacca; di fronte da vicinissimo anche il viso e l'occhio),
+la posa dal passo (`Gait`), sfuma fra i due lati più vicini, la scala perché gli occhi stiano a `People.EYE`, la sfoca
+disegnandola piccola e ingrandendola, e le dà il colore dell'aria. Per rifare le immagini: `tools/persona/make.sh`. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
 col drone l'elenco mostra solo i movimenti che col drone si fanno. In `MoveNotes` ci sono il modo col drone di ognuno, quelli
 che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scaletta (taglio, angolazione, movimento, ottica,
@@ -181,6 +184,8 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `Monitor.kt` | il video dal vivo con la lente anamorfica, le linee, il mirino e la zebra; il pulsante e il bordo rossi |
 | `Moves.kt` | i movimenti di ripresa (catalogo, istruzioni) e la scena 3D dei disegni (senza Android, nei test) |
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
+| `People.kt` | le persone dei disegni: l'indice delle immagini in `assets/persona` e la scelta di quella giusta |
+| `tools/persona/` | gli script di Blender che fanno le immagini delle persone (`make.sh`) |
 | `Films.kt` | i film dove si vede ogni movimento: la scena, cosa guardare, i link a YouTube e a Google Immagini |
 | `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |

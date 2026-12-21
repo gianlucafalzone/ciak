@@ -7,8 +7,11 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
@@ -32,8 +35,9 @@ import android.widget.LinearLayout
 import java.net.URLEncoder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -465,13 +469,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         /** Una faccia girata verso [normal]: più chiara quanto più guarda il sole. */
         private fun lighten(c: Int, normal: P3) = scale(c, 0.6 + 0.45 * max(0.0, normal.dot(Sight.SUN)))
 
-        /** L'attaccatura dei capelli: l'angolo attorno alla testa dal davanti (gradi) e l'altezza (-1 il mento, 1 la cima). */
-        private val HAIRLINE = listOf(0.0 to 0.55, 40.0 to 0.45, 60.0 to 0.32, 70.0 to -0.08, 78.0 to -0.02, 92.0 to 0.24,
-            106.0 to 0.14, 122.0 to -0.45, 180.0 to -0.85)
-
-        /** Come [lighten] ma più morbido, con un po' di luce dal cielo sopra: per la testa. */
-        private fun shade(c: Int, normal: P3) = scale(c, 0.66 + 0.4 * max(0.0, normal.dot(Sight.SUN)) + 0.07 * normal.z)
-
         private val UP = P3(0.0, 0.0, 1.0)
         private const val SHADOW = 0x3A101C0A
 
@@ -810,6 +807,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val filter = if (soft > 0.7) blurOf(soft.toFloat()) else null
             paint.maskFilter = filter
             stroke.maskFilter = filter
+            softness = soft
             thing(canvas, pose, t, depth, w, h)
             paint.maskFilter = null
             stroke.maskFilter = null
@@ -1242,169 +1240,115 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     /**
-     * Una persona in 3D: anche, ginocchia, caviglie, spalle, gomiti e polsi messi secondo il passo, poi proiettati come
-     * tutto il resto, così è giusta di faccia, di lato e dall'alto.
-     *
-     * Il passo è quello misurato negli studi sulla camminata: l'anca va da 25° avanti a 12° indietro; il ginocchio si
-     * piega un po' quando il tallone tocca (15%), torna quasi dritto, poi si piega fino a 60° mentre la gamba passa
-     * avanti (72%); la caviglia appoggia il piede, lascia salire il tallone e spinge con la punta (62%). Il bacino ruota
-     * un po' a ogni passo e le spalle al contrario, il peso passa da un piede all'altro, il fianco della gamba in aria si
-     * abbassa, le braccia vanno con la gamba opposta. Correndo: ginocchia più piegate, braccia a 90°, corpo in avanti.
-     * Il corpo scende quanto serve perché il piede più basso tocchi terra: così sale e scende da solo a ogni passo.
-     * Quanto è ampio il passo dipende dalla velocità ([Gait]): parte piano e si ferma piano. Da ferma respira appena.
+     * Una persona: l'immagine della persona vera (vedi [People]) vista da dove sta la camera, ferma o al passo giusto
+     * della camminata o della corsa ([Gait]). Fra i due lati più vicini le immagini si sfumano, così girandole attorno
+     * non scatta. È scalata perché gli occhi stiano a [People.EYE] (per chi è alto 1,75 m), coi piedi sul suo punto per
+     * terra; da vicino e ferma c'è l'immagine grande, le altre persone hanno la loro. Fuori fuoco la si disegna
+     * piccola e poi la si ingrandisce, e si sfoca; lontano prende il colore dell'aria come il resto.
      */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val groups = Sprites.groups(context)
         val main = t.kind == Thing.Kind.SUBJECT
-        val k = t.height / 1.75
+        val k = t.height / 1.75 * People.EYE.z / People.MODEL_EYE
         val ahead = P3(sin(t.facing), cos(t.facing))
         val right = P3(cos(t.facing), -sin(t.facing))
-        val f = Sight.focal(lens, w)
-        val gait = gaits[t] ?: Gait(if (t.walking) 1.0 else 0.0, false, 1.45 * k)
-        val amount = gait.amount
-        val run = gait.running
-        val walked = t.at.dot(ahead) / gait.stride
-        val left = walked - Math.floor(walked)
-        val time = if (held == null) SystemClock.uptimeMillis() / 1000.0 else 0.0
-        fun deg(d: Double) = Math.toRadians(d)
-
-        // gli angoli di una gamba alla fase p (0: il tallone tocca terra), mescolati fra fermo e in cammino
-        fun hipAt(p: Double) = amount * if (run) 12 + 30 * cos(2 * PI * (p - 0.9)) else 6.5 + 18.5 * cos(2 * PI * (p - 0.96))
-        fun kneeAt(p: Double) = 4 + amount * ((if (run) 22 + 18 * bump(p, 0.15, 0.07) + 85 * bump(p, 0.68, 0.12)
-            else 5 + 13 * bump(p, 0.15, 0.06) + 57 * bump(p, 0.72, 0.085)) - 4)
-        fun ankleAt(p: Double) = 4 + amount * ((if (run) 8 * bump(p, 0.12, 0.06) - 25 * bump(p, 0.38, 0.06)
-            else -7 * bump(p, 0.07, 0.035) + 9 * bump(p, 0.42, 0.09) - 20 * bump(p, 0.62, 0.045) + 3 * bump(p, 0.85, 0.07)) - 4)
-        val phases = doubleArrayOf(left, (left + 0.5) % 1.0)
-
-        // il bacino gira e si sposta sul piede a terra, le spalle girano al contrario, il busto si piega in avanti
-        val pelvisTurn = -amount * (if (run) 0.1 else 0.07) * cos(2 * PI * (left - 0.96))
-        val shouldersTurn = -0.8 * pelvisTurn
-        val sway = -amount * (if (run) 0.01 else 0.022) * cos(2 * PI * (left - 0.3)) +
-            (1 - min(1.0, amount * 4)) * 0.008 * sin(time * 0.5 + t.at.x * 1.3)
-        val lean = amount * if (run) 0.14 else 0.04
-        val breath = (1 - min(1.0, amount * 4)) * 0.004 * sin(time * 1.6 + t.at.y)
-        fun turn(p: P3, a: Double) = P3(p.x * cos(a) + p.y * sin(a), -p.x * sin(a) + p.y * cos(a), p.z)
-        /** Un punto del busto: girato come il bacino in basso e come le spalle in alto, spostato e piegato. */
-        fun torso(p: P3): P3 {
-            val q = turn(p, pelvisTurn + (shouldersTurn - pelvisTurn) * ((p.z - 0.95) / 0.45).coerceIn(0.0, 1.0))
-            val up = max(0.0, q.z - 0.93)
-            return P3(q.x + sway, q.y + up * sin(lean), 0.93 + up * cos(lean) + min(0.0, q.z - 0.93) + if (q.z > 1.2) breath else 0.0)
+        val gait = gaits[t] ?: Gait(if (t.walking) 1.0 else 0.0, false, 1.45 * t.height / 1.75)
+        val ground = Sight.project(pose, t.at, lens, w, h) ?: return
+        val middle = t.at + P3(0.0, 0.0, k)
+        val depth = Sight.local(pose, middle).z
+        if (depth < Sight.NEAR) return
+        val pxPerM = Sight.focal(lens, w) / depth * k
+        if (pxPerM * 1.75 < 3) return
+        // da dove la guarda la camera: il lato (0 di fronte, 90 alla sua sinistra) e quanto dall'alto, verso il punto
+        // del corpo all'altezza della camera (da vicino al viso conta il viso, non i piedi)
+        val toCamera = pose.at - t.at
+        val az = Math.toDegrees(atan2(-toCamera.dot(right), toCamera.dot(ahead)))
+        val aim = pose.at.z.coerceIn(0.4 * k, 1.6 * k)
+        val el = Math.toDegrees(atan2(pose.at.z - aim, hypot(toCamera.x, toCamera.y)))
+        val name = People.pose(gait.amount, gait.running, t.at.dot(ahead) / gait.stride)
+        val sharp = softness < 0.7
+        val large = groups["l"]
+        val group = when {
+            !main -> groups["c"]
+            sharp && name == "stand" && large != null && el < 30 && pxPerM > (groups["m"]?.pxPerM ?: 0.0) * 1.2 -> large
+            else -> groups["m"]
+        } ?: return
+        val (first, second, weight) = People.pick(group, name, el, az) ?: return
+        val scale = (pxPerM / group.pxPerM).toFloat()
+        fun place(s: People.Sprite, into: RectF) {
+            val left = ground[0].toFloat() + (s.x - s.ax) * scale
+            val top = ground[1].toFloat() + (s.y - s.ay) * scale
+            into.set(left, top, left + s.w * scale, top + s.h * scale)
         }
-        fun dir(angle: Double, length: Double) = P3(0.0, sin(angle) * length, -cos(angle) * length)
-
-        // le giunture, nelle coordinate della persona: x alla sua destra, y davanti, z in su (in metri, per 1,75 m)
-        class Leg(val hip: P3, val knee: P3, val ankle: P3, val heel: P3, val toe: P3)
-        class Arm(val shoulder: P3, val elbow: P3, val wrist: P3, val hand: P3)
-        val legs = listOf(-1.0, 1.0).mapIndexed { i, side ->
-            val p = phases[i]
-            val hipA = deg(hipAt(p))
-            val shin = hipA - deg(kneeAt(p))
-            val foot = shin + deg(ankleAt(p))
-            // il fianco della gamba in aria scende un po'
-            val hip = torso(P3(side * 0.085, 0.0, 0.93)) + P3(0.0, 0.0, -0.02 * amount * bump(p, 0.75, 0.12))
-            val knee = hip + dir(hipA, 0.43)
-            val ankle = knee + dir(shin, 0.43)
-            val forward = P3(0.0, cos(foot), sin(foot))
-            val sole = ankle + dir(foot, 0.07)
-            Leg(hip, knee, ankle, sole + forward * -0.06, sole + forward * 0.17)
-        }
-        val drop = -legs.minOf { min(it.heel.z, it.toe.z) }
-        val arms = listOf(-1.0, 1.0).mapIndexed { i, side ->
-            // il braccio va con la gamba opposta
-            val other = hipAt(phases[1 - i])
-            val swing = deg(if (run) 3 + amount * 0.9 * (other - 12) else 2 + amount * 0.75 * (other - 6.5))
-            // a riposo il gomito è appena piegato e la mano sta di fianco alla coscia, a metà; il braccio sfiora la vita
-            val bend = deg(16 + amount * (if (run) 70 + 0.3 * Math.toDegrees(swing) else 8 + 0.8 * max(0.0, Math.toDegrees(swing))))
-            val shoulder = torso(P3(side * 0.172, -0.01, 1.405))
-            val elbow = shoulder + turn(dir(swing + lean, 0.3) + P3(side * 0.022, 0.0, 0.0), shouldersTurn)
-            val wrist = elbow + turn(dir(swing + bend + lean, 0.255) + P3(side * -0.004, 0.0, 0.0), shouldersTurn)
-            Arm(shoulder, elbow, wrist, wrist + turn(dir(swing + bend * 0.85 + lean, 0.17) + P3(side * -0.008, 0.0, 0.0), shouldersTurn))
-        }
-        fun world(p: P3) = t.at + right * (p.x * k) + ahead * (p.y * k) + P3(0.0, 0.0, (p.z + drop) * k)
-        fun at(p: P3) = Sight.project(pose, world(p), lens, w, h)
-        fun depth(p: P3) = Sight.local(pose, world(p)).z
-
-        val chest = at(torso(P3(0.0, 0.0, 1.25))) ?: return
-        if (f * k / chest[2] * 1.75 < 2) return
-        val shirt = tint(if (main) 0xFFD9573C.toInt() else 0xFF6F7B8C.toInt())
-        val trousers = tint(if (main) 0xFF27344A.toInt() else 0xFF3A3F47.toInt())
-        val skin = tint(0xFFE2B596.toInt())
-        val shoes = tint(0xFF1C1F24.toInt())
-        // per la luce sul busto: da che parte sta la camera
-        val seen = pose.at - t.at
-
-        // un tubo fra due giunture che si assottiglia (largo [ta] in cima e [tb] in fondo), con un filo più chiaro dalla
-        // parte del sole perché sembri tondo
-        fun limb(a: P3, b: P3, ta: Double, tb: Double, color: Int) {
-            val p = at(a) ?: return
-            val q = at(b) ?: return
-            val wa = (ta * f * k / p[2]).toFloat()
-            val wb = (tb * f * k / q[2]).toFloat()
-            tube(canvas, p[0].toFloat(), p[1].toFloat(), q[0].toFloat(), q[1].toFloat(), max(0.5f, wa / 2), max(0.5f, wb / 2), color)
-            if (max(wa, wb) > 4f) {
-                val off = 0.22f * lit
-                tube(canvas, p[0].toFloat() + wa * off, p[1].toFloat(), q[0].toFloat() + wb * off, q[1].toFloat(), wa * 0.16f, wb * 0.16f, scale(color, 1.16))
+        place(first, spriteRect)
+        place(second, spriteOther)
+        val blend = weight > 0.04
+        sprite.colorFilter = if (haze > 0.01) hazeFilter(haze) else null
+        val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
+        if (blur <= 1f) {
+            drawSprite(canvas, first, spriteRect, 255)
+            if (blend) drawSprite(canvas, second, spriteOther, (weight * 255).toInt())
+            // vicinissimi, di fronte: sopra il viso nitido e poi l'occhio (immagini apposta, molto più grandi)
+            if (main && name == "stand" && abs(az) < 12 && abs(el) < 12) for (detail in listOf("f", "e")) {
+                val g = groups[detail] ?: continue
+                if (pxPerM < g.pxPerM * 0.3) continue
+                val s = g.sprites["stand"]?.get(0)?.firstOrNull() ?: continue
+                val z = (pxPerM / g.pxPerM).toFloat()
+                val left = ground[0].toFloat() + (s.x - s.ax) * z
+                val top = ground[1].toFloat() + (s.y - s.ay) * z
+                spriteRect.set(left, top, left + s.w * z, top + s.h * z)
+                drawSprite(canvas, s, spriteRect, 255)
             }
+            return
         }
-        fun leg(l: Leg) {
-            limb(l.hip, l.knee, 0.165, 0.11, trousers)
-            limb(l.knee, l.ankle, 0.11, 0.085, trousers)
-            // la scarpa: dal tallone alla punta, un po' sopra la suola
-            val lift = P3(0.0, 0.0, 0.035)
-            limb(l.heel + lift, l.toe + lift, 0.09, 0.08, shoes)
-        }
-        // la manica corta fino a metà del braccio, poi il braccio, l'avambraccio e la mano, sempre più sottili
-        fun arm(a: Arm) {
-            val top = a.shoulder + (a.elbow - a.shoulder) * 0.1
-            val sleeve = a.shoulder + (a.elbow - a.shoulder) * 0.52
-            limb(sleeve, a.elbow, 0.086, 0.074, skin)
-            limb(a.elbow, a.wrist, 0.074, 0.054, skin)
-            limb(a.wrist, a.hand, 0.074, 0.05, scale(skin, 0.95))
-            limb(top, sleeve, 0.118, 0.104, shirt)
-        }
-        // busto e bacino: il contorno di sezioni ovali (altezza, mezza larghezza, mezza profondità)
-        fun trunk(sections: List<Triple<Double, Double, Double>>, color: Int) {
-            val points = ArrayList<P3>()
-            for ((z, half, deep) in sections) for (i in 0 until 12) {
-                val a = i * PI / 6
-                val p = at(torso(P3(cos(a) * half, sin(a) * deep, z))) ?: return
-                points.add(P3(p[0], p[1]))
-            }
-            val outline = hull(points)
-            path.reset()
-            outline.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x.toFloat(), p.y.toFloat()) else path.lineTo(p.x.toFloat(), p.y.toFloat()) }
-            path.close()
-            // la luce: il fianco al sole più chiaro, quello in ombra più scuro
-            val l = at(torso(P3(-0.2, 0.0, sections[0].first)))
-            val r = at(torso(P3(0.2, 0.0, sections[0].first)))
-            val facingSun = lighten(color, (if (ahead.dot(seen) > 0) ahead else ahead * -1.0))
-            if (l != null && r != null && abs(r[0] - l[0]) > 1) {
-                paint.shader = LinearGradient(l[0].toFloat(), l[1].toFloat(), r[0].toFloat(), r[1].toFloat(),
-                    intArrayOf(lighten(color, right * -1.0), facingSun, lighten(color, right)), null, Shader.TileMode.CLAMP)
-            } else paint.color = facingSun
-            canvas.drawPath(path, paint)
-            paint.shader = null
-        }
-
-        val body = depth(torso(P3(0.0, 0.0, 1.2)))
-        val (behind, before) = arms.partition { depth(it.elbow) > body }
-        behind.forEach { arm(it) }
-        legs.sortedByDescending { depth(it.knee) }.forEach { leg(it) }
-        trunk(listOf(Triple(0.8, 0.12, 0.09), Triple(0.97, 0.16, 0.11), Triple(1.05, 0.155, 0.1)), trousers)
-        // il collo prima della maglietta: il girocollo lo copre in fondo
-        limb(torso(P3(0.0, -0.005, 1.43)), torso(P3(0.0, 0.0, 1.54)), 0.11, 0.1, scale(skin, 0.9))
-        trunk(listOf(Triple(1.0, 0.165, 0.11), Triple(1.12, 0.155, 0.1), Triple(1.28, 0.18, 0.12), Triple(1.36, 0.2, 0.11), Triple(1.43, 0.17, 0.09), Triple(1.475, 0.08, 0.06)), shirt)
-        // la testa resta quasi dritta mentre le spalle girano; i capelli cambiano da persona a persona
-        val hairs = intArrayOf(0xFF3B2A21.toInt(), 0xFF1E1A18.toInt(), 0xFF6B4A32.toInt(), 0xFF8C8680.toInt(), 0xFF2C211B.toInt())
-        val hair = if (main) hairs[0] else hairs[1 + abs((t.height * 997).toInt() + (t.width * 131).toInt()) % 4]
-        head(canvas, pose, torso(P3(0.0, 0.0, 1.615)), shouldersTurn * 0.3, { world(it) }, (0.119 * f * k / chest[2]).toFloat(), hair, w, h)
-        before.forEach { arm(it) }
+        // sfocata: la persona piccola su un foglio a parte, poi ingrandita (il filtro la ammorbidisce)
+        val bounds = RectF(spriteRect).apply { if (blend) union(spriteOther) }
+        val sw = (bounds.width() / blur).toInt() + 2
+        val sh = (bounds.height() / blur).toInt() + 2
+        val sheet = scratch(sw, sh)
+        sheet.eraseColor(0)
+        val sheetCanvas = Canvas(sheet)
+        sheetCanvas.scale(1 / blur, 1 / blur)
+        sheetCanvas.translate(-bounds.left, -bounds.top)
+        val filter = sprite.colorFilter
+        sprite.colorFilter = null
+        drawSprite(sheetCanvas, first, spriteRect, 255)
+        if (blend) drawSprite(sheetCanvas, second, spriteOther, (weight * 255).toInt())
+        sprite.colorFilter = filter
+        sprite.alpha = 255
+        canvas.drawBitmap(sheet, Rect(0, 0, sw, sh), RectF(bounds.left, bounds.top, bounds.left + sw * blur, bounds.top + sh * blur), sprite)
     }
 
-    /** Una campana che si ripete a ogni passo: le curve della camminata sono fatte di queste. */
-    private fun bump(p: Double, mu: Double, sigma: Double): Double {
-        var d = p - mu
-        d -= Math.rint(d)
-        return exp(-d * d / (2 * sigma * sigma))
+    private val sprite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val spriteRect = RectF()
+    private val spriteOther = RectF()
+    /** Quanto è sfocata la cosa che si sta disegnando (pixel), per le persone. */
+    private var softness = 0.0
+    private var sheet: Bitmap? = null
+
+    /** Il foglio per le persone sfocate: almeno [w] × [h], riusato. */
+    private fun scratch(w: Int, h: Int): Bitmap {
+        val old = sheet
+        if (old != null && old.width >= w && old.height >= h) return old
+        return Bitmap.createBitmap(max(w, old?.width ?: 0), max(h, old?.height ?: 0), Bitmap.Config.ARGB_8888).also { sheet = it }
+    }
+
+    private fun drawSprite(canvas: Canvas, s: People.Sprite, at: RectF, alpha: Int) {
+        val bitmap = Sprites.bitmap(context, s.file) ?: return
+        sprite.alpha = alpha
+        canvas.drawBitmap(bitmap, null, at, sprite)
+    }
+
+    /** I colori verso quello dell'aria di [amount] (0–1), come [tint]. */
+    private fun hazeFilter(amount: Double): ColorMatrixColorFilter {
+        val a = amount.toFloat().coerceIn(0f, 1f)
+        val keep = 1 - a
+        fun ch(shift: Int) = ((HAZE shr shift) and 0xFF) * a
+        return ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            keep, 0f, 0f, 0f, ch(16),
+            0f, keep, 0f, 0f, ch(8),
+            0f, 0f, keep, 0f, ch(0),
+            0f, 0f, 0f, 1f, 0f)))
     }
 
     /** Come cammina una persona adesso: quanto (0 ferma, 1 il passo pieno), se corre, e quanti metri fa ogni due passi. */
@@ -1449,286 +1393,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             result[who] = Gait(amount, running, stride)
         }
         return result
-    }
-
-    /** Un tubo da (ax, ay) a (bx, by), largo [ra] in cima e [rb] in fondo (metà della larghezza), con le punte tonde. */
-    private fun tube(canvas: Canvas, ax: Float, ay: Float, bx: Float, by: Float, ra: Float, rb: Float, color: Int) {
-        paint.color = color
-        val dx = bx - ax
-        val dy = by - ay
-        val len = kotlin.math.hypot(dx, dy)
-        if (len > 0.01f) {
-            val nx = -dy / len
-            val ny = dx / len
-            path.reset()
-            path.moveTo(ax + nx * ra, ay + ny * ra)
-            path.lineTo(bx + nx * rb, by + ny * rb)
-            path.lineTo(bx - nx * rb, by - ny * rb)
-            path.lineTo(ax - nx * ra, ay - ny * ra)
-            path.close()
-            canvas.drawPath(path, paint)
-        }
-        canvas.drawCircle(ax, ay, ra, paint)
-        canvas.drawCircle(bx, by, rb, paint)
-    }
-
-    /**
-     * La testa in 3D, attorno a [center] (nelle coordinate della persona, che [world] porta nella scena) e girata di [turned]:
-     * un uovo più stretto alla mascella e sotto la nuca, fatto di tante facce piccole. Ognuna è pelle o capelli (un po' più
-     * fuori, scendono dietro fino alla nuca), prende la luce secondo dove guarda e si disegna dalla più lontana. Poi le
-     * orecchie, le ciocche, e dove si vedono gli occhi, le sopracciglia, il naso e la bocca: girando attorno alla persona
-     * tutto cambia piano, senza scatti. [size] è mezza altezza della testa in pixel: da lontano basta meno.
-     */
-    private fun head(canvas: Canvas, pose: Pose, center: P3, turned: Double, world: (P3) -> P3, size: Float, hairColor: Int, w: Double, h: Double) {
-        val hx = P3(cos(turned), -sin(turned))
-        val hy = P3(sin(turned), cos(turned))
-        fun project(p: P3) = Sight.project(pose, p, lens, w, h)
-        val skin = tint(0xFFE3B598.toInt())
-        val hair = tint(hairColor)
-        val middle = world(center)
-        if (size < 3.5f) {
-            val c = project(middle) ?: return
-            val x = c[0].toFloat()
-            val y = c[1].toFloat()
-            paint.color = skin
-            canvas.drawOval(x - size * 0.68f, y - size, x + size * 0.68f, y + size, paint)
-            paint.color = hair
-            canvas.drawOval(x - size * 0.72f, y - size * 1.06f, x + size * 0.72f, y - size * 0.15f, paint)
-            return
-        }
-        val camera = pose.at
-
-        // un punto della testa a latitudine u e longitudine v (0 davanti, in su e verso la sua destra), [grow] volte più fuori
-        fun surface(u: Double, v: Double, grow: Double = 1.0): P3 {
-            val sx = cos(u) * sin(v)
-            val sy = cos(u) * cos(v)
-            val sz = sin(u)
-            var x = sx * 0.077
-            var y = sy * 0.097
-            if (sz < 0) {
-                x *= 1 - 0.2 * sz * sz
-                // dietro, sotto la nuca, rientra verso il collo
-                if (sy < 0) y *= 1 - 0.75 * sz * sz
-            }
-            return center + hx * (x * grow) + hy * (y * grow + 0.01) + P3(0.0, 0.0, sz * 0.117 * grow)
-        }
-        // dove cominciano i capelli (la latitudine) girando dal davanti (0°) al dietro (180°): la fronte, la tempia, la
-        // basetta davanti all'orecchio, sopra l'orecchio, dietro l'orecchio e giù fino alla nuca
-        fun hairline(v: Double): Double {
-            val a = Math.toDegrees(abs(Math.IEEEremainder(v, 2 * PI)))
-            val i = (1 until HAIRLINE.size).first { HAIRLINE[it].first >= a || it == HAIRLINE.size - 1 }
-            val (a0, h0) = HAIRLINE[i - 1]
-            val (a1, h1) = HAIRLINE[i]
-            return kotlin.math.asin(h0 + (h1 - h0) * ((a - a0) / (a1 - a0)).coerceIn(0.0, 1.0))
-        }
-        fun hairy(u: Double, v: Double) = u > hairline(v)
-        fun unit(p: P3) = p * (1 / max(1e-9, p.length()))
-        /** Una direzione della persona, nella scena. */
-        fun towards(d: P3) = unit(world(center + d) - middle)
-        fun facing(p: P3, normal: P3) = normal.dot(unit(camera - p))
-
-        class Face(val points: List<DoubleArray>, val color: Int, val depth: Double)
-        val faces = ArrayList<Face>()
-        // le facce in colonne attorno alla testa; in ogni colonna la pelle sotto e i capelli sopra, divisi proprio
-        // all'attaccatura perché non venga a scalini. I capelli partono appena staccati e poi prendono il loro spessore
-        val (skinRows, hairRows, cols) = when {
-            size < 12f || paint.maskFilter != null -> Triple(5, 4, 12)
-            size < 30f -> Triple(8, 6, 22)
-            else -> Triple(12, 9, 32)
-        }
-        for (j in 0 until cols) for (part in 0..1) {
-            val v0 = 2 * PI * j / cols
-            val v1 = 2 * PI * (j + 1) / cols
-            val hairs = part == 1
-            val rows = if (hairs) hairRows else skinRows
-            fun u(v: Double, r: Int) = if (hairs) hairline(v) + (PI / 2 - hairline(v)) * r / rows else -PI / 2 + (hairline(v) + PI / 2) * r / rows
-            fun grow(r: Int) = if (hairs) 1.0 + 0.07 * min(1.0, 0.3 + 4.0 * r / rows) else 1.0
-            for (i in 0 until rows) {
-                val corners = listOf(surface(u(v0, i), v0, grow(i)), surface(u(v1, i), v1, grow(i)), surface(u(v1, i + 1), v1, grow(i + 1)), surface(u(v0, i + 1), v0, grow(i + 1))).map(world)
-                val mid = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25
-                val a = corners[2] - corners[0]
-                val b = corners[3] - corners[1]
-                var n = unit(P3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x))
-                if (n.dot(mid - middle) < 0) n = n * -1.0
-                val color = if (hairs) scale(hair, 0.9 + 0.2 * (((i * 7349 + j * 1931) xor (i * j * 31)) and 255) / 255.0) else skin
-                // tutte, anche quelle dietro: dove i capelli fanno uno scalino sulla pelle, si vede il loro spessore
-                faces.add(Face(corners.map { project(it) ?: return }, shade(color, n), Sight.local(pose, mid).z))
-            }
-        }
-        // le orecchie: piatte, sui lati, il bordo dietro un po' staccato. Quella girata verso la camera sopra la testa,
-        // l'altra sotto (se ne vede solo quello che sporge)
-        val ears = listOf(-1.0, 1.0).map { side ->
-            val c = surface(-0.1, side * PI / 2) + hx * (side * 0.003)
-            fun ring(k: Double, forward: Double): List<DoubleArray>? = (0 until 10).map { i ->
-                val a = 2 * PI * i / 10
-                project(world(c + hy * (k * 0.02 * cos(a) - 0.006 + forward) + P3(0.0, 0.0, k * 0.03 * sin(a)) + hx * (side * 0.006 * (1 - cos(a))))) ?: return null
-            }
-            val normal = towards(hx * side + hy * -0.3)
-            Face(ring(1.0, 0.0) ?: return, shade(scale(skin, 0.95), normal), facing(world(c), towards(hx * side))) to
-                Face(ring(0.5, 0.004) ?: return, shade(scale(skin, 0.74), normal), 0.0)
-        }
-        fun draw(face: Face) {
-            path.reset()
-            face.points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p[0].toFloat(), p[1].toFloat()) else path.lineTo(p[0].toFloat(), p[1].toFloat()) }
-            path.close()
-            paint.color = face.color
-            canvas.drawPath(path, paint)
-        }
-        paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeWidth = 1f
-        ears.filter { it.first.depth < 0 }.forEach { draw(it.first) }
-        faces.sortedByDescending { it.depth }.forEach { draw(it) }
-        // davanti, con l'incavo più scuro dentro, così si stacca dalla pelle
-        for ((ear, hollow) in ears) if (ear.depth >= 0) {
-            draw(ear)
-            if (ear.depth > 0.25 && size > 8f) {
-                draw(hollow)
-                stroke.color = scale(ear.color, 0.8)
-                stroke.strokeWidth = max(1f, size * 0.03f)
-                path.reset()
-                ear.points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p[0].toFloat(), p[1].toFloat()) else path.lineTo(p[0].toFloat(), p[1].toFloat()) }
-                path.close()
-                canvas.drawPath(path, stroke)
-            }
-        }
-        paint.style = Paint.Style.FILL
-        if (size < 6f || paint.maskFilter != null) return
-
-        fun at(u: Double, v: Double, out: Double = 0.0) = project(world(surface(u, v) + hy * out))
-        /** Quanto un punto della faccia guarda la camera (1 dritto, 0 di taglio, meno di 0 dall'altra parte). */
-        fun seen(u: Double, v: Double): Double {
-            val p = surface(u, v)
-            return facing(world(p), unit(world(p) - middle))
-        }
-        fun x(p: DoubleArray) = p[0].toFloat()
-        fun y(p: DoubleArray) = p[1].toFloat()
-        val line = max(1f, size * 0.04f)
-        stroke.strokeCap = Paint.Cap.ROUND
-
-        // le ciocche: righe un po' più scure che scendono dalla cima della testa, dove si vedono
-        if (size > 10f) {
-            stroke.strokeWidth = max(1f, size * 0.025f)
-            for (j in 0 until 16) {
-                val v = 2 * PI * j / 16 + 0.1
-                var last: DoubleArray? = null
-                var u = 1.35
-                while (u > -1.0 && hairy(u - 0.05, v)) {
-                    val p = world(surface(u, v + 0.08 * (1.35 - u), 1.075))
-                    val q = if (facing(p, unit(p - middle)) > 0.08) project(p) else null
-                    if (last != null && q != null) {
-                        stroke.color = shade(scale(hair, 0.78), unit(p - middle))
-                        canvas.drawLine(x(last), y(last), x(q), y(q), stroke)
-                    }
-                    last = q
-                    u -= 0.22
-                }
-            }
-        }
-
-        // gli occhi: il bianco a mandorla, l'iride e la pupilla dentro, la palpebra sopra; poi le sopracciglia
-        for (side in listOf(-1.0, 1.0)) {
-            val v0 = side * 0.45
-            val u0 = 0.02
-            val look = seen(u0, v0)
-            if (look < 0.12) continue
-            val fade = ((look - 0.12) / 0.25).coerceIn(0.0, 1.0)
-            val inner = at(u0, v0 - side * 0.16) ?: continue
-            val outer = at(u0 + 0.015, v0 + side * 0.17) ?: continue
-            val top = at(u0 + 0.075, v0) ?: continue
-            val bottom = at(u0 - 0.06, v0) ?: continue
-            val eye = Path().apply {
-                moveTo(x(inner), y(inner))
-                quadTo(x(top), y(top), x(outer), y(outer))
-                quadTo(x(bottom), y(bottom), x(inner), y(inner))
-                close()
-            }
-            paint.color = alpha(tint(0xFFEFEAE4.toInt()), (255 * fade).toInt())
-            canvas.drawPath(eye, paint)
-            val iris = at(u0, v0, 0.004)
-            if (iris != null) {
-                val r = (0.36 * kotlin.math.hypot(top[0] - bottom[0], top[1] - bottom[1])).toFloat()
-                canvas.save()
-                canvas.clipPath(eye)
-                paint.color = alpha(tint(0xFF5A4632.toInt()), (255 * fade).toInt())
-                canvas.drawCircle(x(iris), y(iris), r, paint)
-                paint.color = alpha(0xFF141110.toInt(), (255 * fade).toInt())
-                canvas.drawCircle(x(iris), y(iris), r * 0.45f, paint)
-                canvas.restore()
-            }
-            stroke.color = alpha(scale(skin, 0.45), (255 * fade).toInt())
-            stroke.strokeWidth = line
-            canvas.drawPath(Path().apply { moveTo(x(inner), y(inner)); quadTo(x(top), y(top), x(outer), y(outer)) }, stroke)
-            val b1 = at(u0 + 0.19, v0 - side * 0.17)
-            val bm = at(u0 + 0.24, v0 + side * 0.02)
-            val b2 = at(u0 + 0.18, v0 + side * 0.22)
-            if (b1 != null && bm != null && b2 != null) {
-                stroke.color = alpha(scale(hair, 0.9), (255 * fade).toInt())
-                stroke.strokeWidth = max(1f, size * 0.065f)
-                canvas.drawPath(Path().apply { moveTo(x(b1), y(b1)); quadTo(x(bm), y(bm), x(b2), y(b2)) }, stroke)
-            }
-        }
-
-        // il naso: due facce dalla radice alla punta, illuminate ognuna dalla sua parte, e sotto l'ombra delle narici.
-        // Sporge: di profilo esce dalla linea della faccia
-        if (seen(-0.3, 0.0) > -0.15) {
-            val bridge = world(surface(0.02, 0.0) + hy * 0.004)
-            val tip = world(surface(-0.36, 0.0) + hy * 0.03)
-            val base = world(surface(-0.46, 0.0) + hy * 0.012)
-            val wings = listOf(-1.0, 1.0).map { side -> side to world(surface(-0.43, side * 0.15) + hy * 0.008) }
-            for ((side, wing) in wings.sortedByDescending { Sight.local(pose, it.second).z }) {
-                val color = shade(skin, towards(hy * 0.6 + hx * (side * 0.8)))
-                val a = project(bridge) ?: continue
-                val b = project(tip) ?: continue
-                val c = project(wing) ?: continue
-                val d = project(base) ?: continue
-                paint.color = color
-                path.reset()
-                path.moveTo(x(a), y(a))
-                path.lineTo(x(b), y(b))
-                path.lineTo(x(d), y(d))
-                path.lineTo(x(c), y(c))
-                path.close()
-                canvas.drawPath(path, paint)
-            }
-            val l = project(wings[0].second)
-            val r = project(wings[1].second)
-            val d = project(base)
-            val b = project(tip)
-            if (l != null && r != null && d != null && b != null) {
-                paint.color = scale(skin, 0.7)
-                path.reset()
-                path.moveTo(x(l), y(l))
-                path.lineTo(x(b), y(b))
-                path.lineTo(x(r), y(r))
-                path.lineTo(x(d), y(d))
-                path.close()
-                canvas.drawPath(path, paint)
-            }
-        }
-
-        // la bocca: le labbra, e la riga in mezzo un po' più scura
-        val mouth = seen(-0.6, 0.0)
-        if (mouth > 0.05) {
-            val fade = ((mouth - 0.05) / 0.25).coerceIn(0.0, 1.0)
-            val l = at(-0.6, -0.27)
-            val r = at(-0.6, 0.27)
-            val up = at(-0.5, 0.0, 0.012)
-            val down = at(-0.74, 0.0, 0.01)
-            val mid = at(-0.6, 0.0, 0.012)
-            if (l != null && r != null && up != null && down != null && mid != null) {
-                paint.color = alpha(tint(0xFFB46E66.toInt()), (255 * fade).toInt())
-                canvas.drawPath(Path().apply {
-                    moveTo(x(l), y(l))
-                    quadTo(x(up), y(up), x(r), y(r))
-                    quadTo(x(down), y(down), x(l), y(l))
-                    close()
-                }, paint)
-                stroke.color = alpha(tint(0xFF6E3A34.toInt()), (255 * fade).toInt())
-                stroke.strokeWidth = max(1f, size * 0.03f)
-                canvas.drawPath(Path().apply { moveTo(x(l), y(l)); quadTo(x(mid), y(mid), x(r), y(r)) }, stroke)
-            }
-        }
-        stroke.strokeCap = Paint.Cap.BUTT
     }
 
     // ---- la scena dall'alto
@@ -2071,4 +1735,20 @@ object MovesEntry {
         }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { leftMargin = ui.dp(6) })
         card.addView(row, ui.lp(top = 2, bottom = 2))
     }
+}
+
+/** Le immagini delle persone (vedi [People]): gli indici letti una volta, le immagini tenute in memoria finché c'è posto. */
+private object Sprites {
+    private var groups: Map<String, People.Group>? = null
+    private val cache = object : android.util.LruCache<String, Bitmap>(40 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    fun groups(context: Context): Map<String, People.Group> = groups ?: listOf("m", "l", "c", "f", "e").mapNotNull { name ->
+        runCatching { context.assets.open("persona/$name.txt").bufferedReader().use { People.parse(it.readText()) } }.getOrNull()
+    }.associateBy { it.name }.also { groups = it }
+
+    fun bitmap(context: Context, file: String): Bitmap? = cache.get(file) ?: runCatching {
+        context.assets.open(file).use { BitmapFactory.decodeStream(it) }
+    }.getOrNull()?.also { cache.put(file, it) }
 }

@@ -894,4 +894,32 @@ class LogicTest {
         assertTrue(godfather.frames().startsWith("https://www.google.com/search?tbm=isch&q=The+Godfather"))
         assertTrue(Films.of("nessuno").isEmpty())
     }
+
+    @Test fun people() {
+        val index = "SET m 320 640 278.2609 1.8376\n" +
+            (0 until 4).joinToString("\n") { "stand 0 ${it * 90} 85 88 149 516 160.0 601.6" } + "\n" +
+            "stand 35 0 85 120 149 480 160.0 470.0\n" +
+            (0 until 4).joinToString("\n") { "walk03 0 ${it * 90} 80 80 150 520 160.0 601.6" }
+        val g = People.parse(index)!!
+        assertEquals("m", g.name)
+        assertEquals(278.2609, g.pxPerM, 1e-6)
+        assertEquals("persona/m/walk03_e0_a90.webp", g.sprites["walk03"]!![0]!![1].file)
+        // fra 0° e 90°, a 30°: la prima a 0°, la seconda a 90°, pesa un terzo
+        val (a, b, w) = People.pick(g, "stand", 5.0, 30.0)!!
+        assertEquals(0, a.az)
+        assertEquals(90, b.az)
+        assertEquals(1 / 3.0, w, 1e-9)
+        // dopo l'ultimo lato si torna al primo; -45° è 315°
+        val (c, d, _) = People.pick(g, "stand", 0.0, -45.0)!!
+        assertEquals(270, c.az)
+        assertEquals(0, d.az)
+        // l'elevazione più vicina; una posa che non c'è diventa ferma
+        assertEquals(35, People.pick(g, "stand", 30.0, 0.0)!!.first.el)
+        assertEquals("stand", People.pick(g, "run02", 0.0, 0.0)!!.first.pose)
+        assertEquals("stand", People.pose(0.1, false, 0.5))
+        assertEquals("walk03", People.pose(1.0, false, 0.26))
+        assertEquals("walk00", People.pose(1.0, false, 2.01))
+        assertEquals("run07", People.pose(1.0, true, -0.05))
+        assertEquals(null, People.parse("niente"))
+    }
 }
