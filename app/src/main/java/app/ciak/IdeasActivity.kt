@@ -3,21 +3,30 @@ package app.ciak
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.time.ZoneId
 import java.util.UUID
 
-/** Un'idea o una richiesta per migliorare l'app; [sent] è quando è stata mandata (0 se è ancora da mandare). */
-data class Idea(val id: String, val text: String, val written: Long, val sent: Long = 0) {
+/**
+ * Un'idea o una richiesta per migliorare l'app; [sent] è quando è stata mandata (0 se è ancora da mandare), [issue] il
+ * numero della sua Issue su GitHub (0 se è andata in un altro modo).
+ */
+data class Idea(val id: String, val text: String, val written: Long, val sent: Long = 0, val issue: Int = 0) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("testo", text).put("scritta", written).put("mandata", sent)
+        .put("issue", issue)
 
     companion object {
-        fun parse(o: JSONObject) = Idea(o.getString("id"), o.optString("testo"), o.optLong("scritta"), o.optLong("mandata"))
+        fun parse(o: JSONObject) = Idea(o.getString("id"), o.optString("testo"), o.optLong("scritta"), o.optLong("mandata"),
+            o.optInt("issue"))
 
         fun list(json: String?): List<Idea> = runCatching {
             val a = JSONArray(json)
@@ -36,18 +45,73 @@ data class Idea(val id: String, val text: String, val written: Long, val sent: L
 }
 
 /**
- * Le idee e richieste per l'app, dal menu dell'omino: si scrivono un po' alla volta, poi si mandano tutte insieme su
- * WhatsApp (da incollare a chi sviluppa l'app). Restano solo su questo telefono.
+ * Le richieste come Issue del repository dell'app su GitHub, dove Claude le legge («ci sono nuove idee?») e le chiude
+ * col commit che le fa. Il repository è pubblico: le Issue le vede chiunque. Per scriverle da sola l'app usa una chiave
+ * (token) fatta dall'utente e incollata qui, che resta solo sul telefono; senza, apre la pagina di GitHub già scritta.
+ */
+object Issues {
+    const val API = "https://api.github.com/repos/${Updater.REPO}/issues"
+
+    /** Dove fare la chiave: solo questo repository, solo le Issue (i parametri riempiono il modulo, se GitHub li usa). */
+    const val TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new?name=Ciak&description=" +
+        "Richieste%20dall%27app%20Ciak&target_name=gianlucafalzone&expires_in=none&issues=write"
+
+    /** Il titolo: la prima riga, al massimo 70 caratteri. */
+    fun title(text: String): String {
+        val line = text.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "Richiesta"
+        return if (line.length <= 70) line else line.take(69).trimEnd() + "…"
+    }
+
+    /** Il testo della Issue: la richiesta e sotto da dove arriva (versione dell'app, telefono, giorno). */
+    fun body(text: String, version: String, phone: String, today: LocalDate): String =
+        text.trim() + "\n\n---\nDall'app Ciak $version · $phone · ${Dates.long(today)}"
+
+    /** La richiesta per l'API di GitHub. */
+    fun json(text: String, version: String, phone: String, today: LocalDate): String =
+        JSONObject().put("title", title(text)).put("body", body(text, version, phone, today)).toString()
+
+    /** Senza chiave: la pagina di una Issue nuova già scritta, con tutte le richieste numerate (la si manda con un tocco). */
+    fun page(list: List<Idea>, version: String, phone: String, today: LocalDate): String {
+        val title = if (list.size == 1) title(list[0].text) else "${list.size} richieste dall'app"
+        val text = if (list.size == 1) list[0].text else list.mapIndexed { i, idea -> "${i + 1}. ${idea.text.trim()}" }.joinToString("\n\n")
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        return "https://github.com/${Updater.REPO}/issues/new?title=${enc(title)}&body=${enc(body(text, version, phone, today))}"
+    }
+
+    /** I numeri delle Issue chiuse (cioè fatte) fra quelle di una risposta dell'API. */
+    fun closed(json: String): Set<Int> = runCatching {
+        val a = JSONArray(json)
+        (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("state") == "closed" }.map { it.getInt("number") }.toSet()
+    }.getOrDefault(emptySet())
+
+    /** Cosa dire se GitHub non la prende. */
+    fun problem(code: Int): String = when (code) {
+        401 -> "La chiave non va più (scaduta o cancellata): rifalla e incollala di nuovo."
+        403, 404 -> "La chiave non può scrivere le Issue di ciak: rifalla con «Issues: Read and write» sul repository ciak."
+        -1 -> "Niente rete: riprova quando sei connesso."
+        else -> "GitHub ha risposto $code: riprova fra poco."
+    }
+}
+
+/**
+ * Le idee e richieste per l'app, dal menu dell'omino: si scrivono un po' alla volta, poi si mandano a Claude come Issue
+ * su GitHub ([Issues]): da sola se l'app è collegata con una chiave, se no dalla pagina di GitHub già scritta; resta
+ * WhatsApp. Fra quelle mandate, «Fatta» quando la sua Issue è chiusa.
  */
 class IdeasActivity : CiakActivity() {
 
     private lateinit var ui: Ui
     private lateinit var store: Store
     private lateinit var page: Ui.Page
-    private var askAfterSend = false
+    /** Tornando da WhatsApp o da GitHub: chiedere se sono partite, e cosa dire. */
+    private var askAfterSend: String? = null
+    private var sending = false
+    /** Le Issue chiuse, chieste a GitHub aprendo la pagina. */
+    private var done: Set<Int> = emptySet()
 
     companion object {
         private const val KEY = "richieste"
+        private const val TOKEN = "github_token"
         fun pending(store: Store): Int = Idea.list(store.prefs.getString(KEY, null)).count { it.sent == 0L }
     }
 
@@ -56,24 +120,24 @@ class IdeasActivity : CiakActivity() {
         ui = Ui(this)
         store = Store.get(this)
         page = ui.page("Idee e richieste", "Cosa cambiare o aggiungere all'app")
+        refreshDone()
     }
 
     override fun onResume() {
         super.onResume()
         render()
-        if (askAfterSend) {
-            askAfterSend = false
-            AlertDialog.Builder(this)
-                .setTitle("Le hai mandate?")
-                .setMessage("Le sposto fra «Già mandate», così la prossima volta mandi solo quelle nuove.")
-                .setPositiveButton("Sì, spostale") { _, _ ->
-                    val now = System.currentTimeMillis()
-                    save(load().map { if (it.sent == 0L) it.copy(sent = now) else it })
-                    render()
-                }
-                .setNegativeButton("No", null)
-                .show()
-        }
+        val question = askAfterSend ?: return
+        askAfterSend = null
+        AlertDialog.Builder(this)
+            .setTitle(question)
+            .setMessage("Le sposto fra «Già mandate», così la prossima volta mandi solo quelle nuove.")
+            .setPositiveButton("Sì, spostale") { _, _ ->
+                val now = System.currentTimeMillis()
+                save(load().map { if (it.sent == 0L) it.copy(sent = now) else it })
+                render()
+            }
+            .setNegativeButton("No", null)
+            .show()
     }
 
     private fun load(): List<Idea> = Idea.list(store.prefs.getString(KEY, null))
@@ -81,6 +145,8 @@ class IdeasActivity : CiakActivity() {
     private fun save(list: List<Idea>) {
         store.prefs.edit().putString(KEY, Idea.json(list)).apply()
     }
+
+    private fun token(): String? = store.prefs.getString(TOKEN, null)?.takeIf { it.isNotBlank() }
 
     private fun render() {
         val body = page.body
@@ -91,8 +157,9 @@ class IdeasActivity : CiakActivity() {
 
         val intro = ui.card(body)
         intro.addView(ui.text("Scrivi qui cosa vorresti cambiare o aggiungere, anche un po' alla volta: una richiesta per " +
-            "volta, con parole tue (dove, cosa non va, come lo vorresti). Quando sei soddisfatto, mandale tutte su " +
-            "WhatsApp e incollale a Claude.", 14.5f, ui.color(R.color.muted)), ui.lp())
+            "volta, con parole tue (dove, cosa non va, come lo vorresti). Quando sei soddisfatto, mandale a Claude: vanno " +
+            "su GitHub, fra le «Issues» di Ciak, e a Claude basta chiedere «ci sono nuove idee?». Il repository è pubblico: " +
+            "quello che scrivi lo può leggere chiunque.", 14.5f, ui.color(R.color.muted)), ui.lp())
         intro.addView(ui.button("Scrivi una richiesta") { edit(null) }, ui.lp(top = 14, bottom = 4))
 
         if (pending.isNotEmpty()) {
@@ -101,14 +168,34 @@ class IdeasActivity : CiakActivity() {
                 ui.menuRow(card, "${i + 1}. ${idea.text.trim()}", "Scritta ${whenText(idea.written)} · tocca per cambiarla",
                     R.drawable.ic_edit, divider = i > 0) { edit(idea) }
             }
-            card.addView(ui.button("Manda su WhatsApp") { send(pending) }, ui.lp(top = 14, bottom = 4))
+            card.addView(ui.button(if (sending) "Sto mandando…" else "Manda a Claude") { if (!sending) send(pending) },
+                ui.lp(top = 14, bottom = 4))
+            card.addView(ui.soft("Manda su WhatsApp") { whatsapp(pending) }, ui.lp(top = 6, bottom = 4))
+        }
+
+        val github = ui.card(body, "GitHub")
+        if (token() != null) {
+            github.addView(ui.text("Collegata: le richieste partono da sole, una Issue ciascuna.", 14.5f, ui.color(R.color.muted)), ui.lp())
+            github.addView(ui.soft("Scollega") {
+                store.prefs.edit().remove(TOKEN).apply()
+                render()
+            }, ui.lp(top = 14, bottom = 4))
+        } else {
+            github.addView(ui.text("Non collegata: «Manda a Claude» apre la pagina di GitHub già scritta e tocchi «Create». " +
+                "Collegala una volta e partono da sole, con un tocco.", 14.5f, ui.color(R.color.muted)), ui.lp())
+            github.addView(ui.soft("Collega a GitHub") { connect() }, ui.lp(top = 14, bottom = 4))
         }
 
         if (sent.isNotEmpty()) {
             val card = ui.card(body, "Già mandate (${sent.size})")
             sent.forEachIndexed { i, idea ->
-                ui.menuRow(card, idea.text.trim(), "Mandata ${whenText(idea.sent)}", R.drawable.ic_share, divider = i > 0,
-                    tint = ui.color(R.color.muted)) { sentMenu(idea) }
+                val where = when {
+                    idea.issue in done -> " · #${idea.issue} · fatta"
+                    idea.issue > 0 -> " · #${idea.issue}"
+                    else -> ""
+                }
+                ui.menuRow(card, idea.text.trim(), "Mandata ${whenText(idea.sent)}$where", R.drawable.ic_share, divider = i > 0,
+                    tint = ui.color(if (idea.issue in done) R.color.accent_text else R.color.muted)) { sentMenu(idea) }
             }
         }
     }
@@ -152,23 +239,64 @@ class IdeasActivity : CiakActivity() {
     }
 
     private fun sentMenu(idea: Idea) {
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setMessage(idea.text)
             .setPositiveButton("Rimettila fra quelle da mandare") { _, _ ->
-                save(load().map { if (it.id == idea.id) it.copy(sent = 0) else it })
-                render()
-            }
-            .setNeutralButton("Cancella") { _, _ ->
-                save(load().filter { it.id != idea.id })
+                save(load().map { if (it.id == idea.id) it.copy(sent = 0, issue = 0) else it })
                 render()
             }
             .setNegativeButton("Chiudi", null)
-            .show()
+        if (idea.issue > 0) dialog.setNeutralButton("Apri su GitHub") { _, _ ->
+            Updater.browser(this, "https://github.com/${Updater.REPO}/issues/${idea.issue}")
+        } else dialog.setNeutralButton("Cancella") { _, _ ->
+            save(load().filter { it.id != idea.id })
+            render()
+        }
+        dialog.show()
     }
 
+    private fun phone() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+
+    /** A Claude: con la chiave una Issue per richiesta, da sola; senza, la pagina di GitHub già scritta. */
     private fun send(list: List<Idea>) {
-        val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
-        val text = Idea.message(list, Updater.installed(this), phone, LocalDate.now())
+        val key = token()
+        val version = Updater.installed(this)
+        if (key == null) {
+            val url = Issues.page(list, version, phone(), LocalDate.now())
+            if (runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess) askAfterSend = "L'hai creata?"
+            return
+        }
+        sending = true
+        render()
+        val phone = phone()
+        Thread {
+            var problem: String? = null
+            val made = HashMap<String, Int>()
+            for (idea in list) {
+                val (code, answer) = call("POST", Issues.API, key, Issues.json(idea.text, version, phone, LocalDate.now()))
+                if (code != 201) {
+                    problem = Issues.problem(code)
+                    break
+                }
+                made[idea.id] = runCatching { JSONObject(answer).getInt("number") }.getOrDefault(0)
+            }
+            runOnUiThread {
+                sending = false
+                val now = System.currentTimeMillis()
+                save(load().map { idea -> made[idea.id]?.let { idea.copy(sent = now, issue = it) } ?: idea })
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                render()
+                if (problem != null) AlertDialog.Builder(this)
+                    .setTitle(if (made.isEmpty()) "Non sono partite" else "Ne sono partite ${made.size}")
+                    .setMessage(problem)
+                    .setPositiveButton("Ok", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun whatsapp(list: List<Idea>) {
+        val text = Idea.message(list, Updater.installed(this), phone(), LocalDate.now())
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -177,6 +305,82 @@ class IdeasActivity : CiakActivity() {
         val whatsapp = Intent(send).setPackage("com.whatsapp")
         val ok = runCatching { startActivity(whatsapp) }.isSuccess ||
             runCatching { startActivity(Intent.createChooser(send, "Manda le richieste")) }.isSuccess
-        if (ok) askAfterSend = true
+        if (ok) askAfterSend = "Le hai mandate?"
+    }
+
+    /** Collegare l'app a GitHub: la chiave si fa sul sito e si incolla qui; si prova prima di tenerla. */
+    private fun connect() {
+        val box = ui.column().apply { setPadding(ui.dp(22), ui.dp(8), ui.dp(22), 0) }
+        ui.step(box, 1, "Tocca «Apri GitHub» ed entra col tuo account.")
+        ui.step(box, 2, "Token name: Ciak. Expiration: quella che vuoi, anche «No expiration».")
+        ui.step(box, 3, "Repository access: «Only select repositories», scegli ciak.")
+        ui.step(box, 4, "Permissions, Repository permissions: Issues su «Read and write».")
+        ui.step(box, 5, "«Generate token», copia il codice (inizia con github_pat_) e incollalo qui sotto.")
+        box.addView(ui.soft("Apri GitHub") { Updater.browser(this, Issues.TOKEN_PAGE) }, ui.lp(top = 4, bottom = 4))
+        val field = ui.field(box, "La chiave", "", hint = "github_pat_…")
+        field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        AlertDialog.Builder(this)
+            .setTitle("Collega a GitHub")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Collega") { _, _ ->
+                val key = field.text.toString().trim()
+                if (key.isEmpty()) return@setPositiveButton
+                Thread {
+                    // chi è: dice solo se la chiave è buona (i permessi si vedono alla prima richiesta)
+                    val (code, _) = call("GET", "https://api.github.com/user", key, null)
+                    runOnUiThread {
+                        if (code == 200) store.prefs.edit().putString(TOKEN, key).apply()
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        render()
+                        AlertDialog.Builder(this)
+                            .setTitle(if (code == 200) "Collegata" else "Non va")
+                            .setMessage(if (code == 200) "D'ora in poi «Manda a Claude» le manda da sola." else Issues.problem(code))
+                            .setPositiveButton("Ok", null)
+                            .show()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    /** Le Issue chiuse fra quelle mandate, per scrivere «fatta» (le Issue sono pubbliche: la chiave non serve). */
+    private fun refreshDone() {
+        if (load().none { it.issue > 0 }) return
+        val key = token()
+        Thread {
+            val (code, answer) = call("GET", "${Issues.API}?state=closed&per_page=100", key, null)
+            if (code != 200) return@Thread
+            val closed = Issues.closed(answer)
+            runOnUiThread {
+                done = closed
+                if (!isFinishing && !isDestroyed) render()
+            }
+        }.start()
+    }
+
+    /** Una chiamata all'API di GitHub: il codice della risposta (-1 senza rete) e il testo. */
+    private fun call(method: String, url: String, key: String?, json: String?): Pair<Int, String> = try {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        if (key != null) connection.setRequestProperty("Authorization", "Bearer $key")
+        try {
+            if (json != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.use { it.write(json.toByteArray()) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: java.io.IOException) {
+        -1 to ""
     }
 }

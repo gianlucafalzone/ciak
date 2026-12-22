@@ -936,4 +936,31 @@ class LogicTest {
         assertEquals("run07", People.pose(1.0, true, -0.05))
         assertEquals(null, People.parse("niente"))
     }
+
+    @Test fun issues() {
+        // il titolo: la prima riga piena, al massimo 70 caratteri
+        assertEquals("Il microfono", Issues.title("\n  Il microfono  \nnella ripresa"))
+        val long = "a".repeat(100)
+        assertEquals(70, Issues.title(long).length)
+        assertTrue(Issues.title(long).endsWith("…"))
+        assertEquals("Richiesta", Issues.title("   "))
+        // il testo con sotto da dove arriva
+        val day = LocalDate.of(2026, 12, 22)
+        val body = Issues.body(" Segnare il microfono ", "1.60", "samsung SM-S938B, Android 17", day)
+        assertTrue(body.startsWith("Segnare il microfono\n\n---\nDall'app Ciak 1.60 · samsung SM-S938B, Android 17 · "))
+        val json = JSONObject(Issues.json("Segnare il microfono", "1.60", "x", day))
+        assertEquals("Segnare il microfono", json.getString("title"))
+        // senza chiave: la pagina già scritta, una richiesta col suo titolo, più richieste numerate
+        val one = Issues.page(listOf(Idea("1", "Più film", 0)), "1.60", "x", day)
+        assertTrue(one.startsWith("https://github.com/gianlucafalzone/ciak/issues/new?title=Pi%C3%B9%20film&body="))
+        val two = Issues.page(listOf(Idea("1", "Uno", 0), Idea("2", "Due", 0)), "1.60", "x", day)
+        assertTrue(two.contains("title=2%20richieste"))
+        assertTrue(java.net.URLDecoder.decode(two.substringAfter("body="), "UTF-8").startsWith("1. Uno\n\n2. Due\n\n---"))
+        // fatte: le Issue chiuse
+        assertEquals(setOf(3), Issues.closed("""[{"number":3,"state":"closed"},{"number":4,"state":"open"}]"""))
+        assertEquals(emptySet<Int>(), Issues.closed("niente"))
+        // il numero della Issue resta con l'idea
+        assertEquals(7, Idea.list(Idea.json(listOf(Idea("1", "x", 1, 2, 7))))[0].issue)
+        assertEquals(0, Idea.list("""[{"id":"1","testo":"x","scritta":1,"mandata":2}]""")[0].issue)
+    }
 }
