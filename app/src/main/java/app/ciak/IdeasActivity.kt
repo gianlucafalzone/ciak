@@ -198,6 +198,10 @@ class IdeasActivity : CiakActivity() {
                     tint = ui.color(if (idea.issue in done) R.color.accent_text else R.color.muted)) { sentMenu(idea) }
             }
         }
+
+        body.addView(ui.text("Grazie per l'idea", 14.5f, ui.color(R.color.muted)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }, ui.lp(top = 14, bottom = 4))
     }
 
     private fun whenText(millis: Long): String {

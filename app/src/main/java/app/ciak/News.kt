@@ -11,6 +11,9 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-2", "23 dicembre 2026", "Idee e richieste: un grazie in fondo", listOf(
+            "In fondo alla pagina «Idee e richieste» ora c'è scritto «Grazie per l'idea»."
+        )),
         Entry("2026-12-23-1", "23 dicembre 2026", "Movimenti: tutto più fluido, come in un film", listOf(
             "La persona cammina e corre con il triplo delle immagini per passo, e girandole attorno cambia ogni 2 gradi invece di 15.",
             "Quando parte e quando si ferma il passo cresce e cala piano, non passa più di colpo da ferma a in cammino.",
