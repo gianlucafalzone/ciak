@@ -56,9 +56,9 @@ class LogicTest {
         assertEquals(Part.entries.toSet(), Moves.ALL.map { it.part }.toSet())
         assertEquals(Choices.movement.size, Choices.movement.toSet().size)
         // il giro: fermo, poi parte e arriva piano, poi fermo
-        assertEquals(0.0, Moves.progress(0.05), 0.0)
-        assertEquals(1.0, Moves.progress(0.9), 0.0)
-        assertEquals(0.4, Moves.progress(Moves.cycleAt(0.4)), 0.001)
+        assertEquals(0.0, Clock().progress(0.05), 0.0)
+        assertEquals(1.0, Clock().progress(0.9), 0.0)
+        assertEquals(0.4, Clock().progress(Clock().cycleAt(0.4)), 0.001)
         val w = 1600.0
         val h = 900.0
         fun shot(m: Move, s: Double, p: P3) = Sight.project(m.pose(s), p, m.mmAt(s), w, h)
@@ -959,7 +959,7 @@ class LogicTest {
                 val turned = after.phase(to) - gait.phase(from)
                 val amount = (gait.amount + after.amount) / 2
                 assertEquals("${move.id} $a", (to.at - from.at).length(), turned * gait.stride * amount, 0.003)
-                val seconds = (Moves.cycleAt(b) - Moves.cycleAt(a)) * Moves.CYCLE / 1000
+                val seconds = Clock().let { (it.cycleAt(b) - it.cycleAt(a)) * it.cycle } / 1000
                 assertTrue("${move.id} $a: ${turned * 2 / seconds * 60}", turned * 2 / seconds * 60 < 145)
             }
         }
@@ -1060,17 +1060,47 @@ class LogicTest {
     @Test fun flights() {
         assertEquals(Flights.ALL.size, Flights.ALL.map { it.id }.toSet().size)
         for (f in Flights.ALL) {
-            assertTrue(f.id, f.steps.size >= 3 && f.tip.isNotEmpty())
+            assertTrue(f.id, f.todo().size >= 3 && f.tips.isNotEmpty())
             for (m in f.moves) assertTrue("${f.id} $m", Moves.byId(m)?.drone != null)
             for (leg in f.legs) with(leg.sticks) { for (v in listOf(up, turn, ahead, side, tilt, zoom, roll)) assertTrue(f.id, v in -1.0..1.0) }
             // quelli che fa il drone da solo non hanno levette, quelli a mano sì
-            assertEquals(f.id, f.group == Flight.Group.AUTO, f.legs.isEmpty() && f.group != Flight.Group.HELP)
+            assertEquals(f.id, f.group == Flight.Group.AUTO, !f.manual && f.group != Flight.Group.HELP)
+            val flown = f.flown
+            assertEquals(f.id, flown.legs.size, f.course.secs.size)
+            // le levette partono dal centro e ci tornano
+            for (t in listOf(0.0, flown.seconds)) with(flown.sticks(t)) { for (v in listOf(up, turn, ahead, side, tilt, zoom, roll)) assertEquals(f.id, 0.0, v, 1e-9) }
+            val at = (0..200).map { flown.pose(it / 200.0) }
+            for (i in 1..200) {
+                // niente salti
+                assertTrue("${f.id} $i", (at[i].at - at[i - 1].at).length() < 0.6 && abs(at[i].yaw - at[i - 1].yaw) < 0.06 && abs(at[i].pitch - at[i - 1].pitch) < 0.06)
+                val p = at[i].at
+                assertTrue("${f.id} ${p.z}", p.z > 0.8 && p.z < 120)
+                // il drone non passa dentro alberi, case, muri e pali
+                for (t in flown.move.things(i / 200.0)) if (t.kind == Thing.Kind.MONUMENT || t.kind == Thing.Kind.TREE || t.kind == Thing.Kind.HOUSE || t.kind == Thing.Kind.WALL || t.kind == Thing.Kind.POLE)
+                    assertTrue("${f.id} $p $t", p.z > t.height + 0.3 || t.kind == Thing.Kind.WALL && abs(p.y - t.at.y) > 0.5 || Math.hypot(p.x - t.at.x, p.y - t.at.y) > t.width / 2 * (if (t.kind == Thing.Kind.HOUSE) 1.3 else 1.0) + 0.3)
+            }
+        }
+        // il soggetto resta nell'inquadratura nei voli che lo tengono al centro da soli, con le levette dette
+        for ((id, away) in listOf("avanti" to 0.45, "indietro" to 0.45, "allontana" to 0.12)) with(Flights.byId(id)!!.flown) {
+            for (i in 0..50) {
+                val p = Sight.project(pose(i / 50.0), subject(i / 50.0).at + P3(0.0, 0.0, 1.0), mm(i / 50.0), 2.0, 9 / 8.0)!!
+                assertTrue("$id $i ${p[0]} ${p[1]}", abs(p[0] - 1) < away && abs(p[1] - 9 / 16.0) < 0.4)
+            }
+        }
+        // la vertigine: il soggetto grande uguale dall'inizio alla fine
+        with(Flights.byId("vertigo")!!.flown) {
+            fun size(s: Double) = mm(s) / (pose(s).at - P3(0.0, 0.0, 1.0)).length()
+            assertEquals(size(0.0), size(1.0), 1e-3)
+            assertTrue(mm(1.0) > 34 && mm(1.0) <= 50)
+        }
+        for (id in Flights.FIRST) assertTrue(id, Flights.byId(id)!!.manual)
+        run {
         }
         // ogni movimento che si fa col drone ha i suoi comandi, tranne l'FPV: vuole un altro drone
         for (m in Moves.ALL) if (m.drone != null && m.id != "fpv") assertTrue(m.id, Flights.of(m.id) != null)
         // le parole dicono le levette giuste
-        assertEquals(listOf("Levetta sinistra" to "a metà in su: sale"), Flights.of("pedestal")!!.legs[0].sticks.words())
-        assertEquals(listOf("Levetta sinistra" to "poco a destra: gira a destra", "Levetta destra" to "a metà a sinistra: va a sinistra"), Flights.of("orbit")!!.legs[0].sticks.words())
+        assertEquals(listOf(Triple("Pollice sinistro", "levetta a metà in su", "il drone sale")), Flights.of("pedestal")!!.legs[0].sticks.words())
+        assertEquals(listOf(Triple("Pollice sinistro", "levetta poco a destra", "il drone gira a destra"), Triple("Pollice destro", "levetta a metà a sinistra", "il drone si sposta a sinistra")), Flights.of("orbit")!!.legs[0].sticks.words())
         // girando attorno a un punto le due levette vanno una contro l'altra: provato volando davvero il giro, il soggetto resta al centro
         for (id in listOf("orbita", "spirale")) Flights.byId(id)!!.legs[0].sticks.let { s ->
             assertTrue(id, s.side * s.turn < 0)

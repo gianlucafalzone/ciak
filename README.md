@@ -187,9 +187,12 @@ durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboar
 la scena, cosa guardare e due link, alla scena su YouTube e ai fotogrammi su Google Immagini (nell'app non ci sono).
 Ogni movimento dice anche per cosa va bene (`Subject`: persona ferma, persona che si muove, oggetto o monumento, mezzo
 in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.subject`).
-La **guida al drone** (`Flights`, `DroneActivity`, per il DJI Mini 5 Pro) ha ogni volo coi comandi: `Sticks` dice dove stanno
-levette e rotelle (modalità 2), e da lì vengono sia il disegno animato (`RemoteView`) sia le parole (`words`), così non si
-contraddicono; `Flights.of` dà i comandi alla pagina di ogni movimento, con «Col drone» (test `flights`). Nomi e avvio delle
+La **guida al drone** (`Flights`, `DroneActivity`, per il DJI Mini 5 Pro col DJI RC 2) ha ogni volo coi comandi: `Sticks` dice
+dove stanno levette e rotelle (modalità 2), `Course` da dove si parte e per quanti secondi. `Flown` ne calcola il volo istante per
+istante: da lì vengono le mani sul radiocomando (`RcView`), quello che si vede nel suo schermo, il percorso e i passi scritti
+(`Flight.todo`), così non si contraddicono. `RcView` serve anche alla «prima ripresa» un passo alla volta e alla legenda dei comandi
+(`Rc`, `Still`). Il test `flights` controlla che nessun volo passi dentro alberi, case o muri. `Flights.of` dà i comandi alla pagina
+di ogni movimento, con «Col drone». I nomi, i comandi dell'RC 2 e l'avvio delle
 modalità automatiche vengono dal manuale DJI.
 
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.

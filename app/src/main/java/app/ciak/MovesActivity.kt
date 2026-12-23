@@ -323,7 +323,10 @@ class MoveActivity : CiakActivity() {
             MovesActivity.levelColor(ui, way.level), bold = true), ui.lp(bottom = 12))
         // col drone, prima le levette: è quello che non ci si ricorda
         val flight = if (rig == Rig.DRONE) Flights.of(move.id) else null
-        if (flight != null) DroneActivity.controls(this, ui, how, flight)
+        if (flight != null) {
+            DroneActivity.hands(this, ui, how, flight)
+            how.addView(ui.soft("«${flight.name}» passo per passo") { DroneActivity.open(this, flight.id) }, ui.lp(top = 2, bottom = 14))
+        }
         way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
         val notes = when (rig) {
             Rig.GIMBAL -> listOf("I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
@@ -451,9 +454,11 @@ class MoveActivity : CiakActivity() {
  * Il disegno di un movimento, che si ripete: sopra la scena dall'alto (di lato per l'altezza, da dietro per la rotazione
  * sull'asse) con la Sony, il soggetto e il percorso; sotto quello che vede la Sony, calcolato con la prospettiva
  * dell'obiettivo ([Sight]): sole e foschia, ombre, l'erba che corre, la sfocatura del diaframma, il mosso e, a mano
- * ([handheld]), il tremolio. [full] false: solo quello che vede, piccolo e più semplice, per gli elenchi.
+ * ([handheld]), il tremolio. [full] false: solo quello che vede, piccolo e più semplice, per gli elenchi. [show]: tutti e
+ * due i disegni, o uno solo (nella guida al drone quello che vede sta nello schermo del radiocomando).
  */
-class MoveView(context: Context, private val move: Move, private val full: Boolean) : View(context) {
+class MoveView(context: Context, private val move: Move, private val full: Boolean, private val show: Show = Show.BOTH) : View(context) {
+    enum class Show { BOTH, SCENE, PLAN }
 
     companion object {
         private const val CAMERA = 0xFF3DA9FF.toInt()
@@ -663,7 +668,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     private fun dp(v: Float) = v * density
-    private fun cycle(ahead: Long = 0) = ((now + ahead - start).coerceAtLeast(0) % Moves.CYCLE) / Moves.CYCLE.toDouble()
+    private fun cycle(ahead: Long = 0) = ((now + ahead - start).coerceAtLeast(0) % move.clock.cycle) / move.clock.cycle.toDouble()
+    /** Il disegno col quale questo va insieme: stesso punto, sempre. */
+    var follow: MoveView? = null
+    /** A che punto del giro è (0–1), anche nelle parti ferme all'inizio e alla fine. */
+    fun turn(): Double = follow?.turn() ?: held?.let { move.clock.cycleAt(it) } ?: cycle()
     /**
      * L'ora del fotogramma che si sta disegnando: quella dello schermo, uguale per tutta la scena. Con l'ora del momento in
      * cui si disegna, che cambia un po' a ogni fotogramma, il movimento non sarebbe uniforme.
@@ -671,7 +680,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private var now = SystemClock.uptimeMillis()
     /** I secondi della scena, per il vento e il tremolio: fermando il disegno si ferma anche lei, senza salti. */
     private var clock = 0.0
-    fun progress() = held ?: Moves.progress(cycle())
+    fun progress(): Double = follow?.progress() ?: held ?: move.clock.progress(cycle())
 
     /** Un'immagine di una persona è pronta: si ridisegna, anche fermi. */
     private val redraw: () -> Unit = { postInvalidate() }
@@ -689,7 +698,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
         val frame = w * 9 / 16
-        val h = if (full) planHeight(w) + dp(GAP.toFloat()).toInt() + frame else frame
+        val h = when {
+            !full || show == Show.SCENE -> frame
+            show == Show.PLAN -> planHeight(w)
+            else -> planHeight(w) + dp(GAP.toFloat()).toInt() + frame
+        }
         setMeasuredDimension(w, resolveSize(h, heightSpec))
     }
 
@@ -701,10 +714,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         now = frame
         val s = progress()
         // tutte le immagini da qui al prossimo disegno, non solo una: a ogni disegno il passo può avanzare di più di una
-        if (held == null) for (i in 0..2) prepare(Moves.progress(cycle(LOOK_AHEAD + i * 6)), passing = i == 0)
+        if (held == null && show != Show.PLAN) for (i in 0..2) prepare(move.clock.progress(cycle(LOOK_AHEAD + i * 6)), passing = i == 0)
         lens = move.mmAt(s)
         val w = width.toFloat()
-        if (full) {
+        if (full && show != Show.SCENE) {
             val top = planHeight(width).toFloat()
             val area = RectF(0f, 0f, w, top)
             when (move.diagram) {
@@ -712,7 +725,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Diagram.SIDE -> side(canvas, area, s)
                 Diagram.BACK -> back(canvas, area, s)
             }
-            frame(canvas, RectF(0f, top + dp(GAP.toFloat()), w, height.toFloat()), s)
+            if (show == Show.BOTH) frame(canvas, RectF(0f, top + dp(GAP.toFloat()), w, height.toFloat()), s)
         } else {
             frame(canvas, RectF(0f, 0f, w, height.toFloat()), s)
         }
@@ -721,7 +734,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!full) return false
+        if (!full || show != Show.BOTH) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -744,15 +757,20 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     override fun performClick(): Boolean {
         super.performClick()
+        toggle()
+        return true
+    }
+
+    /** Si ferma, o riparte da dove era fermo. */
+    fun toggle() {
         val now = held
         if (now == null) {
             held = progress()
         } else {
             // riparte da dove era fermo
-            start = SystemClock.uptimeMillis() - (Moves.cycleAt(now) * Moves.CYCLE).toLong()
+            start = SystemClock.uptimeMillis() - (move.clock.cycleAt(now) * move.clock.cycle).toLong()
             held = null
         }
-        return true
     }
 
     /**
@@ -761,10 +779,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
      */
     private fun shaken(s: Double): Pose {
         val pose = move.pose(s)
+        if (move.flown) return pose
         // quanto si sta camminando: sale alla partenza e scende all'arrivo; un drone o un'auto non fanno passi
         val a = (s - 0.004).coerceAtLeast(0.0)
         val b = (s + 0.004).coerceAtMost(1.0)
-        val speed = (move.pose(b).at - move.pose(a).at).length() / (b - a) * People.rate(Moves.cycleAt(s))
+        val speed = (move.pose(b).at - move.pose(a).at).length() / (b - a) * move.clock.let { it.rate(it.cycleAt(s)) }
         val walking = ease(speed / 0.8) * (1 - ease((speed - 3) / 2))
         val step = walking * sin(clock * 2 * PI * 1.8) * (if (handheld) 0.018 else 0.008)
         if (!handheld) return pose.copy(at = pose.at + P3(0.0, 0.0, step))
@@ -787,7 +806,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val w = r.width().toDouble()
         val h = r.height().toDouble()
         path.reset()
-        path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), if (full) dp(12f) else 0f, if (full) dp(12f) else 0f, Path.Direction.CW)
+        path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), if (full && show == Show.BOTH) dp(12f) else 0f, if (full && show == Show.BOTH) dp(12f) else 0f, Path.Direction.CW)
         canvas.clipPath(path)
         val pose = shaken(s)
         scene(canvas, pose, s, w, h)
@@ -830,7 +849,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         }
         paint.shader = null
-        if (full) {
+        if (full && show == Show.BOTH) {
             label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}", dp(10f), dp(10f), dark = true)
             paint.color = 0x66000000
             canvas.drawRect(0f, h.toFloat() - dp(3f), w.toFloat(), h.toFloat(), paint)
@@ -2325,7 +2344,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
         // il percorso del soggetto, se cammina, e quello della Sony
         if (move.subject(0.0).at != move.subject(1.0).at) trail(canvas, { sx(move.subject(it).at.x) }, { sy(move.subject(it).at.y) }, SUBJECT)
-        if (move.pose(0.0).at != move.pose(1.0).at || move.id == "orbit") trail(canvas, { sx(move.pose(it).at.x) }, { sy(move.pose(it).at.y) }, CAMERA)
+        if (move.pose(0.0).at != move.pose(1.0).at || move.id == "orbit" || move.flown) trail(canvas, { sx(move.pose(it).at.x) }, { sy(move.pose(it).at.y) }, CAMERA)
 
         // la Sony alla partenza, chiara, e adesso col suo campo visivo
         val first = move.pose(0.0)
@@ -2333,7 +2352,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val subject = move.subject(s)
         val now = move.pose(s)
         planCamera(canvas, sx(now.at.x), sy(now.at.y), now.yaw, m, 1f)
-        planPerson(canvas, sx(subject.at.x), sy(subject.at.y), subject.facing)
+        if (subject.kind != Thing.Kind.MONUMENT) planPerson(canvas, sx(subject.at.x), sy(subject.at.y), subject.facing)
         canvas.restore()
 
         label(canvas, "DALL'ALTO", r.left + dp(10f), r.top + dp(8f), dark = false)
@@ -2386,11 +2405,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(degrees)
-        wedge(canvas, Sight.hfov(lens) / 2, min(2.6f * k, dp(90f)), a)
+        wedge(canvas, Sight.hfov(lens) / 2, if (move.flown) dp(46f) else min(2.6f * k, dp(90f)), a, drone = move.flown)
         canvas.restore()
     }
 
-    private fun wedge(canvas: Canvas, half: Double, reach: Float, a: Float) {
+    private fun wedge(canvas: Canvas, half: Double, reach: Float, a: Float, drone: Boolean = false) {
         path.reset()
         path.moveTo(0f, 0f)
         path.lineTo((cos(half) * reach).toFloat(), (sin(half) * reach).toFloat())
@@ -2399,7 +2418,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.color = alpha(CAMERA, (0x33 * a).toInt())
         canvas.drawPath(path, paint)
         paint.color = alpha(CAMERA, (0xFF * a).toInt())
-        canvas.drawRoundRect(-dp(7f), -dp(6f), dp(4f), dp(6f), dp(2f), dp(2f), paint)
+        if (drone) {
+            // il drone: i quattro bracci con le eliche
+            stroke.color = alpha(CAMERA, (0xFF * a).toInt())
+            stroke.strokeWidth = dp(1.8f)
+            for (y in listOf(-1f, 1f)) canvas.drawLine(-dp(8f), -dp(7f) * y, dp(6f), dp(7f) * y, stroke)
+            for (x in listOf(-dp(8f), dp(6f))) for (y in listOf(-dp(7f), dp(7f))) canvas.drawCircle(x, y, dp(3.6f), stroke)
+        }
+        canvas.drawRoundRect(-dp(7f), -dp(if (drone) 3.2f else 6f), dp(4f), dp(if (drone) 3.2f else 6f), dp(2f), dp(2f), paint)
         canvas.drawRect(dp(4f), -dp(3.5f), dp(8f), dp(3.5f), paint)
     }
 
@@ -2411,7 +2437,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.drawCircle(x + (sin(facing) * r * 0.55).toFloat(), y - (cos(facing) * r * 0.55).toFloat(), dp(2.2f), paint)
     }
 
-    private fun legend(canvas: Canvas, left: Float, y: Float, items: List<Pair<Int, String>> = listOf(CAMERA to "la Sony", SUBJECT to "il soggetto")) {
+    private fun legend(canvas: Canvas, left: Float, y: Float, items: List<Pair<Int, String>> = listOf(CAMERA to if (move.flown) "il drone" else "la Sony", SUBJECT to "il soggetto")) {
         text.textSize = dp(10.5f)
         var x = left
         for ((color, name) in items) {
@@ -2441,7 +2467,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private fun side(canvas: Canvas, r: RectF, s: Double) {
         val poses = (0..20).map { move.pose(it / 20.0) }
         var minY = poses.minOf { it.at.y } - 1.0
-        var maxY = 1.6
+        var maxY = max(1.6, max(poses.maxOf { it.at.y } + 1, move.subject(0.0).at.y + 1.6))
         var minZ = -0.3
         var maxZ = max(poses.maxOf { it.at.z }, 1.9) + 0.6
         val pad = dp(12f)
@@ -2480,7 +2506,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 }
                 Thing.Kind.WALL, Thing.Kind.COLUMN -> {
                     paint.color = if (t.kind == Thing.Kind.WALL) 0xFFA0644A.toInt() else 0xFF8A93A3.toInt()
-                    val thick = max(dp(3f), half * if (t.kind == Thing.Kind.WALL) 0.5f else 1f)
+                    val thick = max(dp(3f), if (t.kind == Thing.Kind.WALL) min(half * 0.5f, 0.2f * m) else half)
                     canvas.drawRect(x - thick, sy(t.at.z + t.height), x + thick, sy(t.at.z), paint)
                 }
                 Thing.Kind.PERSON -> {
@@ -2512,14 +2538,26 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.restore()
 
         label(canvas, "DI LATO", r.left + dp(10f), r.top + dp(8f), dark = false)
-        legend(canvas, r.right - dp(170f), r.top + dp(30f))
+        legend(canvas, r.right - dp(170f), r.top + dp(if (move.flown) 18.5f else 30f))
     }
 
     private fun sideCamera(canvas: Canvas, x: Float, y: Float, pitch: Double, k: Float, a: Float) {
         canvas.save()
         canvas.translate(x, y)
+        if (move.flown) {
+            // il drone di profilo: sta dritto, si inclina solo la camera
+            stroke.color = alpha(CAMERA, (0xFF * a).toInt())
+            stroke.strokeWidth = dp(1.8f)
+            canvas.drawLine(-dp(11f), -dp(4f), dp(11f), -dp(4f), stroke)
+            for (x in listOf(-dp(11f), dp(11f))) canvas.drawLine(x - dp(5f), -dp(8f), x + dp(5f), -dp(8f), stroke)
+            for (x in listOf(-dp(11f), dp(11f))) canvas.drawLine(x, -dp(4f), x, -dp(8f), stroke)
+            paint.color = stroke.color
+            canvas.drawRoundRect(-dp(7f), -dp(7f), dp(7f), dp(0f), dp(3f), dp(3f), paint)
+            canvas.translate(dp(5f), dp(1f))
+        }
         canvas.rotate(-Math.toDegrees(pitch).toFloat())
-        wedge(canvas, Sight.vfov(lens) / 2, min(2.2f * k, dp(90f)), a)
+        if (move.flown) canvas.scale(0.55f, 0.55f)
+        wedge(canvas, Sight.vfov(lens) / 2, if (move.flown) dp(90f) else min(2.2f * k, dp(90f)), a)
         canvas.restore()
     }
 

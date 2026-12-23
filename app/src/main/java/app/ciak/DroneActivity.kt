@@ -1,89 +1,99 @@
 package app.ciak
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
-import kotlin.math.abs
-import kotlin.math.max
+import android.widget.TextView
 
 /**
- * La guida al drone ([Flights]): l'elenco dei voli, ognuno col disegno delle levette, e, toccandone uno, la sua pagina coi
- * comandi che si muovono, a parole e passo per passo.
+ * La guida al drone ([Flights]) col radiocomando DJI RC 2: cosa fa ogni comando, la prima ripresa un passo alla volta, e
+ * l'elenco dei voli; toccandone uno, le mani sul radiocomando mentre nello schermo si vede la ripresa, e cosa fare in fila.
  */
 class DroneActivity : CiakActivity() {
 
     companion object {
         private const val ID = "volo"
+        private const val FIRST = "prima"
+        private const val STEP = "passo"
         fun open(activity: Activity, id: String? = null) = activity.startActivity(Intent(activity, DroneActivity::class.java).putExtra(ID, id))
 
-        /** Il disegno grande dei comandi, su fondo scuro, e sotto le stesse cose a parole. */
-        fun controls(activity: Activity, ui: Ui, parent: LinearLayout, flight: Flight) {
-            if (flight.legs.isEmpty()) return
-            val stage = ui.column().apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.color(R.color.stage_start), ui.color(R.color.stage_end)))
-                    .apply { cornerRadius = ui.dpf(18f) }
-                setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
-            }
-            stage.addView(RemoteView(activity, flight.legs, full = true), ui.lp())
-            parent.addView(stage, ui.lp(bottom = 12))
-            for ((i, leg) in flight.legs.withIndex()) {
-                if (flight.legs.size > 1) parent.addView(ui.medium(ui.text("${i + 1}. ${leg.label}", 14.5f)), ui.lp(top = 2, bottom = 2))
-                val words = leg.sticks.words()
-                if (words.isEmpty()) parent.addView(ui.text("Le levette al centro: il drone resta fermo.", 14.5f), ui.lp(bottom = 8))
-                for ((what, how) in words) {
-                    parent.addView(ui.text(what, 12.5f, ui.color(R.color.accent_text), bold = true), ui.lp())
-                    parent.addView(ui.text(how, 14.5f), ui.lp(bottom = 8))
-                }
-            }
+        private fun stage(ui: Ui) = ui.column().apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.color(R.color.stage_start), ui.color(R.color.stage_end)))
+                .apply { cornerRadius = ui.dpf(18f) }
+            setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(4))
+        }
+
+        /** Le mani sull'RC 2 con quello che vede il drone nello schermo, e sotto dove va il drone. */
+        fun hands(activity: Activity, ui: Ui, parent: LinearLayout, flight: Flight) {
+            val remote = RcView(activity, flight)
+            parent.addView(stage(ui).apply { addView(remote, ui.lp()) }, ui.lp(bottom = 6))
+            parent.addView(ui.text("Nello schermo c'è quello che vede il drone. Tocca il disegno per fermarlo.", 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 12))
+            parent.addView(ui.medium(ui.text("Dove va il drone", 14.5f)), ui.lp(bottom = 6))
+            parent.addView(MoveView(activity, flight.flown.move, full = true, show = MoveView.Show.PLAN).apply {
+                follow = remote.scene
+                contentDescription = "Il percorso del drone: ${flight.effect}"
+            }, ui.lp(bottom = 8))
         }
 
         /** Il riquadro che porta alla guida, in cima ai movimenti. */
         fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
-            ui.menuRow(ui.card(body), "Guida al drone", "${Flights.DRONE}: ogni volo coi comandi, levetta per levetta", R.drawable.ic_sparkles) { open(activity) }
+            ui.menuRow(ui.card(body), "Guida al drone", "${Flights.DRONE} con ${Flights.REMOTE}: dove mettere le dita e cosa vedi", R.drawable.ic_sparkles) { open(activity) }
         }
+
+        /** La prima ripresa: il volo «Avanti», da quando si accende a quando si spegne. */
+        private val START = listOf(
+            Still("Posa il drone", "Apri i bracci e mettilo a terra in uno spazio aperto, senza persone né alberi vicino. Il retro del drone verso di te: così destra e sinistra sono le tue.", hands = false),
+            Still("Accendi", "Sull'RC 2 premi il pulsante di accensione una volta, poi premilo ancora e tienilo premuto. Fai lo stesso sul drone. Aspetta che nello schermo appaia l'immagine.", setOf(Rc.POWER), hands = false),
+            Still("Metti l'interruttore su C", "C vuol dire Cine: il drone va piano e i movimenti vengono morbidi. Lascialo sempre lì per riprendere.", setOf(Rc.MODE), hands = false),
+            Still("Decolla", "Tocca l'icona del decollo, a sinistra nello schermo, poi tieni premuto per confermare. Il drone si alza poco e resta fermo in aria da solo.", hands = false, icon = Still.Icon.TAKEOFF),
+            Still("Sali a 2 o 3 metri", "Pollice sinistro: spingi piano la levetta in su. Quando la lasci, il drone si ferma lì. Non cade.", setOf(Rc.LEFT), Sticks(up = 0.5)),
+            Still("Gira verso il soggetto", "Pollice sinistro: spingi appena la levetta di lato, finché il soggetto è al centro dello schermo.", setOf(Rc.LEFT), Sticks(turn = 0.35)),
+            Still("Sistema la camera", "Indice sinistro: gira piano la rotella dietro. La camera si alza o si abbassa.", setOf(Rc.TILT), Sticks(tilt = -0.3)),
+            Still("Premi REC", "Il pulsante dietro, sotto l'indice sinistro. Nello schermo parte il tempo. Conta fino a 3 senza toccare niente.", setOf(Rc.REC)),
+            Still("Vai avanti, piano", "Pollice destro: spingi la levetta un po' in avanti e tienila ferma lì per 3 o 4 secondi. Il soggetto si avvicina. Fermati ad alcuni metri.", setOf(Rc.RIGHT), Sticks(ahead = 0.4), s = 0.5),
+            Still("Lascia la levetta", "Lasciala tornare al centro piano. Il drone si ferma. Conta fino a 3.", s = 1.0),
+            Still("Premi di nuovo REC", "La ripresa è finita e salvata. Hai fatto il tuo primo volo della guida: si chiama «Avanti».", setOf(Rc.REC), s = 1.0),
+            Still("Torna indietro", "Pollice destro indietro per tornare verso di te. Se non sai più dov'è, tieni premuto Pausa finché suona: torna da solo dov'era partito.", setOf(Rc.RIGHT, Rc.PAUSE), Sticks(ahead = -0.4), s = 0.4),
+            Still("Atterra", "Sopra un posto piano e libero, tocca l'icona dell'atterraggio, a sinistra nello schermo, e tieni premuto. Quando le eliche sono ferme spegni prima il drone, poi l'RC 2.", hands = false, icon = Still.Icon.LAND),
+        )
     }
 
     private lateinit var ui: Ui
+    private var step = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
-        val flight = Flights.byId(intent.getStringExtra(ID))
-        if (flight == null) list() else detail(flight)
+        step = savedInstanceState?.getInt(STEP) ?: 0
+        val id = intent.getStringExtra(ID)
+        val flight = Flights.byId(id)
+        if (id == FIRST) first() else if (flight == null) list() else detail(flight)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STEP, step)
     }
 
     private fun list() {
-        val body = ui.page("Guida al drone", "${Flights.DRONE}: i comandi di ogni volo").body
-        val base = ui.card(body, "I comandi")
-        val stage = ui.column().apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.color(R.color.stage_start), ui.color(R.color.stage_end)))
-                .apply { cornerRadius = ui.dpf(18f) }
-            setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
-        }
-        stage.addView(RemoteView(this, TOUR, full = true), ui.lp())
-        base.addView(stage, ui.lp(bottom = 10))
-        for ((what, how) in listOf(
-            "Levetta sinistra" to "su e giù: sale e scende. Di lato: gira su sé stesso.",
-            "Levetta destra" to "avanti e indietro. Di lato: si sposta senza girare.",
-            "Rotella sinistra" to "alza e abbassa la camera.",
-            "Rotella destra" to "lo zoom; tenendo premuto C1 inclina l'immagine (sul radiocomando DJI RC 2).")) {
-            base.addView(ui.text(what, 12.5f, ui.color(R.color.accent_text), bold = true), ui.lp())
-            base.addView(ui.text(how, 14.5f), ui.lp(bottom = 8))
-        }
-        base.addView(ui.text("È la «Modalità 2», quella di fabbrica: se in DJI Fly l'hai cambiata, le levette sono scambiate.", 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 4))
+        val body = ui.page("Guida al drone", "${Flights.DRONE} con ${Flights.REMOTE}").body
 
-        val before = ui.card(body, "Prima di ogni volo")
+        val begin = ui.card(body, "Comincia da qui")
+        begin.addView(ui.text("Dall'accensione alla prima ripresa, un passo alla volta: vedi quale tasto premere.", 14.5f), ui.lp(bottom = 12))
+        begin.addView(ui.button("La prima ripresa") { open(this, FIRST) }, ui.lp(bottom = 4))
+
+        val easy = ui.card(body, "I primi 5 voli da provare")
+        easy.addView(ui.text("Dal più facile. Tocca un volo: vedi le mani sul radiocomando e insieme quello che riprende.", 13f, ui.color(R.color.muted)), ui.lp(bottom = 4).apply { topMargin = -ui.dp(6) })
+        Flights.FIRST.mapNotNull { Flights.byId(it) }.forEachIndexed { i, f -> row(easy, f, i > 0, "${i + 1}. ") }
+
+        remote(ui.card(body, "Il tuo ${Flights.REMOTE}"))
+
+        val before = ui.card(body, "Per riprese fluide")
         Flights.BEFORE.forEachIndexed { i, s -> ui.step(before, i + 1, s) }
 
         for (group in Flight.Group.entries) {
@@ -96,16 +106,69 @@ class DroneActivity : CiakActivity() {
         for (s in listOf(MoveNotes.DRONE_RULES, Flights.RULES)) rules.addView(ui.text(s, 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
     }
 
-    private fun row(parent: LinearLayout, f: Flight, divider: Boolean) {
+    /** I comandi coi numeri: toccandone uno, nel disegno o nell'elenco, si accende e muove il pollice che lo usa. */
+    private fun remote(card: LinearLayout) {
+        val view = RcView(this, Flights.byId("avanti")!!)
+        card.addView(stage(ui).apply { addView(view, ui.lp()) }, ui.lp(bottom = 12))
+        val rows = HashMap<Rc, View>()
+        fun show(c: Rc?) {
+            view.still = Still(if (c == null) "Tocca un comando" else "${c.ordinal + 1}. ${c.title}", if (c == null) "nel disegno o qui sotto" else "", setOfNotNull(c), hands = false, numbers = true)
+            for ((k, row) in rows) row.background = if (k == c) ui.rounded(ui.color(R.color.selected), 12) else null
+        }
+        for (c in Rc.entries) {
+            val row = ui.row().apply { setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8)) }
+            row.addView(ui.text("${c.ordinal + 1}", 13f, ui.color(R.color.accent_text), bold = true), LinearLayout.LayoutParams(ui.dp(26), ui.wrap))
+            val texts = ui.column()
+            texts.addView(ui.medium(ui.text(c.title, 14.5f)))
+            texts.addView(ui.text(c.what, 13.5f, ui.color(R.color.muted)))
+            row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+            row.setOnClickListener { show(c) }
+            rows[c] = row
+            card.addView(row, ui.lp())
+        }
+        view.onPick = ::show
+        show(null)
+        card.addView(ui.text("È la «Modalità 2», quella di fabbrica: se in DJI Fly l'hai cambiata, le levette sono scambiate.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 8, bottom = 4))
+    }
+
+    /** La prima ripresa: un passo per volta, col tasto da premere acceso. */
+    private fun first() {
+        val body = ui.page("La prima ripresa", "Un passo alla volta, col drone davanti").body
+        val card = ui.card(body)
+        val view = RcView(this, Flights.byId("avanti")!!)
+        card.addView(stage(ui).apply { addView(view, ui.lp()) }, ui.lp(bottom = 14))
+        val note = ui.text("", 16f)
+        // lo spazio resta uguale: i pulsanti non si spostano da un passo all'altro
+        card.addView(note.apply { minLines = 5 }, ui.lp(bottom = 14))
+        val buttons = ui.row()
+        lateinit var back: TextView
+        lateinit var next: TextView
+        fun show() {
+            val s = START[step]
+            view.still = Still(s.title, "passo ${step + 1} di ${START.size}", s.lit, s.sticks, s.s, s.hands, icon = s.icon)
+            note.text = s.note
+            back.alpha = if (step == 0) 0.4f else 1f
+            back.isEnabled = step > 0
+            next.text = if (step == START.lastIndex) "Fine" else "Avanti"
+        }
+        back = ui.soft("Indietro") { if (step > 0) { step--; show() } }
+        next = ui.button("Avanti") { if (step < START.lastIndex) { step++; show() } else finish() }
+        buttons.addView(back, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(10) })
+        buttons.addView(next, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        card.addView(buttons, ui.lp(bottom = 4))
+        show()
+        val help = ui.card(body, "Se qualcosa non va")
+        help.addView(ui.text("Lascia le levette: il drone si ferma in aria da solo. Oppure premi Pausa.", 14.5f), ui.lp(bottom = 4))
+    }
+
+    private fun row(parent: LinearLayout, f: Flight, divider: Boolean, before: String = "") {
         if (divider) parent.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1).apply { leftMargin = ui.dp(124) })
         val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10)) }
-        val move = f.moves.firstOrNull()?.let { Moves.byId(it) }
-        // le levette dove servono; se vola da solo, com'è la ripresa
-        val picture = if (f.legs.isEmpty() && move != null) MoveView.thumb(this, move, 12) else RemoteView(this, f.legs, full = false)
-        row.addView(picture, LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
+        row.addView(MoveView.thumb(this, f.flown.move, 12), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
         val texts = ui.column()
-        texts.addView(ui.medium(ui.text(f.name, 15.5f)))
+        texts.addView(ui.medium(ui.text(before + f.name, 15.5f)))
         texts.addView(ui.text(f.effect, 12.5f, ui.color(R.color.muted)), ui.lp(top = 2))
+        texts.addView(ui.text(f.fingers(), 12.5f, ui.color(R.color.accent_text)), ui.lp(top = 2))
         row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         row.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_chevron)
@@ -118,14 +181,14 @@ class DroneActivity : CiakActivity() {
 
     private fun detail(f: Flight) {
         val body = ui.page(f.name, f.effect).body
-        if (f.legs.isNotEmpty()) controls(this, ui, ui.card(body, "I comandi"), f)
-        val how = ui.card(body, "Come si fa")
-        f.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
-        val tip = ui.card(body, "Il consiglio")
-        tip.addView(ui.text(f.tip, 14.5f), ui.lp(bottom = 4))
+        hands(this, ui, ui.card(body), f)
+        val how = ui.card(body, "Cosa devi fare")
+        f.todo().forEachIndexed { i, s -> ui.step(how, i + 1, s) }
+        val tips = ui.card(body, if (f.tips.size > 1) "I consigli" else "Il consiglio")
+        for (t in f.tips) tips.addView(ui.text(t, 14.5f), ui.lp(bottom = 6))
         val moves = f.moves.mapNotNull { Moves.byId(it) }
         if (moves.isNotEmpty()) {
-            val see = ui.card(body, "Guarda come viene")
+            val see = ui.card(body, "Lo stesso effetto nei Movimenti")
             for (m in moves) {
                 val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8)) }
                 row.addView(MoveView.thumb(this, m, 12), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
@@ -138,188 +201,5 @@ class DroneActivity : CiakActivity() {
                 see.addView(row, ui.lp())
             }
         }
-    }
-}
-
-/** Il giro di tutti i comandi, uno alla volta, per la legenda. */
-private val TOUR = listOf(Leg("Sale", Sticks(up = 0.7)), Leg("Scende", Sticks(up = -0.7)), Leg("Gira a destra", Sticks(turn = 0.7)), Leg("Va avanti", Sticks(ahead = 0.7)),
-    Leg("Va indietro", Sticks(ahead = -0.7)), Leg("Va a destra", Sticks(side = 0.7)), Leg("La camera si abbassa", Sticks(tilt = -0.7)), Leg("Lo zoom stringe", Sticks(zoom = 0.7)))
-
-/**
- * Il radiocomando visto da sopra: le due levette, le due rotelle e in mezzo il drone, che fa quello che gli si dice. I [legs]
- * si ripetono uno dopo l'altro. [full] false: solo le levette, ferme dove vanno tenute, per gli elenchi.
- */
-class RemoteView(context: Context, private val legs: List<Leg>, private val full: Boolean) : View(context) {
-    private val density = resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val path = Path()
-    private val seen = Rect()
-    private val start = SystemClock.uptimeMillis()
-    /** Fermo a questo punto (millesimi), per le prove; null se corre. */
-    var held: Long? = null
-
-    init {
-        contentDescription = legs.joinToString(". ") { leg -> leg.label + leg.sticks.words().joinToString("") { ". ${it.first}: ${it.second}" } }
-            .ifEmpty { "Lo fa il drone da solo" }
-    }
-
-    private fun dp(v: Float) = v * density
-
-    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val w = MeasureSpec.getSize(widthSpec)
-        setMeasuredDimension(w, if (full) (w * 0.31f + dp(74f)).toInt() else getDefaultSize((w * 0.56f).toInt(), heightSpec))
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val now = held ?: (SystemClock.uptimeMillis() - start)
-        val i = if (legs.isEmpty()) 0 else if (full) (now / LEG % legs.size).toInt() else legs.indices.maxBy { k -> legs[k].sticks.let { abs(it.up) + abs(it.turn) + abs(it.ahead) + abs(it.side) } }
-        val sticks = legs.getOrNull(i)?.sticks ?: Sticks()
-        // le levette partono dal centro, restano, e tornano; negli elenchi stanno ferme dove vanno tenute
-        val t = now % LEG / LEG.toFloat()
-        val push = if (full) smooth(t / 0.2f) * smooth((1 - t) / 0.12f) else 1f
-        if (!full) {
-            paint.color = 0xFF111A27.toInt()
-            canvas.drawRoundRect(0f, 0f, w, height.toFloat(), dp(12f), dp(12f), paint)
-            val s = height * 0.66f
-            val top = (height - s) / 2
-            if (legs.isEmpty()) {
-                drone(canvas, w / 2, height / 2f, s * 0.5f, Sticks(), 0f)
-                return
-            }
-            // la rotella solo se si usa
-            for ((x, v) in listOf(w * 0.27f to legs.sumOf { it.sticks.tilt }, w * 0.73f to legs.sumOf { it.sticks.zoom + it.sticks.roll })) if (v != 0.0) {
-                paint.color = ORANGE
-                canvas.drawRoundRect(x - s * 0.3f, top * 0.3f, x + s * 0.3f, top * 0.75f, top, top, paint)
-            }
-            pad(canvas, w * 0.27f - s / 2, top, s, sticks.turn, sticks.up, push)
-            pad(canvas, w * 0.73f - s / 2, top, s, sticks.side, sticks.ahead, push)
-            return
-        }
-        val s = w * 0.31f
-        val top = dp(42f)
-        val left = dp(4f)
-        val right = w - dp(4f) - s
-        wheel(canvas, left + s / 2, dp(20f), s * 0.62f, sticks.tilt, "camera", now, push)
-        wheel(canvas, right + s / 2, dp(20f), s * 0.62f, if (sticks.roll != 0.0) sticks.roll else sticks.zoom, if (sticks.roll != 0.0) "C1 + rotella" else "zoom", now, push)
-        pad(canvas, left, top, s, sticks.turn, sticks.up, push)
-        pad(canvas, right, top, s, sticks.side, sticks.ahead, push)
-        labels(canvas, left, top, s, listOf("sale", "scende", "gira", "gira"), sticks.up, sticks.turn)
-        labels(canvas, right, top, s, listOf("avanti", "indietro", "a lato", "a lato"), sticks.ahead, sticks.side)
-        drone(canvas, w / 2, top + s / 2, s * 0.24f, sticks, smooth((t - 0.1f) / 0.75f))
-        text.color = 0xFFFFFFFF.toInt()
-        text.textSize = dp(13.5f)
-        text.isFakeBoldText = true
-        val label = legs.getOrNull(i)?.label ?: ""
-        canvas.drawText(if (legs.size > 1) "${i + 1}/${legs.size} · $label" else label, w / 2, top + s + dp(22f), text)
-        if (held == null && getGlobalVisibleRect(seen)) postInvalidateOnAnimation()
-    }
-
-    private fun smooth(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-
-    /** Una levetta nel suo quadrato: la croce delle direzioni, quella che si usa in arancione, e il pomello. */
-    private fun pad(canvas: Canvas, x: Float, y: Float, s: Float, h: Double, v: Double, push: Float) {
-        paint.color = 0xFF1C2838.toInt()
-        canvas.drawRoundRect(x, y, x + s, y + s, s * 0.22f, s * 0.22f, paint)
-        val cx = x + s / 2
-        val cy = y + s / 2
-        val reach = s * 0.3f
-        stroke.strokeWidth = max(1f, s * 0.018f)
-        stroke.color = 0x40FFFFFF
-        canvas.drawLine(cx - reach, cy, cx + reach, cy, stroke)
-        canvas.drawLine(cx, cy - reach, cx, cy + reach, stroke)
-        // le spinte piccole si vedono un po' più grandi di come sono
-        fun shift(a: Double) = (Math.signum(a) * Math.pow(abs(a), 0.6) * reach * 1.15 * push).toFloat()
-        val kx = cx + shift(h)
-        val ky = cy - shift(v)
-        val on = h != 0.0 || v != 0.0
-        if (on) {
-            stroke.color = ORANGE
-            stroke.strokeWidth = s * 0.07f
-            canvas.drawLine(cx, cy, kx, ky, stroke)
-        }
-        paint.color = 0xFF0B111A.toInt()
-        canvas.drawCircle(kx, ky, s * 0.15f, paint)
-        paint.color = if (on) ORANGE else 0xFF66758A.toInt()
-        canvas.drawCircle(kx, ky, s * 0.125f, paint)
-    }
-
-    /** Cosa fa ogni direzione, scritto attorno alla levetta; in bianco quelle che si usano. */
-    private fun labels(canvas: Canvas, x: Float, y: Float, s: Float, names: List<String>, v: Double, h: Double) {
-        text.textSize = (s * 0.092f).coerceAtMost(dp(12f))
-        text.isFakeBoldText = false
-        fun put(name: String, px: Float, py: Float, on: Boolean) {
-            text.color = if (on) 0xFFFFFFFF.toInt() else 0x80FFFFFF.toInt()
-            canvas.drawText(name, px, py, text)
-        }
-        put(names[0], x + s / 2, y + s * 0.12f, v > 0)
-        put(names[1], x + s / 2, y + s * 0.945f, v < 0)
-        canvas.save()
-        canvas.rotate(-90f, x + s * 0.11f, y + s / 2)
-        put(names[2], x + s * 0.11f, y + s / 2, h < 0)
-        canvas.restore()
-        canvas.save()
-        canvas.rotate(90f, x + s * 0.89f, y + s / 2)
-        put(names[3], x + s * 0.89f, y + s / 2, h > 0)
-        canvas.restore()
-    }
-
-    /** Una rotella: le tacche scorrono quando si gira. */
-    private fun wheel(canvas: Canvas, cx: Float, cy: Float, w: Float, v: Double, name: String, now: Long, push: Float) {
-        val h = dp(12f)
-        paint.color = if (v != 0.0) ORANGE else 0xFF1C2838.toInt()
-        canvas.drawRoundRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, h / 2, h / 2, paint)
-        stroke.color = if (v != 0.0) 0x90000000.toInt() else 0x40FFFFFF
-        stroke.strokeWidth = dp(1.2f)
-        val gap = w / 9
-        val slide = if (v == 0.0) 0f else (((now / 1000f * v.toFloat() * push * gap * 3) % gap) + gap) % gap
-        for (k in 0..8) {
-            val x = cx - w / 2 + h / 2 + slide + k * gap
-            if (x < cx + w / 2 - h / 2) canvas.drawLine(x, cy - h * 0.28f, x, cy + h * 0.28f, stroke)
-        }
-        text.textSize = dp(10.5f)
-        text.isFakeBoldText = false
-        text.color = if (v != 0.0) 0xFFFFFFFF.toInt() else 0x80FFFFFF.toInt()
-        canvas.drawText(if (v == 0.0 || name != "camera") name else if (v > 0) "camera su" else "camera giù", cx, cy + dp(17f), text)
-    }
-
-    /** Il drone visto da sopra: si sposta, gira, e diventa più grande se sale; il cono è dove guarda la camera. */
-    private fun drone(canvas: Canvas, cx: Float, cy: Float, r: Float, s: Sticks, t: Float) {
-        canvas.save()
-        val go = r * 1.0f * (t - if (t > 0) 0.5f else 0f)
-        canvas.translate(cx + (s.side * go * 1.6).toFloat(), cy - (s.ahead * go * 1.6).toFloat())
-        canvas.rotate((s.turn * 150 * t).toFloat())
-        val size = (1 + s.up * 0.55 * t).toFloat()
-        canvas.scale(size, size)
-        paint.color = 0x503DA9FF
-        path.reset()
-        // con la camera più in giù il cono si accorcia; stringendo lo zoom si restringe
-        val long = r * (1.5 + s.tilt * t * 1.2).toFloat()
-        val wide = r * (0.75 - s.zoom * t * 0.9).toFloat()
-        path.moveTo(0f, -r * 0.3f)
-        path.lineTo(-wide, -r * 0.3f - long)
-        path.lineTo(wide, -r * 0.3f - long)
-        path.close()
-        canvas.save()
-        canvas.rotate((s.roll * 60 * t).toFloat(), 0f, -r * 0.3f)
-        canvas.drawPath(path, paint)
-        canvas.restore()
-        stroke.color = 0xFFDCE5F0.toInt()
-        stroke.strokeWidth = r * 0.13f
-        for (k in listOf(-1f, 1f)) canvas.drawLine(-r * 0.62f, -r * 0.55f * k, r * 0.62f, r * 0.55f * k, stroke)
-        paint.color = 0xFFDCE5F0.toInt()
-        canvas.drawRoundRect(-r * 0.22f, -r * 0.42f, r * 0.22f, r * 0.42f, r * 0.14f, r * 0.14f, paint)
-        paint.color = 0x55DCE5F0
-        for (x in listOf(-1f, 1f)) for (y in listOf(-1f, 1f)) canvas.drawCircle(x * r * 0.62f, y * r * 0.55f, r * 0.33f, paint)
-        paint.color = ORANGE
-        canvas.drawCircle(0f, -r * 0.36f, r * 0.1f, paint)
-        canvas.restore()
-    }
-
-    private companion object {
-        const val LEG = 2600L
-        const val ORANGE = 0xFFFF7A59.toInt()
     }
 }

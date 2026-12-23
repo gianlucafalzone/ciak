@@ -134,6 +134,32 @@ enum class Level(val label: String) { EASY("facile"), MEDIUM("media"), HARD("dif
 /** Come si fa, col gimbal o a mano. */
 class Way(val level: Level, val steps: List<String>)
 
+/**
+ * Il tempo di un disegno: dura [cycle] millesimi; il movimento va da [from] a [to] (parti del giro), prima e dopo sta fermo.
+ * [even]: il tempo scorre uguale, perché partenza e arrivo piano sono già nel percorso (i voli del drone).
+ */
+class Clock(val cycle: Long = 5600L, val from: Double = 0.14, val to: Double = 0.80, private val even: Boolean = false) {
+    /** Dove è arrivato il movimento a [t] (0–1 del giro): fermo all'inizio, parte e arriva piano, poi resta fermo. */
+    fun progress(t: Double): Double {
+        val x = ((t - from) / (to - from)).coerceIn(0.0, 1.0)
+        return if (even) x else x * x * (3 - 2 * x)
+    }
+
+    /** Il punto del giro dove il movimento è a [s]: per ripartire da dove lo si era fermato. */
+    fun cycleAt(s: Double): Double {
+        var lo = from
+        var hi = to
+        repeat(40) {
+            val mid = (lo + hi) / 2
+            if (progress(mid) < s) lo = mid else hi = mid
+        }
+        return (lo + hi) / 2
+    }
+
+    /** Quanto movimento passa al secondo al punto [t] del giro. */
+    fun rate(t: Double) = (progress(t + 0.002) - progress(t - 0.002)) / 0.004 / (cycle / 1000.0)
+}
+
 /** Le parti della sezione, come si dividono i movimenti al cinema. */
 enum class Part(val title: String, val subtitle: String) {
     ROTATE("Panoramiche", "La camera gira su sé stessa e non si sposta"),
@@ -174,6 +200,9 @@ class Move(
     val english: String? = null,
     val extras: List<Thing> = emptyList(),
     val crowd: (Double) -> List<Thing> = { emptyList() },
+    val clock: Clock = Clock(),
+    /** Un volo della guida al drone ([Flown]): la camera è quella del drone. */
+    val flown: Boolean = false,
     val subject: (Double) -> Thing,
     val pose: (Double) -> Pose,
 ) {
@@ -187,30 +216,11 @@ class Move(
     /** Si fa davvero solo col drone. */
     val needsDrone: Boolean get() = id in MoveNotes.droneOnly
     fun mmAt(s: Double) = zoom?.invoke(s) ?: mm
-    fun things(s: Double): List<Thing> = Moves.world + extras + crowd(s) + subject(s)
+    fun things(s: Double): List<Thing> = subject(s).let { Moves.world + extras + crowd(s) + if (it === Moves.monument) emptyList() else listOf(it) }
 }
 
 /** I movimenti: il catalogo, diviso in [Part]. */
 object Moves {
-    /** Un giro del disegno, in millesimi: fermo, il movimento, fermo all'arrivo. */
-    const val CYCLE = 5600L
-    private const val FROM = 0.14
-    private const val TO = 0.80
-
-    /** Dove è arrivato il movimento a [t] (0–1 del giro): fermo all'inizio, parte e arriva piano, poi resta fermo. */
-    fun progress(t: Double): Double = smooth((t - FROM) / (TO - FROM))
-
-    /** Il punto del giro dove il movimento è a [s]: per ripartire da dove lo si era fermato. */
-    fun cycleAt(s: Double): Double {
-        var lo = FROM
-        var hi = TO
-        repeat(40) {
-            val mid = (lo + hi) / 2
-            if (progress(mid) < s) lo = mid else hi = mid
-        }
-        return (lo + hi) / 2
-    }
-
     private fun smooth(t: Double): Double {
         val x = t.coerceIn(0.0, 1.0)
         return x * x * (3 - 2 * x)
@@ -378,9 +388,12 @@ object Moves {
     }
     private val crossings = HashMap<String, Boolean>()
 
+    /** Le riprese dove il tempo corre. */
+    private val HOURS = setOf("hyperlapse", "volo-hyper")
+
     /** Chi passa a [time] secondi, col suo passo: gira sui marciapiedi e, se è libero, sul sentiero. */
     fun passers(move: Move, time: Double): List<Pair<Thing, People.Gait>> = buildList {
-        val fast = if (move.id == "hyperlapse") 4 else 1
+        val fast = if (move.id in HOURS) 4 else 1
         val crossed = crossed(move)
         for ((i, loop) in sidewalks.withIndex()) {
             if (i == 0 && crossed) continue
@@ -401,7 +414,7 @@ object Moves {
 
     /** Le auto che girano per le strade a [time] secondi, ognuna sulla sua destra. */
     fun traffic(move: Move, time: Double): List<Thing> {
-        val fast = if (move.id == "hyperlapse") 3 else 1
+        val fast = if (move.id in HOURS) 3 else 1
         return lanes.flatMapIndexed { i, loop ->
             (0 until 4).map { k ->
                 val (at, facing) = loop.at(time * fast * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back = i == 1)
@@ -465,6 +478,10 @@ object Moves {
                 Thing(Thing.Kind.BUSH, c, 0.8, 1.7, tone = it + 7), Thing(Thing.Kind.BUSH, d, 0.7, 1.4, tone = it + 9))
         }.filter { east.distance(it.at) > 5.2 || country.at(country.near(it.at)).first.x < it.at.x } +
         (-4..7).map { Thing(Thing.Kind.POLE, drive(it * 15.0, 4.6).first, 2.8, 0.14) }
+
+    /** L'auto dei voli del drone, a [y] sulla strada di campagna [countryside]. */
+    fun carAt(y: Double) = drive(y, LANE).let { (at, h) -> car(at, h) }
+    val countryside: List<Thing> get() = road
 
     /** La Sony su un'auto che è a [y]: [side] e [ahead] metri da lei, alta [up], e guarda [far] metri più avanti. */
     private fun riding(y: Double, side: Double, ahead: Double, up: Double, far: P3, roll: Double): Pose {

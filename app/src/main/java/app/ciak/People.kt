@@ -161,9 +161,11 @@ object People {
             return (to.at - from.at).length()
         }
 
+        private val fastest by lazy { (0 until 1000).maxOf { move.clock.rate(it / 1000.0) } }
+
         /** La velocità più alta di ognuno (m/s): decide se cammina o corre, e la lunghezza del passo. */
         private val tops: Map<Int, Double> by lazy {
-            (listOf(-1) + move.crowd(0.0).indices).associateWith { i -> (0 until 50).maxOf { walked(i, it / 50.0, (it + 1) / 50.0) * 50 }.coerceAtMost(15.0) * FASTEST }
+            (listOf(-1) + move.crowd(0.0).indices).associateWith { i -> (0 until 50).maxOf { walked(i, it / 50.0, (it + 1) / 50.0) * 50 }.coerceAtMost(15.0) * fastest }
         }
 
         /** Quanto è ampio il passo di chi cammina a [speed] m/s: andando più piano si accorcia e insieme rallenta, come fa chiunque. */
@@ -173,7 +175,7 @@ object People {
         private fun speed(i: Int, s: Double): Double {
             val a = (s - 0.004).coerceAtLeast(0.0)
             val b = (s + 0.004).coerceAtMost(1.0)
-            return walked(i, a, b) / (b - a) * rate(Moves.cycleAt(s))
+            return walked(i, a, b) / (b - a) * move.clock.let { it.rate(it.cycleAt(s)) }
         }
 
         /**
@@ -218,11 +220,6 @@ object People {
     private const val FULL = 1.3
     private const val STEPS = 500
 
-    /** Quanto movimento passa al secondo al punto [t] del giro (0–1). */
-    fun rate(t: Double) = (Moves.progress(t + 0.002) - Moves.progress(t - 0.002)) / 0.004 / (Moves.CYCLE / 1000.0)
-
-    private val FASTEST by lazy { (0 until 1000).maxOf { rate(it / 1000.0) } }
-
     /** Una vista della persona: la posa, da quanto in alto e da che lato. */
     data class View(val pose: String, val el: Int, val az: Int)
 
@@ -233,7 +230,7 @@ object People {
     fun needed(): Map<Tier, Set<View>> {
         val sizes = HashMap<Pair<Boolean, View>, Double>()
         val w = 1000.0
-        for (move in Moves.ALL) {
+        for (move in Moves.ALL + Flights.moves) {
             val gaits = Gaits(move)
             for (i in 0..5000) {
                 val s = i / 5000.0

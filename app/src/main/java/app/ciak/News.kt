@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-24-1", "24 dicembre 2026", "Guida al drone rifatta, col tuo DJI RC 2", listOf(
+            "Vedi il DJI RC 2 com'è davvero, con le mani: quale dito muovere, dove e quando. Nel suo schermo c'è quello che vede il drone in quel momento.",
+            "«La prima ripresa»: dall'accensione all'atterraggio, un passo alla volta, col tasto da premere acceso.",
+            "Tutti i comandi del radiocomando, coi numeri: toccane uno per sapere a cosa serve.",
+            "Ogni volo dice dove mettere il drone, quando premere REC, per quanti secondi tenere le levette e quando lasciarle. Sotto, il percorso del drone.",
+            "Cinque voli da cui cominciare, dal più facile."
+        )),
         Entry("2026-12-23-8", "23 dicembre 2026", "Guida al drone, coi comandi", listOf(
             "In «Movimenti», in alto, c'è la «Guida al drone» per il DJI Mini 5 Pro: ogni volo col disegno delle levette che si muovono, a parole e passo per passo.",
             "Ci sono i voli a mano (orbita, spirale, gru, svelamento, vortice…) e quelli che il drone fa da solo: QuickShots, MasterShots, ActiveTrack, Waypoint, Hyperlapse.",
