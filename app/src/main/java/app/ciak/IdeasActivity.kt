@@ -18,15 +18,21 @@ import java.util.UUID
 
 /**
  * Un'idea o una richiesta per migliorare l'app; [sent] è quando è stata mandata (0 se è ancora da mandare), [issue] il
- * numero della sua Issue su GitHub (0 se è andata in un altro modo).
+ * numero della sua Issue su GitHub (0 se è andata in un altro modo). [auto]: si può fare senza revisione; se no è
+ * complessa e va fatta insieme.
  */
-data class Idea(val id: String, val text: String, val written: Long, val sent: Long = 0, val issue: Int = 0) {
+data class Idea(val id: String, val text: String, val written: Long, val sent: Long = 0, val issue: Int = 0,
+                val auto: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("testo", text).put("scritta", written).put("mandata", sent)
-        .put("issue", issue)
+        .put("issue", issue).put("sola", auto)
+
+    /** La richiesta come va su GitHub: sotto il testo, chi la fa (le parole che legge l'attività programmata). */
+    fun request(): String = text.trim() + "\n\n" +
+        if (auto) "Senza revisione: falla e pubblicala da sola." else "Particolare (complessa): va fatta con me presente."
 
     companion object {
         fun parse(o: JSONObject) = Idea(o.getString("id"), o.optString("testo"), o.optLong("scritta"), o.optLong("mandata"),
-            o.optInt("issue"))
+            o.optInt("issue"), o.optBoolean("sola"))
 
         fun list(json: String?): List<Idea> = runCatching {
             val a = JSONArray(json)
@@ -73,7 +79,8 @@ object Issues {
     /** Senza chiave: la pagina di una Issue nuova già scritta, con tutte le richieste numerate (la si manda con un tocco). */
     fun page(list: List<Idea>, version: String, phone: String, today: LocalDate): String {
         val title = if (list.size == 1) title(list[0].text) else "${list.size} richieste dall'app"
-        val text = if (list.size == 1) list[0].text else list.mapIndexed { i, idea -> "${i + 1}. ${idea.text.trim()}" }.joinToString("\n\n")
+        val text = if (list.size == 1) list[0].request()
+            else list.mapIndexed { i, idea -> "${i + 1}. ${idea.request()}" }.joinToString("\n\n")
         fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
         return "https://github.com/${Updater.REPO}/issues/new?title=${enc(title)}&body=${enc(body(text, version, phone, today))}"
     }
@@ -159,13 +166,14 @@ class IdeasActivity : CiakActivity() {
         intro.addView(ui.text("Scrivi qui cosa vorresti cambiare o aggiungere, anche un po' alla volta: una richiesta per " +
             "volta, con parole tue (dove, cosa non va, come lo vorresti). Quando sei soddisfatto, mandale a Claude: vanno " +
             "su GitHub, fra le «Issues» di Ciak, e a Claude basta chiedere «ci sono nuove idee?». Il repository è pubblico: " +
-            "quello che scrivi lo può leggere chiunque.", 14.5f, ui.color(R.color.muted)), ui.lp())
+            "quello che scrivi lo può leggere chiunque. Per ognuna scegli «Falla da solo», se è piccola e la può pubblicare " +
+            "senza di te, o «Con me», se è complessa.", 14.5f, ui.color(R.color.muted)), ui.lp())
         intro.addView(ui.button("Scrivi una richiesta") { edit(null) }, ui.lp(top = 14, bottom = 4))
 
         if (pending.isNotEmpty()) {
             val card = ui.card(body, "Da mandare (${pending.size})")
             pending.forEachIndexed { i, idea ->
-                ui.menuRow(card, "${i + 1}. ${idea.text.trim()}", "Scritta ${whenText(idea.written)} · tocca per cambiarla",
+                ui.menuRow(card, "${i + 1}. ${idea.text.trim()}", "${if (idea.auto) "Fa da solo" else "Con me"} · scritta ${whenText(idea.written)} · tocca per cambiarla",
                     R.drawable.ic_edit, divider = i > 0) { edit(idea) }
             }
             card.addView(ui.button(if (sending) "Sto mandando…" else "Manda a Claude") { if (!sending) send(pending) },
@@ -219,6 +227,11 @@ class IdeasActivity : CiakActivity() {
         val field = ui.field(box, "La richiesta", idea?.text ?: "", multiline = true,
             hint = "Es.: nella ripresa vorrei segnare anche il microfono usato")
         field.minLines = 4
+        val alone = "Falla da solo"
+        val together = "Con me"
+        var auto = idea?.auto ?: false
+        ui.label(box, "Chi la fa? «Falla da solo»: senza revisione. «Con me»: è complessa.")
+        ui.choices(box, listOf(alone, together), if (auto) alone else together, optional = false) { auto = it == alone }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (idea == null) "Nuova richiesta" else "Richiesta")
             .setView(box)
@@ -228,8 +241,8 @@ class IdeasActivity : CiakActivity() {
                 save(when {
                     text.isEmpty() && idea != null -> list.filter { it.id != idea.id }
                     text.isEmpty() -> list
-                    idea == null -> list + Idea(UUID.randomUUID().toString(), text, System.currentTimeMillis())
-                    else -> list.map { if (it.id == idea.id) it.copy(text = text) else it }
+                    idea == null -> list + Idea(UUID.randomUUID().toString(), text, System.currentTimeMillis(), auto = auto)
+                    else -> list.map { if (it.id == idea.id) it.copy(text = text, auto = auto) else it }
                 })
                 render()
             }
@@ -277,7 +290,7 @@ class IdeasActivity : CiakActivity() {
             var problem: String? = null
             val made = HashMap<String, Int>()
             for (idea in list) {
-                val (code, answer) = call("POST", Issues.API, key, Issues.json(idea.text, version, phone, LocalDate.now()))
+                val (code, answer) = call("POST", Issues.API, key, Issues.json(idea.request(), version, phone, LocalDate.now()))
                 if (code != 201) {
                     problem = Issues.problem(code)
                     break

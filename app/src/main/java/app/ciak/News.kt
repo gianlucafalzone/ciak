@@ -11,6 +11,9 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-4", "23 dicembre 2026", "Idee e richieste: scegli chi la fa", listOf(
+            "Scrivendo una richiesta scegli «Falla da solo» (piccola, la fa e la pubblica senza di te, al giro programmato) o «Con me» (complessa, si fa insieme). Se non tocchi niente è «Con me»."
+        )),
         Entry("2026-12-23-3", "23 dicembre 2026", "Movimenti: alberi veri, case europee e un monumento", listOf(
             "Gli alberi non sono più palle verdi: ci sono querce, pini, cipressi, pioppi, betulle e abeti, con le foglie, i rami e la loro forma.",
             "Le case sono in tre stili europei: di campagna con le persiane e i coppi, di città con i balconi e la mansarda, a graticcio con le travi e i fiori.",

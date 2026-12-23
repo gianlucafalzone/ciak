@@ -1010,7 +1010,16 @@ class LogicTest {
         assertTrue(one.startsWith("https://github.com/gianlucafalzone/ciak/issues/new?title=Pi%C3%B9%20film&body="))
         val two = Issues.page(listOf(Idea("1", "Uno", 0), Idea("2", "Due", 0)), "1.60", "x", day)
         assertTrue(two.contains("title=2%20richieste"))
-        assertTrue(java.net.URLDecoder.decode(two.substringAfter("body="), "UTF-8").startsWith("1. Uno\n\n2. Due\n\n---"))
+        val sent = java.net.URLDecoder.decode(two.substringAfter("body="), "UTF-8")
+        assertTrue(sent.startsWith("1. Uno\n\nParticolare"))
+        assertTrue(sent.contains("\n\n2. Due\n\nParticolare"))
+        // chi la fa: scritto sotto la richiesta, e resta con l'idea
+        val alone = Idea("1", " Uno ", 0, auto = true)
+        assertEquals("Uno\n\nSenza revisione: falla e pubblicala da sola.", alone.request())
+        assertFalse(alone.request().contains("particolare", ignoreCase = true))
+        assertTrue(Idea("2", "Due", 0).request().startsWith("Due\n\nParticolare"))
+        assertTrue(Idea.list(Idea.json(listOf(alone)))[0].auto)
+        assertFalse(Idea.list("""[{"id":"1","testo":"x","scritta":1,"mandata":2}]""")[0].auto)
         // fatte: le Issue chiuse
         assertEquals(setOf(3), Issues.closed("""[{"number":3,"state":"closed"},{"number":4,"state":"open"}]"""))
         assertEquals(emptySet<Int>(), Issues.closed("niente"))

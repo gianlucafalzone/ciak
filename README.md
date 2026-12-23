@@ -34,7 +34,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   rileggono le scelte; «la registrazione più alta» si sceglie fra quelle che restano. Alla fine si rilegge e si dice
   cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
   XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
-- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare su WhatsApp, link per un altro telefono.
+- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
 
