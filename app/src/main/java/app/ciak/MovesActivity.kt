@@ -669,7 +669,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (held == null) clock += (frame - now).coerceIn(0, 100) / 1000.0
         now = frame
         val s = progress()
-        if (held == null) prepare(Moves.progress(cycle(LOOK_AHEAD)))
+        // tutte le immagini da qui al prossimo disegno, non solo una: a ogni disegno il passo può avanzare di più di una
+        if (held == null) for (i in 0..2) prepare(Moves.progress(cycle(LOOK_AHEAD + i * 6)), passing = i == 0)
         lens = move.mmAt(s)
         val w = width.toFloat()
         if (full) {
@@ -1862,7 +1863,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private val still = People.Gait(0.0, false, 1.45)
 
     /** Apre le immagini delle persone che serviranno a [s], fra poco: arrivano prima che servano, e il passo non salta. */
-    private fun prepare(s: Double) {
+    private fun prepare(s: Double, passing: Boolean) {
         val pose = move.pose(s)
         val gaits = walkers.at(s)
         for (t in listOf(move.subject(s)) + move.crowd(s) + move.extras) {
@@ -1871,7 +1872,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             look(pose, t, gaits[t], size)?.let { Sprites.load(context, it.sprite.file, it.half) }
         }
         // i passanti in campo, con la posa che avranno
-        if (full) for ((t, gait) in Moves.passers(move, clock + LOOK_AHEAD / 1000.0)) {
+        if (full && passing) for ((t, gait) in Moves.passers(move, clock + LOOK_AHEAD / 1000.0)) {
             if (sizeOf(pose, t, move.mmAt(s), width.toDouble()) == null || !inView(pose, t, width.toDouble())) continue
             People.passer(Sprites.passers(context).getOrNull(t.tone - 1) ?: continue, pose.at, t, gait)?.let { Sprites.load(context, it.file) }
         }
@@ -1883,8 +1884,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
      * prospettiva: la si stende perché i piedi, la testa e un fianco cadano dove li vede la camera, così da vicino e
      * dall'alto la persona ha l'altezza giusta e passando da un'immagine all'altra non cambia misura. È scalata perché gli
      * occhi stiano a [People.EYE] (per chi è alto 1,75 m); di fronte da vicinissimo sopra ci vanno il viso e l'occhio. Le
-     * immagini si aprono a parte ([Sprites]) e un po' prima ([prepare]): finché quella giusta non è pronta resta una
-     * accanto. Fuori fuoco la si disegna piccola e poi la si ingrandisce, e si sfoca; lontano prende il colore dell'aria
+     * immagini si aprono a parte ([Sprites]) e un po' prima ([prepare]): finché quella giusta non è pronta resta
+     * quella accanto (il passo di un attimo prima, o il lato vicino). Fuori fuoco la si disegna piccola e poi la si ingrandisce, e si sfoca; lontano prende il colore dell'aria
      * come il resto.
      */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
@@ -1898,7 +1899,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (bitmap == null) {
             Sprites.load(context, shown.file, want.half)
             val group = (if (t.tone > 0) Sprites.passers(context)[t.tone - 1] else Sprites.people(context)[t.kind == Thing.Kind.SUBJECT]) ?: return
-            val other = People.around(group, shown, 6).firstNotNullOfOrNull { n -> Sprites.cached(n.file, want.half)?.let { n to it } }
+            val close = People.similar(shown.pose).filter { it in group.sprites }.mapNotNull { People.nearest(group, it, shown.el.toDouble(), shown.az.toDouble()) }
+            val other = (close + People.around(group, shown, 6)).firstNotNullOfOrNull { n -> Sprites.cached(n.file, want.half)?.let { n to it } }
             if (other != null) {
                 shown = other.first
                 bitmap = other.second

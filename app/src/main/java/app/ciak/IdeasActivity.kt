@@ -166,7 +166,7 @@ class IdeasActivity : CiakActivity() {
         intro.addView(ui.text("Scrivi qui cosa vorresti cambiare o aggiungere, anche un po' alla volta: una richiesta per " +
             "volta, con parole tue (dove, cosa non va, come lo vorresti). Quando sei soddisfatto, mandale a Claude: vanno " +
             "su GitHub, fra le «Issues» di Ciak, e a Claude basta chiedere «ci sono nuove idee?». Il repository è pubblico: " +
-            "quello che scrivi lo può leggere chiunque. Per ognuna scegli «Falla da solo», se è piccola e la può pubblicare " +
+            "quello che scrivi lo può leggere chiunque. Per ognuna scegli «Falla da solo», se la può pubblicare " +
             "senza di te, o «Con me», se è complessa.", 14.5f, ui.color(R.color.muted)), ui.lp())
         intro.addView(ui.button("Scrivi una richiesta") { edit(null) }, ui.lp(top = 14, bottom = 4))
 

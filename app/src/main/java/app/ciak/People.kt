@@ -7,6 +7,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Le persone vere dei disegni dei movimenti: immagini fatte prima in Blender con una persona di MakeHuman (CC0), ferma,
@@ -18,9 +19,20 @@ import kotlin.math.sin
  * Qui niente Android: leggere l'indice e scegliere l'immagine giusta, così si prova nei test.
  */
 object People {
-    /** Quante immagini fa un ciclo di due passi: abbastanza perché il passo scorra come in un film, senza scatti. */
-    const val WALK = 36
+    /** Quante immagini fa un ciclo di due passi: più di quante ne mostra lo schermo, così il passo scorre senza scatti. */
+    const val WALK = 72
     const val RUN = 24
+
+    /** In quanti gradini cresce il passo, da fermo a pieno: la camminata più fitta. */
+    const val WALK_LEVELS = 20
+    const val RUN_LEVELS = 10
+
+    /** Quanti metri fa la persona di Blender in un ciclo di due passi pieni (tools/persona/gait.py): i passanti, e tutti gli altri. */
+    private val STRIDES = listOf(1.325, 1.501, 1.501)
+    private const val STRIDE = 1.501
+
+    /** Quanti metri fa [t] in un ciclo di due passi pieni: proprio quelli delle immagini, così il piede a terra non scivola. */
+    fun stride(t: Thing) = (if (t.tone > 0) STRIDES[t.tone - 1] else STRIDE) * scale(t)
 
     /** Ogni quanti gradi c'è un'immagine lungo i percorsi della camera: attorno alla persona e in altezza. */
     const val AZ_STEP = 2
@@ -72,14 +84,15 @@ object People {
 
     /**
      * La posa: ferma, o il passo della camminata o della corsa a [phase] (0–1, un ciclo di due passi). Partendo e
-     * arrivando il passo è più corto: «walk07x3» è la camminata al 30%, «walk07» quella piena.
+     * arrivando il passo è più corto: «walk07x3» è la camminata a 3 ventesimi, «walk07» quella piena.
      */
     fun pose(amount: Double, running: Boolean, phase: Double): String {
-        val level = Math.round(amount * 10).toInt().coerceIn(0, 10)
+        val levels = if (running) RUN_LEVELS else WALK_LEVELS
+        val level = Math.round(amount * levels).toInt().coerceIn(0, levels)
         if (level == 0) return "stand"
         val frames = if (running) RUN else WALK
         val i = (floor((phase - floor(phase)) * frames).toInt()).coerceIn(0, frames - 1)
-        return (if (running) "run" else "walk") + i.toString().padStart(2, '0') + (if (level < 10) "x$level" else "")
+        return (if (running) "run" else "walk") + i.toString().padStart(2, '0') + (if (level < levels) "x$level" else "")
     }
 
     /** Quanto è alta la persona dei disegni rispetto a quella di Blender. */
@@ -103,9 +116,23 @@ object People {
         return hypot(turn * cos(Math.toRadians(min(abs(el), 80.0))), s.el - el)
     }
 
-    /** Le immagini di [pose]; se il gruppo non ce l'ha, quelle del passo pieno o della persona ferma. */
+    /** Le immagini di [pose]; se il gruppo non ce l'ha, quelle del passo più simile o della persona ferma. */
     private fun views(group: Group, pose: String): List<Sprite> =
-        (group.sprites[pose] ?: group.sprites[pose.substringBefore('x')] ?: group.sprites["stand"]).orEmpty()
+        (group.sprites[pose] ?: similar(pose).firstNotNullOfOrNull { group.sprites[it] } ?: group.sprites["stand"]).orEmpty()
+
+    /** Le pose accanto a [pose], la più simile prima: un gradino di ampiezza o un'immagine del ciclo in più o in meno; poi il passo pieno. */
+    fun similar(pose: String): List<String> {
+        if (pose == "stand") return emptyList()
+        val name = pose.take(if (pose.startsWith("run")) 3 else 4)
+        val frames = if (name == "run") RUN else WALK
+        val levels = if (name == "run") RUN_LEVELS else WALK_LEVELS
+        val frame = pose.drop(name.length).substringBefore('x').toInt()
+        val level = pose.substringAfter('x', "$levels").toInt()
+        val near = listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0, -1 to -1, -1 to 1, 1 to -1, 1 to 1, 0 to -2, 0 to 2, -2 to 0, 2 to 0)
+        return near.filter { (_, l) -> level + l in 1..levels }.map { (f, l) ->
+            name + Math.floorMod(frame + f, frames).toString().padStart(2, '0') + (if (level + l < levels) "x${level + l}" else "")
+        } + pose.substringBefore('x')
+    }
 
     /**
      * L'immagine più vicina a come la camera vede la persona. Una sola: due sfumate insieme fanno vedere braccia e gambe
@@ -119,7 +146,7 @@ object People {
 
     /** Come cammina una persona adesso: quanto (0 ferma, 1 il passo pieno), se corre, e quanti metri fa ogni due passi. */
     class Gait(val amount: Double, val running: Boolean, val stride: Double, private val steps: Double? = null) {
-        /** Il punto del ciclo dei passi: segue la strada fatta (o [steps], per chi gira gli angoli), così i piedi non scivolano. */
+        /** Il punto del ciclo dei passi: segue la strada fatta (o [steps], per chi gira gli angoli e per chi parte e arriva), così i piedi non scivolano. */
         fun phase(t: Thing) = steps ?: t.at.dot(P3(sin(t.facing), cos(t.facing))) / stride
         fun pose(t: Thing) = pose(amount, running, phase(t))
     }
@@ -139,22 +166,57 @@ object People {
             (listOf(-1) + move.crowd(0.0).indices).associateWith { i -> (0 until 50).maxOf { walked(i, it / 50.0, (it + 1) / 50.0) * 50 }.coerceAtMost(15.0) * FASTEST }
         }
 
+        /** Quanto è ampio il passo di chi cammina a [speed] m/s: andando più piano si accorcia e insieme rallenta, come fa chiunque. */
+        private fun reach(speed: Double) = sqrt((speed / FULL).coerceIn(0.0, 1.0))
+
+        /** Quanto va veloce ognuno a [s], nel tempo vero (m/s). */
+        private fun speed(i: Int, s: Double): Double {
+            val a = (s - 0.004).coerceAtLeast(0.0)
+            val b = (s + 0.004).coerceAtMost(1.0)
+            return walked(i, a, b) / (b - a) * rate(Moves.cycleAt(s))
+        }
+
+        /**
+         * I passi fatti da chi cammina, a ogni centesimo di [STEPS]: la strada divisa per il passo di quel momento, che
+         * alla partenza e all'arrivo è corto. Così il piede a terra resta fermo anche lì. Si parte con le gambe vicine.
+         */
+        private val steps: Map<Int, DoubleArray> by lazy {
+            tops.filterValues { it <= RUNNING }.mapValues { (i, _) ->
+                val done = DoubleArray(STEPS + 1)
+                done[0] = 0.28
+                for (n in 0 until STEPS) {
+                    val stride = walker(i, 0.0)?.let { stride(it) } ?: STRIDE
+                    done[n + 1] = done[n] + walked(i, n / STEPS.toDouble(), (n + 1) / STEPS.toDouble()) / (stride * reach(speed(i, (n + 0.5) / STEPS)).coerceAtLeast(0.05))
+                }
+                done
+            }
+        }
+
+        private fun stepsAt(i: Int, s: Double): Double? {
+            val done = steps[i] ?: return null
+            val x = s.coerceIn(0.0, 1.0) * STEPS
+            val n = x.toInt().coerceAtMost(STEPS - 1)
+            return done[n] + (done[n + 1] - done[n]) * (x - n)
+        }
+
         /** Il passo di ognuno a [s]: dalla velocità vera, che sale alla partenza e scende all'arrivo. */
         fun at(s: Double): Map<Thing, Gait> {
-            val rate = rate(Moves.cycleAt(s))
             val result = HashMap<Thing, Gait>()
             for ((i, top) in tops) {
                 val who = walker(i, s) ?: continue
-                val running = top > 3.4
-                val a = (s - 0.004).coerceAtLeast(0.0)
-                val b = (s + 0.004).coerceAtMost(1.0)
-                val amount = if (who.walking) (walked(i, a, b) / (b - a) * rate / (if (running) 4.0 else 1.4)).coerceIn(0.0, 1.0) else 0.0
-                val stride = (if (running) (top * 0.42).coerceIn(2.0, 3.2) else (top * 0.65).coerceIn(1.25, 1.7)) * who.height / 1.75
-                result[who] = Gait(amount, running, stride)
+                val running = top > RUNNING
+                val amount = if (!who.walking) 0.0 else speed(i, s).let { if (running) (it / 4.0).coerceIn(0.0, 1.0) else reach(it) }
+                result[who] = if (running) Gait(amount, true, (top * 0.42).coerceIn(2.0, 3.2) * who.height / 1.75)
+                    else Gait(amount, false, stride(who), stepsAt(i, s))
             }
             return result
         }
     }
+
+    /** Più veloce di così (m/s) si corre; e la velocità a cui il passo della camminata è pieno. */
+    private const val RUNNING = 3.4
+    private const val FULL = 1.3
+    private const val STEPS = 500
 
     /** Quanto movimento passa al secondo al punto [t] del giro (0–1). */
     fun rate(t: Double) = (Moves.progress(t + 0.002) - Moves.progress(t - 0.002)) / 0.004 / (Moves.CYCLE / 1000.0)
@@ -173,8 +235,8 @@ object People {
         val w = 1000.0
         for (move in Moves.ALL) {
             val gaits = Gaits(move)
-            for (i in 0..2000) {
-                val s = i / 2000.0
+            for (i in 0..5000) {
+                val s = i / 5000.0
                 val pose = move.pose(s)
                 val now = gaits.at(s)
                 for (t in move.things(s)) {
@@ -200,16 +262,16 @@ object People {
 
     /**
      * Le immagini di un passante. Gira tutto attorno alla scena, quindi si vede da ogni lato, ma sempre piccolo e lontano:
-     * una ogni 20° attorno e ogni 30° in altezza, 18 per ciclo di due passi da terra e 9 dall'alto.
+     * una ogni 20° attorno e ogni 30° in altezza, 36 per ciclo di due passi da terra, 18 e 9 dall'alto.
      */
-    fun passerViews(): Set<View> = listOf(0 to 2, 30 to 4, 60 to 4).flatMap { (el, step) ->
+    fun passerViews(): Set<View> = listOf(0 to 2, 30 to 4, 60 to 8).flatMap { (el, step) ->
         (0 until WALK step step).flatMap { i -> (0 until 360 step 20).map { View("walk" + i.toString().padStart(2, '0'), el, it) } }
     }.toSet()
 
     /** L'immagine di un passante [t] visto da [from], fra quelle di [group]. */
     fun passer(group: Group, from: P3, t: Thing, gait: Gait): Sprite? {
         val (az, el) = seen(from, t)
-        val step = if (el < 15) 2 else 4
+        val step = if (el < 15) 2 else if (el < 45) 4 else 8
         val i = (floor((gait.phase(t) - floor(gait.phase(t))) * WALK).toInt()).coerceIn(0, WALK - 1) / step * step
         return nearest(group, "walk" + i.toString().padStart(2, '0'), el, az)
     }

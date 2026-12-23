@@ -931,17 +931,38 @@ class LogicTest {
         // dall'alto la testa si avvicina ai piedi
         val high = People.nearest(g, "stand", 35.0, 0.0)!!
         assertEquals(278.2609 * cos(Math.toRadians(35.0)), People.at(high, P3(0.0, 0.0, 0.0))[1] - People.at(high, P3(0.0, 0.0, 1.0))[1], 1e-4)
-        assertEquals("stand", People.pose(0.04, false, 0.5))
-        assertEquals("walk09", People.pose(1.0, false, 0.26))
+        assertEquals("stand", People.pose(0.02, false, 0.5))
+        assertEquals("walk18", People.pose(1.0, false, 0.26))
         assertEquals("walk00", People.pose(1.0, false, 2.01))
-        assertEquals("walk09x3", People.pose(0.3, false, 0.26))
+        assertEquals("walk18x6", People.pose(0.3, false, 0.26))
+        assertEquals("run06x3", People.pose(0.3, true, 0.26))
+        // se manca una posa si prende la più simile, non un passo pieno a caso
+        assertEquals(listOf("walk00x5", "walk00x7", "walk71x6"), People.similar("walk00x6").take(3))
+        assertEquals("walk00x19", People.similar("walk00").first())
+        assertTrue(People.similar("stand").isEmpty())
         assertEquals("run22", People.pose(1.0, true, -0.05))
         assertEquals(null, People.parse("niente"))
         // partendo il passo cresce da niente, a metà è pieno, all'arrivo torna a niente
         val gaits = People.Gaits(Moves.byId("tracking")!!)
         fun amount(at: Double) = gaits.at(at).values.first().amount
         assertEquals(0.0, amount(0.0), 0.0)
-        assertTrue(amount(0.01) in 0.05..0.4 && amount(0.5) > 0.95 && amount(0.99) in 0.05..0.4)
+        assertTrue(amount(0.01) in 0.05..0.7 && amount(0.5) > 0.95 && amount(0.99) in 0.05..0.7)
+        // il piede a terra non scivola: in ogni punto, anche alla partenza e all'arrivo, i passi fatti per la loro lunghezza
+        // danno proprio la strada; e nessuno cammina di corsa, al massimo 145 passi al minuto
+        for (move in Moves.ALL) if (move.subject(0.0).kind == Thing.Kind.SUBJECT && move.subject(0.0).at != move.subject(1.0).at) {
+            val walk = People.Gaits(move)
+            for (i in 3 until 97) {
+                val (a, b) = listOf(i / 100.0, (i + 1) / 100.0)
+                val (from, gait) = walk.at(a).entries.first { it.key.kind == Thing.Kind.SUBJECT }
+                val (to, after) = walk.at(b).entries.first { it.key.kind == Thing.Kind.SUBJECT }
+                if (gait.running || !from.walking) continue
+                val turned = after.phase(to) - gait.phase(from)
+                val amount = (gait.amount + after.amount) / 2
+                assertEquals("${move.id} $a", (to.at - from.at).length(), turned * gait.stride * amount, 0.003)
+                val seconds = (Moves.cycleAt(b) - Moves.cycleAt(a)) * Moves.CYCLE / 1000
+                assertTrue("${move.id} $a: ${turned * 2 / seconds * 60}", turned * 2 / seconds * 60 < 145)
+            }
+        }
     }
 
     /**

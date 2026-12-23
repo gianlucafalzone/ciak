@@ -157,9 +157,11 @@ e si accendono lampioni e finestre. Cespugli e nuvole sono immagini fatte dall'a
 Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
 dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla
 camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono il soggetto. Le persone sono immagini vere
-(`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender, ferma, che cammina (36 immagini
-per ciclo di due passi) e che corre (24), col passo più corto a gradini del 10% quando parte e quando arriva (le curve sono
-in `tools/persona/gait.py`). Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
+(`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender, ferma, che cammina (72 immagini
+per ciclo di due passi) e che corre (24), col passo più corto quando parte e quando arriva (la camminata in 20 gradini, la
+corsa in 10). Il passo è in `tools/persona/gait.py`: la camminata parte dai piedi, con quello a terra piantato, e ginocchia,
+anche, bacino, schiena e braccia seguono; quanti metri fa un ciclo sta lì (`STRIDE`) e in `People.stride`, e devono
+andare insieme. Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
 2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
@@ -186,10 +188,10 @@ La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePr
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
-Le persone (`person`) hanno le articolazioni in 3D e camminano con le curve misurate negli studi sul passo (anca,
-ginocchio e caviglia in funzione della fase, che segue la strada fatta: i piedi non scivolano); il bacino ruota e le
-spalle al contrario, il peso passa da un piede all'altro, la velocità vera (`People.Gaits`) decide quanto è ampio il passo,
-se cammina o corre, e da ferme respirano.
+Le persone (`person`) camminano come quelle vere: il bacino gira, si inclina e sale e scende, le spalle vanno al
+contrario, il peso passa da un piede all'altro. La velocità vera (`People.Gaits`) decide se si cammina o si corre e quanto è
+ampio il passo; i passi fatti sono la strada divisa per quell'ampiezza, così i piedi non scivolano neanche alla partenza e
+all'arrivo (test `people`, che controlla anche che nessuno cammini a più di 145 passi al minuto).
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.
 

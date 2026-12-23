@@ -380,9 +380,9 @@ object Moves {
                 // ognuno tiene la sua destra
                 val aside = P3(cos(facing), -sin(facing)) * (0.35 + 0.2 * (k % 3) / 3)
                 val height = listOf(1.66, 1.8, 1.76)[(k + i) % 3]
-                val stride = 1.4 * height / 1.75
-                add(Thing(Thing.Kind.PERSON, at + aside, height, 0.5, facing, walking = true, tone = 1 + (k + i) % 3) to
-                    People.Gait(1.0, false, stride, walked / stride))
+                val who = Thing(Thing.Kind.PERSON, at + aside, height, 0.5, facing, walking = true, tone = 1 + (k + i) % 3)
+                val stride = People.stride(who)
+                add(who to People.Gait(1.0, false, stride, walked / stride))
             }
         }
     }
@@ -736,8 +736,8 @@ object Moves {
             35.0, aperture = 2.8, also = listOf("Tracking shot", "Carrellata laterale"),
             extras = (-4..4).map { Thing(Thing.Kind.POLE, P3(it * 2.4 - 0.3, -1.5), 2.7, 0.14) } +
                 (-5..5).map { tree(it * 3.0, 5.5, 4.0 + (it + 5) % 3 * 0.7, 2.2) },
-            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-2.5, 2.5, s), 0.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
-            pose = { s -> val x = lerp(-2.5, 2.5, s); Pose.look(P3(x, -3.2, 1.5), P3(x, 0.0, 1.3)) }),
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-2.0, 2.0, s), 0.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
+            pose = { s -> val x = lerp(-2.0, 2.0, s); Pose.look(P3(x, -3.2, 1.5), P3(x, 0.0, 1.3)) }),
 
         Move("follow", "Follow", "Carrellata a seguire, alle spalle", Part.TRAVEL,
             "Cammini dietro al soggetto, sempre alla stessa distanza.",
@@ -758,8 +758,8 @@ object Moves {
             listOf("Distanza che cambia: tienila sempre uguale.",
                 "Il soggetto che si gira a guardare la camera."),
             28.0, extras = avenue, also = listOf("Follow shot", "Steadicam", "Gimbal shot"),
-            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 5.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
-            pose = { s -> val y = lerp(0.0, 5.0, s); Pose.look(P3(0.0, y - 2.6, 1.6), P3(0.0, y, 1.3)) }),
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 4.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
+            pose = { s -> val y = lerp(0.0, 4.0, s); Pose.look(P3(0.0, y - 2.6, 1.6), P3(0.0, y, 1.3)) }),
 
         Move("lead", "Lead", "Carrellata a precedere, all'indietro", Part.TRAVEL,
             "Cammini all'indietro davanti al soggetto che avanza.",
@@ -1302,7 +1302,7 @@ object Moves {
             listOf("Un fisso che si muove appena: o fermo davvero, o un movimento deciso.",
                 "Lasciarlo lungo senza che succeda niente."),
             35.0, english = "static shot", aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square,
-            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-2.4, 2.4, s), 1.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-2.0, 2.0, s), 1.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
             pose = { _ -> Pose.look(P3(0.0, -4.5, 1.5), P3(0.0, 1.0, 1.2)) }),
 
         Move("shoulder", "A spalla", "Camera a mano: urgenza e realismo", Part.STYLE,
@@ -1367,9 +1367,9 @@ object Moves {
             listOf("La camera che si muove rispetto al viso: deve essere rigida.",
                 "Usarla a lungo: stanca."),
             20.0, extras = avenue,
-            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 5.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
+            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 4.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
             pose = { s ->
-                val y = lerp(0.0, 5.0, s)
+                val y = lerp(0.0, 4.0, s)
                 val sway = if (moving(s)) sin(s * 2 * PI * 9) else 0.0
                 Pose.look(P3(0.03 * sway, y + 0.75, 1.36), P3(0.0, y, 1.56), 0.035 * sway)
             }),

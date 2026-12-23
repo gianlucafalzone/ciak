@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-6", "23 dicembre 2026", "Movimenti: la camminata è più fluida", listOf(
+            "Le persone camminano in modo più sciolto: il bacino e le spalle si muovono, le braccia dondolano, il tallone si alza e il piede si piega sulla punta.",
+            "I piedi non scivolano più per terra, neanche quando partono e quando si fermano.",
+            "Il doppio delle immagini per ogni passo, quindi niente scatti, e un'andatura più calma: prima il passo era troppo svelto.",
+            "Anche i passanti sui marciapiedi camminano così."
+        )),
         Entry("2026-12-23-5", "23 dicembre 2026", "Movimenti: alba e tramonto, strade e passanti", listOf(
             "Sotto il disegno scegli Giorno, Alba o Tramonto: cambiano il cielo, le nuvole, la luce, le ombre lunghe e il sole davanti all'obiettivo. La scelta resta e vale per tutti i movimenti.",
             "All'alba e al tramonto si accendono i lampioni e qualche finestra.",
