@@ -1057,6 +1057,35 @@ class LogicTest {
         }
     }
 
+    @Test fun flights() {
+        assertEquals(Flights.ALL.size, Flights.ALL.map { it.id }.toSet().size)
+        for (f in Flights.ALL) {
+            assertTrue(f.id, f.steps.size >= 3 && f.tip.isNotEmpty())
+            for (m in f.moves) assertTrue("${f.id} $m", Moves.byId(m)?.drone != null)
+            for (leg in f.legs) with(leg.sticks) { for (v in listOf(up, turn, ahead, side, tilt, zoom, roll)) assertTrue(f.id, v in -1.0..1.0) }
+            // quelli che fa il drone da solo non hanno levette, quelli a mano sì
+            assertEquals(f.id, f.group == Flight.Group.AUTO, f.legs.isEmpty() && f.group != Flight.Group.HELP)
+        }
+        // ogni movimento che si fa col drone ha i suoi comandi, tranne l'FPV: vuole un altro drone
+        for (m in Moves.ALL) if (m.drone != null && m.id != "fpv") assertTrue(m.id, Flights.of(m.id) != null)
+        // le parole dicono le levette giuste
+        assertEquals(listOf("Levetta sinistra" to "a metà in su: sale"), Flights.of("pedestal")!!.legs[0].sticks.words())
+        assertEquals(listOf("Levetta sinistra" to "poco a destra: gira a destra", "Levetta destra" to "a metà a sinistra: va a sinistra"), Flights.of("orbit")!!.legs[0].sticks.words())
+        // girando attorno a un punto le due levette vanno una contro l'altra: provato volando davvero il giro, il soggetto resta al centro
+        for (id in listOf("orbita", "spirale")) Flights.byId(id)!!.legs[0].sticks.let { s ->
+            assertTrue(id, s.side * s.turn < 0)
+            var x = 0.0
+            var y = -10.0
+            var yaw = 0.0
+            for (i in 0 until 100) {
+                x += Math.cos(yaw) * s.side * 0.1
+                y += -Math.sin(yaw) * s.side * 0.1
+                yaw += Math.signum(s.turn) * abs(s.side) * 0.1 / 10
+            }
+            assertEquals(0.0, Math.IEEEremainder(Math.atan2(-x, -y) - yaw, 2 * Math.PI), 0.05)
+        }
+    }
+
     @Test fun scenery() {
         val trees = Moves.world.filter { it.kind == Thing.Kind.TREE }
         val houses = Moves.world.filter { it.kind == Thing.Kind.HOUSE }

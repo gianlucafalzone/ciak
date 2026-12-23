@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-8", "23 dicembre 2026", "Guida al drone, coi comandi", listOf(
+            "In «Movimenti», in alto, c'è la «Guida al drone» per il DJI Mini 5 Pro: ogni volo col disegno delle levette che si muovono, a parole e passo per passo.",
+            "Ci sono i voli a mano (orbita, spirale, gru, svelamento, vortice…) e quelli che il drone fa da solo: QuickShots, MasterShots, ActiveTrack, Waypoint, Hyperlapse.",
+            "Anche nella pagina di un movimento, scegliendo «Col drone», vedi quali levette muovere."
+        )),
         Entry("2026-12-23-7", "23 dicembre 2026", "Movimenti: strade vere, con le curve", listOf(
             "Le strade del paese, la strada delle riprese in auto e i sentieri adesso curvano; case, alberi e lampioni le seguono.",
             "Non sono più perfette: toppe, crepe, macchie, tombini, righe consumate, cordoli e bordi irregolari, con l'erba che invade il sentiero.",

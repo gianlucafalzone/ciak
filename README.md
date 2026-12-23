@@ -187,6 +187,11 @@ durata, consiglio), come scriverlo in sceneggiatura e disegnarlo nello storyboar
 la scena, cosa guardare e due link, alla scena su YouTube e ai fotogrammi su Google Immagini (nell'app non ci sono).
 Ogni movimento dice anche per cosa va bene (`Subject`: persona ferma, persona che si muove, oggetto o monumento, mezzo
 in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.subject`).
+La **guida al drone** (`Flights`, `DroneActivity`, per il DJI Mini 5 Pro) ha ogni volo coi comandi: `Sticks` dice dove stanno
+levette e rotelle (modalità 2), e da lì vengono sia il disegno animato (`RemoteView`) sia le parole (`words`), così non si
+contraddicono; `Flights.of` dà i comandi alla pagina di ogni movimento, con «Col drone» (test `flights`). Nomi e avvio delle
+modalità automatiche vengono dal manuale DJI.
+
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).

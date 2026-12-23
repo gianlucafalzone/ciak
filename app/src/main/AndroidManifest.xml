@@ -89,6 +89,10 @@
         <activity
             android:name=".MoveActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".DroneActivity"
+            android:exported="false" />
         <activity
             android:name=".IdeasActivity"
             android:exported="false"

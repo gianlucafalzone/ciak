@@ -113,6 +113,7 @@ class MovesActivity : CiakActivity() {
         val subject = MovePrefs.subject(store)
         val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
 
+        DroneActivity.entry(this, ui, body)
         // i filtri, in ordine: come riprendi, cosa riprendi; riquadri squadrati, larghi uguali
         val filters = ui.card(body)
         ui.caption(filters, "Come riprendi")
@@ -320,6 +321,9 @@ class MoveActivity : CiakActivity() {
         val way = move.way(rig) ?: return
         how.addView(ui.text("Difficoltà ${rig.with}: ${way.level.label}", 13f,
             MovesActivity.levelColor(ui, way.level), bold = true), ui.lp(bottom = 12))
+        // col drone, prima le levette: è quello che non ci si ricorda
+        val flight = if (rig == Rig.DRONE) Flights.of(move.id) else null
+        if (flight != null) DroneActivity.controls(this, ui, how, flight)
         way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
         val notes = when (rig) {
             Rig.GIMBAL -> listOf("I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
@@ -328,6 +332,7 @@ class MoveActivity : CiakActivity() {
             Rig.DRONE -> listOf(MoveNotes.DRONE_SET, MoveNotes.DRONE_RULES)
         }
         for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+        if (rig == Rig.DRONE) how.addView(ui.soft("Tutta la guida al drone") { DroneActivity.open(this) }, ui.lp(top = 6, bottom = 4))
     }
 
     /** La stella in alto: piena se è fra i preferiti. */
@@ -455,7 +460,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val SUBJECT = 0xFFFF7A59.toInt()
         private const val PLAN = 0xFF111A27.toInt()
         private const val GAP = 10
-        /** Più a destra di qui c'è solo la strada delle riprese in auto. */
         /** Quanto prima si aprono le immagini delle persone (millesimi). */
         private const val LOOK_AHEAD = 400L
 
