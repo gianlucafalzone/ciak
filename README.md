@@ -144,7 +144,12 @@ sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calc
 Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul terreno con una matrice prospettica
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
-sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le persone sono immagini vere
+sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le case hanno tre stili europei
+(`Thing.House`: campagna, città, graticcio); i pezzi di una facciata dello stesso colore si disegnano insieme (`facade`),
+con meno dettagli da lontano. In fondo c'è il monumento (`Moves.monument`, un arco di trionfo), con la vista libera davanti
+(`open`). Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
+dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla
+camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono il soggetto. Le persone sono immagini vere
 (`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender, ferma, che cammina (36 immagini
 per ciclo di due passi) e che corre (24), col passo più corto a gradini del 10% quando parte e quando arriva (le curve sono
 in `tools/persona/gait.py`). Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni

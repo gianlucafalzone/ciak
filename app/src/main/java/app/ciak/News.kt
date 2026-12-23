@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-3", "23 dicembre 2026", "Movimenti: alberi veri, case europee e un monumento", listOf(
+            "Gli alberi non sono più palle verdi: ci sono querce, pini, cipressi, pioppi, betulle e abeti, con le foglie, i rami e la loro forma.",
+            "Le case sono in tre stili europei: di campagna con le persiane e i coppi, di città con i balconi e la mansarda, a graticcio con le travi e i fiori.",
+            "In fondo alla scena c'è un arco di trionfo con la sua piazza: si vede in tanti movimenti, per esempio Fisso, Iperlapse, FPV e quelli dall'alto.",
+            "Il viale è di cipressi, e lungo la strada delle riprese in auto ci sono pini e pioppi."
+        )),
         Entry("2026-12-23-2", "23 dicembre 2026", "Idee e richieste: un grazie in fondo", listOf(
             "In fondo alla pagina «Idee e richieste» ora c'è scritto «Grazie per l'idea»."
         )),

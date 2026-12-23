@@ -960,6 +960,38 @@ class LogicTest {
         }
     }
 
+    @Test fun scenery() {
+        val trees = Moves.world.filter { it.kind == Thing.Kind.TREE }
+        val houses = Moves.world.filter { it.kind == Thing.Kind.HOUSE }
+        // tutti i tipi di albero e tutti gli stili di casa
+        assertEquals(Thing.Tree.entries.toSet(), trees.map { it.tree }.toSet())
+        assertEquals(Thing.House.entries.toSet(), houses.map { it.house }.toSet())
+        // davanti al monumento niente del paese lo copre, visto dal centro
+        val m = Moves.monument
+        assertTrue(m in Moves.world)
+        for (t in trees + houses) if (t.at.y > 0 && t.at.y < m.at.y)
+            assertTrue("$t", abs(t.at.x) - t.width / 2 > m.width / 2 * t.at.y / m.at.y)
+        // nel piano fisso si vede tutto intero in larghezza
+        val static = Moves.byId("static")!!
+        for (x in listOf(-m.width / 2, m.width / 2)) {
+            val p = Sight.project(static.pose(0.0), m.at + P3(x, 0.0), static.mm, 1600.0, 900.0)!!
+            assertTrue(p[0] > 0 && p[0] < 1600)
+        }
+        // la chioma di un albero stretto fino a terra non sta mai fra la camera e il soggetto
+        for (move in Moves.ALL) for (i in 0..20) {
+            val s = i / 20.0
+            val from = move.pose(s).at
+            val to = move.subject(s).at
+            if (from.z > 4) continue
+            for (t in Moves.world + move.extras) if (t.kind == Thing.Kind.TREE && t.tree.from * t.height < 1.5) {
+                val d = to - from
+                val k = (((t.at.x - from.x) * d.x + (t.at.y - from.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0.0, 1.0)
+                val gap = Math.hypot(from.x + d.x * k - t.at.x, from.y + d.y * k - t.at.y)
+                assertTrue("${move.id} $s ${t.tree} ${t.at} $gap", gap > t.width / 2)
+            }
+        }
+    }
+
     @Test fun issues() {
         // il titolo: la prima riga piena, al massimo 70 caratteri
         assertEquals("Il microfono", Issues.title("\n  Il microfono  \nnella ripresa"))

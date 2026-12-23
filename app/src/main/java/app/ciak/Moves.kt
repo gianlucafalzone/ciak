@@ -6,6 +6,7 @@ import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -39,10 +40,40 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
 
 /**
  * Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw).
- * Un'auto e una strada vanno verso [facing]; la strada è lunga [height].
+ * Un'auto e una strada vanno verso [facing]; la strada è lunga [height]. Un albero è un [tree], una casa è in stile [house].
  */
-data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false) {
-    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, WALL, MOUNTAIN, CLOUD, CAR, ROAD }
+data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false,
+                 val tree: Tree = Tree.OAK, val house: House = House.FARM) {
+    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, ROAD }
+
+    /**
+     * I tipi di albero: [wide] quanto è larga la chioma rispetto a un albero qualsiasi, [from] da che parte dell'altezza
+     * comincia, [trunk] quanto è grosso il tronco (parti dell'altezza).
+     */
+    enum class Tree(val wide: Double, val from: Double, val trunk: Double) {
+        /** Quercia o tiglio: larga e tonda. */
+        OAK(1.1, 0.38, 0.05),
+        /** Pino domestico: l'ombrello in cima a un tronco lungo. */
+        PINE(1.35, 0.66, 0.04),
+        /** Cipresso: stretto e scuro, fin quasi a terra. */
+        CYPRESS(0.42, 0.05, 0.02),
+        /** Pioppo: alto e stretto. */
+        POPLAR(0.62, 0.17, 0.03),
+        /** Betulla: leggera, col tronco bianco. */
+        BIRCH(0.85, 0.34, 0.024),
+        /** Abete: a punta, a piani. */
+        FIR(0.95, 0.08, 0.03),
+    }
+
+    /** Gli stili delle case: [eave] a che parte dell'altezza finiscono i muri, [deep] quanto sono profonde rispetto alla larghezza. */
+    enum class House(val eave: Double, val deep: Double) {
+        /** La casa di campagna mediterranea: intonaco, persiane, tetto di coppi a padiglione. */
+        FARM(0.79, 0.76),
+        /** Il palazzo di città alla parigina: pietra chiara, balconi, mansarda di ardesia con gli abbaini. */
+        TOWN(0.78, 0.8),
+        /** La casa a graticcio dell'Alsazia e della Germania: travi a vista e tetto ripido. */
+        TIMBER(0.54, 1.1),
+    }
 }
 
 /** Un ciuffo d'erba o una macchia del prato: [size] in metri, [tone] da 0 a 1 per il colore. */
@@ -196,7 +227,16 @@ object Moves {
         }
     }
 
-    /** Intorno a tutto: montagne e nuvole lontane, alberi, qualche casa. Lontano, così non intralcia. */
+    /** Vicino alla camera solo alberi stretti o con la chioma alta: all'altezza degli occhi non coprono il soggetto. */
+    private val near = listOf(Thing.Tree.OAK, Thing.Tree.CYPRESS, Thing.Tree.PINE, Thing.Tree.BIRCH)
+
+    /** Il monumento: un arco di trionfo in fondo, davanti alla camera, con la sua piazza. */
+    val monument = Thing(Thing.Kind.MONUMENT, P3(0.0, 40.0), 15.0, 14.0, PI)
+
+    /** Davanti al monumento e attorno la vista è libera. */
+    private fun open(p: P3) = abs(p.x) < 11 && p.y > 10 && p.y < 54
+
+    /** Intorno a tutto: montagne e nuvole lontane, il monumento, alberi, un paese. Lontano, così non intralcia. */
     val world: List<Thing> = buildList {
         for (k in 0 until 9) {
             val a = Math.toRadians(k * 40.0 + 12)
@@ -211,9 +251,10 @@ object Moves {
         for (k in 0 until 16) {
             val a = Math.toRadians(k * 22.5 + (k * 53 % 9))
             val d = 13.0 + (k * 7 % 5) * 2.2
-            // non in mezzo al viale davanti
-            if (k != 0) add(Thing(Thing.Kind.TREE, P3(d * sin(a), d * cos(a)), 4.5 + (k * 3 % 4) * 0.8, 2.6 + (k % 3) * 0.5))
+            val at = P3(d * sin(a), d * cos(a))
+            if (!open(at)) add(tree(at.x, at.y, 5.6 + (k * 3 % 4) * 1.0, 2.8 + (k % 3) * 0.5, Thing.Tree.entries[k * 5 % 6]))
         }
+        add(monument)
         add(house(-17.0, 24.0, 5.5, 7.0))
         add(house(21.0, 28.0, 6.5, 8.0))
         add(house(-26.0, -14.0, 5.0, 7.0))
@@ -221,12 +262,14 @@ object Moves {
         for (k in 0 until 14) {
             val a = Math.toRadians(k * 25.7 + 8)
             val d = 34.0 + (k * 13 % 7) * 2.5
-            add(house(d * sin(a), d * cos(a), 5.0 + (k % 3), 6.0 + (k * 5 % 4)))
+            val at = P3(d * sin(a), d * cos(a))
+            if (!open(at)) add(house(at.x, at.y, 5.0 + (k % 3), 6.0 + (k * 5 % 4), Thing.House.entries[k % 3]))
         }
         for (k in 0 until 18) {
             val a = Math.toRadians(k * 20.0 + 11)
             val d = 26.0 + (k * 11 % 6) * 4
-            add(Thing(Thing.Kind.TREE, P3(d * sin(a), d * cos(a)), 5.0 + (k % 4) * 0.7, 3.0 + (k % 2) * 0.6))
+            val at = P3(d * sin(a), d * cos(a))
+            if (!open(at)) add(tree(at.x, at.y, 6.4 + (k % 4) * 1.1, 3.2 + (k % 2) * 0.7, Thing.Tree.entries[(k * 5 + 2) % 6]))
         }
     }
 
@@ -245,12 +288,18 @@ object Moves {
         }
     }
 
-    private fun tree(x: Double, y: Double, h: Double = 4.2, w: Double = 2.2) = Thing(Thing.Kind.TREE, P3(x, y), h, w)
+    /** Un numero dalla posizione: gli alberi e le case vicini sono diversi, ma sempre gli stessi. */
+    private fun pick(x: Double, y: Double, n: Int) = Math.floorMod((x * 10).roundToInt() * 7 + (y * 10).roundToInt() * 3, n)
 
-    /** Una casa con la facciata verso il centro della scena. */
-    private fun house(x: Double, y: Double, h: Double, w: Double) = Thing(Thing.Kind.HOUSE, P3(x, y), h, w, atan2(-x, -y))
+    /** Un albero alto [h]; [w] è la larghezza di uno qualsiasi, poi ogni tipo ha la sua. */
+    private fun tree(x: Double, y: Double, h: Double = 4.2, w: Double = 2.2, kind: Thing.Tree = near[pick(x, y, 4)]) =
+        Thing(Thing.Kind.TREE, P3(x, y), h, w * kind.wide, tree = kind)
+
+    /** Una casa con la facciata verso il centro della scena; [h] è l'altezza di una casa bassa, poi ogni stile ha la sua. */
+    private fun house(x: Double, y: Double, h: Double, w: Double, kind: Thing.House = Thing.House.entries[pick(x, y, 3)]) =
+        Thing(Thing.Kind.HOUSE, P3(x, y), h * if (kind == Thing.House.TOWN) 1.75 else 1.35, w, atan2(-x, -y), house = kind)
     private val square = listOf(tree(-3.2, 2.5), tree(3.6, 3.4, 5.0, 2.6), tree(-5.6, -1.6), tree(5.4, -4.2, 3.8, 2.0))
-    private val avenue = (-3..5).flatMap { listOf(tree(-2.6, it * 3.0, 4.6, 1.8), tree(2.6, it * 3.0 + 1.5, 4.6, 1.8)) }
+    private val avenue = (-3..5).flatMap { listOf(tree(-2.6, it * 3.0, 5.0, 1.9, Thing.Tree.CYPRESS), tree(2.6, it * 3.0 + 1.5, 5.0, 1.9, Thing.Tree.CYPRESS)) }
     private const val DUTCH = 0.35
 
     /** Un'auto che va verso [facing]. */
@@ -259,7 +308,7 @@ object Moves {
     /** La strada per le riprese in auto, lontana dal paese: la corsia di destra, alberi e pali ai lati. */
     private const val LANE = 71.75
     private val road = listOf(Thing(Thing.Kind.ROAD, P3(70.0, 20.0), 320.0, 7.0, 0.0)) +
-        (-7..11).flatMap { listOf(tree(78.0, it * 9.0 + 2, 4.6 + (it + 7) % 3 * 0.7, 2.6), tree(62.0, it * 9.0 + 6.5, 4.4 + (it + 7) % 2 * 0.8, 2.4)) } +
+        (-7..11).flatMap { listOf(tree(78.0, it * 9.0 + 2, 4.6 + (it + 7) % 3 * 0.7, 2.6, Thing.Tree.PINE), tree(62.0, it * 9.0 + 6.5, 5.4 + (it + 7) % 2 * 0.8, 2.4, Thing.Tree.POPLAR)) } +
         (-4..7).map { Thing(Thing.Kind.POLE, P3(74.3, it * 15.0), 2.8, 0.14) }
 
     /** Il volo del drone FPV: a zig-zag fra gli alberi, alto in mezzo. */
@@ -1045,7 +1094,7 @@ object Moves {
             listOf("Volare vicino alle persone senza esperienza e senza protezioni.",
                 "Curve a scatti: il volo deve essere continuo."),
             16.0, aperture = 5.6,
-            extras = listOf(tree(-3.9, -12.0, 5.0, 2.4), tree(-0.6, -12.6, 4.6, 2.2), tree(4.6, -19.0), tree(1.0, -21.5), tree(-3.0, 3.0), tree(3.4, 4.0, 5.0, 2.4)),
+            extras = listOf(tree(-3.9, -12.0, 5.0, 2.4, Thing.Tree.BIRCH), tree(-0.6, -12.6, 4.6, 2.2, Thing.Tree.OAK), tree(4.6, -19.0, kind = Thing.Tree.PINE), tree(1.0, -21.5, kind = Thing.Tree.OAK), tree(-3.0, 3.0), tree(3.4, 4.0, 5.0, 2.4)),
             subject = { standing() },
             pose = { s ->
                 val p = fpvAt(s)
@@ -1121,7 +1170,7 @@ object Moves {
                 "Componi con la griglia: nel fisso conta tutta l'inquadratura."),
             listOf("Un fisso che si muove appena: o fermo davvero, o un movimento deciso.",
                 "Lasciarlo lungo senza che succeda niente."),
-            35.0, english = "static shot", aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square + listOf(house(0.5, 12.0, 5.5, 7.0)),
+            35.0, english = "static shot", aperture = 2.8, also = listOf("Piano fisso", "Static shot"), extras = square,
             subject = { s -> Thing(Thing.Kind.SUBJECT, P3(lerp(-2.4, 2.4, s), 1.0), 1.75, 0.5, facing = PI / 2, walking = moving(s)) },
             pose = { _ -> Pose.look(P3(0.0, -4.5, 1.5), P3(0.0, 1.0, 1.2)) }),
 
@@ -1255,7 +1304,7 @@ object Moves {
                 "Per il time-lapse da fermo la A7 IV ha la funzione di scatto a intervalli."),
             listOf("Il punto di riferimento che si sposta: tutto balla.",
                 "Esposizione automatica: l'immagine sfarfalla."),
-            24.0, english = "hyperlapse", aperture = 8.0, extras = avenue + listOf(house(0.0, 24.0, 6.0, 8.0)),
+            24.0, english = "hyperlapse", aperture = 8.0, extras = avenue,
             crowd = { s ->
                 (0 until 8).map { k ->
                     val dir = if (k % 2 == 0) 1.0 else -1.0
