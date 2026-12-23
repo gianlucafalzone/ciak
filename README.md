@@ -147,7 +147,14 @@ Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul ter
 sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le case hanno tre stili europei
 (`Thing.House`: campagna, città, graticcio); i pezzi di una facciata dello stesso colore si disegnano insieme (`facade`),
 con meno dettagli da lontano. In fondo c'è il monumento (`Moves.monument`, un arco di trionfo), con la vista libera davanti
-(`open`). Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
+(`open`). Attorno al prato c'è
+un giro di strade (`streets`, a strati: marciapiedi, asfalto, righe, strisce) con le case in fila, e nel prato un sentiero. Le
+auto (`Moves.traffic`) e i passanti (`Moves.passers`) girano su percorsi chiusi (`Loop`), col tempo della scena e non col
+movimento, così nessuno compare o sparisce; il test `streets` controlla che non vadano addosso alla camera o al soggetto.
+**Giorno, Alba o Tramonto** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
+aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano,
+e si accendono lampioni e finestre. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
+Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
 dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla
 camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono il soggetto. Le persone sono immagini vere
 (`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender, ferma, che cammina (36 immagini
@@ -155,7 +162,8 @@ per ciclo di due passi) e che corre (24), col passo più corto a gradini del 10%
 in `tools/persona/gait.py`). Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
 2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
-`app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. `person` sceglie la posa dal passo (`People.Gait`)
+`app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
+hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da

@@ -118,9 +118,9 @@ object People {
         (views(group, s.pose) - s).sortedBy { distance(it, s.el.toDouble(), s.az.toDouble()) }.take(n)
 
     /** Come cammina una persona adesso: quanto (0 ferma, 1 il passo pieno), se corre, e quanti metri fa ogni due passi. */
-    class Gait(val amount: Double, val running: Boolean, val stride: Double) {
-        /** Il punto del ciclo dei passi: segue la strada fatta, così i piedi non scivolano. */
-        fun phase(t: Thing) = t.at.dot(P3(sin(t.facing), cos(t.facing))) / stride
+    class Gait(val amount: Double, val running: Boolean, val stride: Double, private val steps: Double? = null) {
+        /** Il punto del ciclo dei passi: segue la strada fatta (o [steps], per chi gira gli angoli), così i piedi non scivolano. */
+        fun phase(t: Thing) = steps ?: t.at.dot(P3(sin(t.facing), cos(t.facing))) / stride
         fun pose(t: Thing) = pose(amount, running, phase(t))
     }
 
@@ -193,6 +193,25 @@ object People {
             }
         }
         return sizes.entries.groupBy({ (key, size) -> Tier.entries.first { it.main == key.first && size <= it.upTo } }, { it.key.second }).mapValues { it.value.toSet() }
+    }
+
+    /** I passanti: una donna e due uomini, un gruppo di immagini per ognuno ([Thing.tone] dice quale, da 1). */
+    val PASSERS = listOf("p", "q", "v")
+
+    /**
+     * Le immagini di un passante. Gira tutto attorno alla scena, quindi si vede da ogni lato, ma sempre piccolo e lontano:
+     * una ogni 20° attorno e ogni 30° in altezza, 18 per ciclo di due passi da terra e 9 dall'alto.
+     */
+    fun passerViews(): Set<View> = listOf(0 to 2, 30 to 4, 60 to 4).flatMap { (el, step) ->
+        (0 until WALK step step).flatMap { i -> (0 until 360 step 20).map { View("walk" + i.toString().padStart(2, '0'), el, it) } }
+    }.toSet()
+
+    /** L'immagine di un passante [t] visto da [from], fra quelle di [group]. */
+    fun passer(group: Group, from: P3, t: Thing, gait: Gait): Sprite? {
+        val (az, el) = seen(from, t)
+        val step = if (el < 15) 2 else 4
+        val i = (floor((gait.phase(t) - floor(gait.phase(t))) * WALK).toInt()).coerceIn(0, WALK - 1) / step * step
+        return nearest(group, "walk" + i.toString().padStart(2, '0'), el, az)
     }
 
     private fun near(v: Double, step: Int) = (Math.round(v / step) * step).toInt()

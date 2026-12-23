@@ -25,6 +25,10 @@ W="$(cygpath -w "$PWD")"
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
+# i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
+$B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman
+$B -b -P build.py -- "$W\\q.blend" male_elegantsuit01 shoes03 short03 middleage_caucasian_male
+$B -b -P build.py -- "$W\\v.blend" male_casualsuit01 shoes04 short01 young_african_male
 # gli elenchi delle immagini che servono ai movimenti li scrive il test peopleImages (gradle testReleaseUnitTest);
 # quelle che ci sono già si tengono: per rifarle tutte, cancellare prima assets/persona
 LISTS="$HERE/../../app/build/persona"
@@ -36,6 +40,7 @@ $B -b subject.blend -P render_set.py -- "$S" l 1280 80 "$L\\l.list"
 $B -b subject.blend -P render_set.py -- "$S" n 1800 80 "$L\\n.list"
 $B -b crowd.blend -P render_set.py -- "$S" c 320 80 "$L\\c.list"
 $B -b crowd.blend -P render_set.py -- "$S" d 640 80 "$L\\d.list"
+for g in p q v; do $B -b $g.blend -P render_set.py -- "$S" $g 240 78 "$L\\passanti.list"; done
 # da vicinissimo, solo di fronte: il viso e l'occhio sinistro (People.MODEL_EYE)
 echo "stand 0 0" > front.list
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 front.list

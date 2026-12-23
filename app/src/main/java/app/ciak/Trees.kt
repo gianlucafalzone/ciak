@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Le chiome degli alberi della scena dei movimenti: immagini fatte dall'app una volta sola, foglia per foglia (niente file),
+ * Le chiome degli alberi, i cespugli e le nuvole della scena dei movimenti: immagini fatte dall'app una volta sola, foglia per foglia (niente file),
  * una per tipo ([Thing.Tree]). La luce viene dall'alto, così vanno bene da ogni lato. Di ognuna ci sono anche le copie già
  * sfocate, ogni volta del doppio: per il fuori fuoco basta sfumare fra due. Si preparano a parte: finché non sono pronte
  * [crown] dà null.
@@ -24,23 +24,131 @@ internal object Trees {
     /** Quante copie: nitida e poi sfocata di 2, 4, 8… pixel. */
     const val LEVELS = 6
 
-    private val crowns = arrayOfNulls<List<Bitmap>>(Thing.Tree.entries.size)
+    /** I cespugli: solo verdi, con le rose, con la lavanda. */
+    const val BUSHES = 3
+    /** Le nuvole: in grigio, bianche dove prendono luce e scure sotto; i colori li dà l'ora del giorno. */
+    const val CLOUDS = 3
+
+    private val species = Thing.Tree.entries.size
+    private val images = arrayOfNulls<List<Bitmap>>(species + BUSHES + CLOUDS)
     private var started = false
 
-    fun crown(tree: Thing.Tree, ready: () -> Unit): List<Bitmap>? {
-        synchronized(crowns) {
-            crowns[tree.ordinal]?.let { return it }
+    fun crown(tree: Thing.Tree, ready: () -> Unit) = image(tree.ordinal, ready)
+    fun bush(kind: Int, ready: () -> Unit) = image(species + Math.floorMod(kind, BUSHES), ready)
+    fun cloud(kind: Int, ready: () -> Unit) = image(species + BUSHES + Math.floorMod(kind, CLOUDS), ready)?.first()
+
+    private fun image(i: Int, ready: () -> Unit): List<Bitmap>? {
+        synchronized(images) {
+            images[i]?.let { return it }
             if (started) return null
             started = true
         }
         Thread({
-            for (t in Thing.Tree.entries) {
-                val made = levels(paint(t))
-                synchronized(crowns) { crowns[t.ordinal] = made }
+            // prima le nuvole, che si vedono in tutte le scene
+            for (k in images.indices.reversed()) {
+                val made = when {
+                    k < species -> levels(paint(Thing.Tree.entries[k]))
+                    k < species + BUSHES -> levels(bush(k - species))
+                    else -> listOf(cloud(k - species - BUSHES))
+                }
+                synchronized(images) { images[k] = made }
                 ready()
             }
         }, "alberi").apply { isDaemon = true }.start()
         return null
+    }
+
+    /** Un cespuglio visto di lato, dal bordo di sotto alla cima; [kind] 1 con le rose, 2 con la lavanda. */
+    private fun bush(kind: Int): Bitmap {
+        val cw = 420
+        val ch = 260
+        val w = (cw / (1 - 2 * MARGIN)).toInt()
+        val h = (ch / (1 - 2 * MARGIN)).toInt()
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        val random = java.util.Random(71L + kind)
+        val dark = if (kind == 2) 0xFF2C3D2A.toInt() else 0xFF1C3216.toInt()
+        val middle = if (kind == 2) 0xFF5E7551.toInt() else 0xFF436A2C.toInt()
+        val light = if (kind == 2) 0xFFA3B48A.toInt() else 0xFF93B152.toInt()
+        val bottom = h * (1 - MARGIN)
+        // il contorno a gobbe, mai uguale
+        val bumps = List(4) { Triple(-0.54 + it * 0.36 + random.nextDouble() * 0.08 - 0.04, 0.4 + random.nextDouble() * 0.06, (if (it % 3 == 0) 0.62 else 0.84) + random.nextDouble() * 0.16) }
+        fun top(u: Double) = bumps.maxOf { (c, r, high) -> sqrt(max(0.0, 1 - ((u - c) / r).pow(2))) * high }
+        repeat(6200) { i ->
+            val u = random.nextDouble() * 2 - 1
+            val high = top(u)
+            if (high <= 0.0) return@repeat
+            val v = random.nextDouble() * high
+            // scuro in basso e dentro, chiaro in cima alle gobbe
+            val k = (0.08 + 0.42 * v + 0.42 * (v / high).pow(3) * min(1.0, i / 3000.0) + random.nextGaussian() * 0.1).coerceIn(0.0, 1.0)
+            brush.color = if (k < 0.5) mix(dark, middle, k * 2) else mix(middle, light, k * 2 - 1)
+            val r = 3.4f * (0.7f + random.nextFloat() * 0.7f)
+            canvas.save()
+            canvas.translate((w / 2 + u * cw / 2).toFloat(), (bottom - v * ch).toFloat())
+            canvas.rotate(random.nextFloat() * 180f)
+            canvas.drawOval(-r * 1.3f, -r * 0.7f, r * 1.3f, r * 0.7f, brush)
+            canvas.restore()
+        }
+        if (kind == 1) repeat(85) {
+            val u = random.nextDouble() * 1.8 - 0.9
+            val v = top(u) * (0.25 + random.nextDouble() * 0.7)
+            val x = (w / 2 + u * cw / 2).toFloat()
+            val y = (bottom - v * ch).toFloat()
+            val r = 4.5f + random.nextFloat() * 3f
+            val rose = if (random.nextInt(4) == 0) 0xFFF6DDE0.toInt() else 0xFFD8567A.toInt()
+            brush.color = mix(rose, 0xFF5A1F35.toInt(), 0.35)
+            canvas.drawCircle(x, y + 1f, r, brush)
+            brush.color = rose
+            canvas.drawCircle(x - 0.6f, y - 0.8f, r * 0.78f, brush)
+        }
+        if (kind == 2) {
+            brush.strokeCap = Paint.Cap.ROUND
+            repeat(230) {
+                val u = random.nextDouble() * 1.9 - 0.95
+                val v = top(u) * (0.45 + random.nextDouble() * 0.5)
+                val x = (w / 2 + u * cw / 2).toFloat()
+                val y = (bottom - v * ch).toFloat()
+                brush.color = mix(0xFF6F5AA8.toInt(), 0xFFB7A2DC.toInt(), random.nextDouble())
+                brush.strokeWidth = 4.5f
+                canvas.drawLine(x, y, x + (u * 9).toFloat(), y - 15f - random.nextFloat() * 13, brush)
+            }
+        }
+        return bitmap
+    }
+
+    /** Un cumulo: tanti sbuffi, quelli dietro in alto e quelli davanti in basso, ognuno chiaro sopra; la base piatta e sfumata. */
+    private fun cloud(kind: Int): Bitmap {
+        val w = 720
+        val h = 300
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        val random = java.util.Random(501L + kind * 17)
+        val towers = List(3 + kind) { Triple(-0.6 + 1.2 * (it + 0.5) / (3 + kind) + random.nextGaussian() * 0.06, 0.2 + random.nextDouble() * 0.16, 0.5 + random.nextDouble() * 0.45) }
+        fun top(u: Double) = max(0.2 * (1 - u * u), towers.maxOf { (c, r, high) -> kotlin.math.exp(-((u - c) / r).pow(2)) * high })
+        fun puff(x: Float, y: Float, r: Float, grey: Int, alpha: Int) {
+            val c = (grey shl 16) or (grey shl 8) or grey
+            brush.shader = android.graphics.RadialGradient(x, y, r, intArrayOf((alpha shl 24) or c, ((alpha * 0.75).toInt() shl 24) or c, c), floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, r, brush)
+        }
+        val puffs = List(230) {
+            val u = (random.nextDouble() * 2 - 1) * 0.86
+            doubleArrayOf(u, random.nextDouble().pow(0.7) * top(u))
+        }.sortedByDescending { it[1] }
+        for ((u, v) in puffs.map { it[0] to it[1] }) {
+            val r = (15 + 30 * random.nextDouble() * (1 - abs(u) * 0.6)).toFloat()
+            val x = (w / 2 + u * (w / 2 - 40)).toFloat()
+            val y = (h - 52 - v * (h - 110)).toFloat()
+            val bright = 95 + 135 * (v / 0.95).coerceIn(0.0, 1.0).pow(0.75)
+            puff(x, y, r, bright.toInt().coerceAtMost(235), 150)
+            puff(x - r * 0.12f, y - r * 0.3f, r * 0.72f, (bright + 42).toInt().coerceAtMost(255), 120)
+        }
+        brush.shader = android.graphics.LinearGradient(0f, h - 62f, 0f, h - 18f, 0xFF000000.toInt(), 0, android.graphics.Shader.TileMode.CLAMP)
+        brush.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), brush)
+        bitmap.setHasMipMap(true)
+        return bitmap
     }
 
     /** Larghezza e altezza della chioma nell'immagine nitida, senza il bordo. */

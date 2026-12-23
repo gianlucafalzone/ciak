@@ -1,4 +1,4 @@
-# Crea la persona con MPFB (MakeHuman) e la salva in un .blend: blender -b -P build.py -- <out.blend> <suit> <shoes> <hair> <skin>
+# Crea la persona con MPFB (MakeHuman) e la salva in un .blend: blender -b -P build.py -- <out.blend> <suit> <shoes> <hair> <skin> [woman]
 import bpy, sys, os
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
 from bl_ext.user_default.mpfb.services.locationservice import LocationService
@@ -10,7 +10,8 @@ data = LocationService.get_user_data()
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
 
-macro = {"gender": 1.0, "age": 0.5, "muscle": 0.55, "weight": 0.5, "proportions": 0.6, "height": 0.55,
+woman = len(args) > 5 and args[5] == "woman"
+macro = {"gender": 0.0 if woman else 1.0, "age": 0.5, "muscle": 0.55, "weight": 0.5, "proportions": 0.6, "height": 0.55,
          "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.0, "caucasian": 1.0, "african": 0.0}}
 base = HumanService.create_human(macro_detail_dict=macro)
 HumanService.add_builtin_rig(base, "game_engine")

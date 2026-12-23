@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-5", "23 dicembre 2026", "Movimenti: alba e tramonto, strade e passanti", listOf(
+            "Sotto il disegno scegli Giorno, Alba o Tramonto: cambiano il cielo, le nuvole, la luce, le ombre lunghe e il sole davanti all'obiettivo. La scelta resta e vale per tutti i movimenti.",
+            "All'alba e al tramonto si accendono i lampioni e qualche finestra.",
+            "Attorno al prato ci sono le strade, con i marciapiedi, le strisce, le case in fila e le auto che girano.",
+            "Sui marciapiedi e sul sentiero di ghiaia passeggiano le persone: una donna e due uomini, vestiti in modo diverso.",
+            "Siepi e cespugli con le rose e la lavanda, e nuvole più grandi e più vere."
+        )),
         Entry("2026-12-23-4", "23 dicembre 2026", "Idee e richieste: scegli chi la fa", listOf(
             "Scrivendo una richiesta scegli «Falla da solo» (piccola, la fa e la pubblica senza di te, al giro programmato) o «Con me» (complessa, si fa insieme). Se non tocchi niente è «Con me»."
         )),

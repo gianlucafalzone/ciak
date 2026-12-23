@@ -14,6 +14,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 
 class LogicTest {
 
@@ -958,6 +959,56 @@ class LogicTest {
             assertEquals(tier.group, needed[tier], all.map { People.View(it.pose, it.el, it.az) }.toSet())
             assertEquals(tier.group, all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/${tier.group}").list()!!.toSet())
         }
+        // i passanti: ognuno con tutte le sue
+        java.io.File(lists, "passanti.list").writeText(People.passerViews().map { "${it.pose} ${it.el} ${it.az}\n" }.sorted().joinToString(""))
+        for (name in People.PASSERS) {
+            val group = People.parse(java.io.File(assets, "persona/$name.txt").readText())!!
+            assertEquals(name, People.passerViews(), group.all.map { People.View(it.pose, it.el, it.az) }.toSet())
+            assertEquals(name, group.all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/$name").list()!!.toSet())
+        }
+    }
+
+    @Test fun streets() {
+        // un giro completo torna dove era, senza salti, e nell'altro senso si va al contrario
+        val loop = Loop(24.0, 24.5, 3.0)
+        for (i in 0 until 1000) {
+            val d = loop.length * i / 1000
+            val (a, facing) = loop.at(d)
+            val (b, _) = loop.at(d + 0.05)
+            assertEquals(0.05, (b - a).length(), 0.003)
+            assertTrue("$d", (b - a).dot(P3(Math.sin(facing), Math.cos(facing))) > 0.045)
+        }
+        assertEquals(0.0, (loop.at(loop.length + 7).first - loop.at(7.0).first).length(), 0.01)
+        assertEquals(0.0, (loop.at(-7.0).first - loop.at(7.0, back = true).first).length(), 0.01)
+        assertEquals(1.0, loop.distance(P3(23.0, 0.0)), 1e-9)
+        assertEquals(2.0, loop.distance(P3(26.0, 0.0)), 1e-9)
+        // case, alberi, cespugli e lampioni non stanno in mezzo alla strada, e le case non si toccano
+        val roads = Moves.world.filter { it.kind == Thing.Kind.ROAD }
+        val houses = Moves.world.filter { it.kind == Thing.Kind.HOUSE }
+        fun half(t: Thing) = if (t.kind == Thing.Kind.HOUSE) t.width / 2 * minOf(1.0, t.house.deep) else 0.2
+        for (t in Moves.world) if (t.kind in setOf(Thing.Kind.HOUSE, Thing.Kind.TREE, Thing.Kind.BUSH, Thing.Kind.POLE)) for (r in roads) {
+            val d = t.at - r.at
+            val along = abs(d.x * Math.sin(r.facing) + d.y * Math.cos(r.facing))
+            val across = abs(d.x * Math.cos(r.facing) - d.y * Math.sin(r.facing))
+            assertTrue("${t.kind} ${t.at} su ${r.at}", along > r.height / 2 + half(t) || across > r.width / 2 + half(t))
+        }
+        for (a in houses) for (b in houses) if (a !== b) assertTrue("${a.at} ${b.at}", (a.at - b.at).length() > (a.width + b.width) / 2)
+        // chi passa e le auto non vanno mai addosso alla camera, quando è bassa, né al soggetto
+        for (move in Moves.ALL) for (i in 0..40) for (time in 0 until 120 step 3) {
+            val s = i / 40.0
+            val from = move.pose(s).at
+            val who = move.subject(s).at
+            for (t in Moves.passers(move, time + s * 3.7).map { it.first } + Moves.traffic(move, time + s * 3.7)) {
+                if (from.z < 2.4 && Sight.local(move.pose(s), t.at).let { it.z > 0.3 && abs(it.x) < it.z * 1.5 }) assertTrue("${move.id} $s ${t.at}", hypot(from.x - t.at.x, from.y - t.at.y) > 2.5)
+                assertTrue("${move.id} $s ${t.at}", hypot(who.x - t.at.x, who.y - t.at.y) > 1.2)
+            }
+        }
+        // all'alba e al tramonto il sole è basso, davanti alla camera, e le ombre sono più lunghe che di giorno
+        for (light in listOf(Daylight.DAWN, Daylight.SUNSET)) {
+            assertEquals(1.0, light.sun.length(), 1e-9)
+            assertTrue(light.sun.y > 0.8 && light.sun.z in 0.15..0.3)
+            assertTrue(light.stretch > Daylight.DAY.stretch * 1.3)
+        }
     }
 
     @Test fun scenery() {
@@ -977,13 +1028,13 @@ class LogicTest {
             val p = Sight.project(static.pose(0.0), m.at + P3(x, 0.0), static.mm, 1600.0, 900.0)!!
             assertTrue(p[0] > 0 && p[0] < 1600)
         }
-        // la chioma di un albero stretto fino a terra non sta mai fra la camera e il soggetto
+        // la chioma di un albero stretto fino a terra, o un cespuglio del prato, non sta mai fra la camera e il soggetto
         for (move in Moves.ALL) for (i in 0..20) {
             val s = i / 20.0
             val from = move.pose(s).at
             val to = move.subject(s).at
             if (from.z > 4) continue
-            for (t in Moves.world + move.extras) if (t.kind == Thing.Kind.TREE && t.tree.from * t.height < 1.5) {
+            for (t in Moves.world + move.extras) if (t.kind == Thing.Kind.TREE && t.tree.from * t.height < 1.5 || t.kind == Thing.Kind.BUSH && t !in move.extras) {
                 val d = to - from
                 val k = (((t.at.x - from.x) * d.x + (t.at.y - from.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0.0, 1.0)
                 val gap = Math.hypot(from.x + d.x * k - t.at.x, from.y + d.y * k - t.at.y)
