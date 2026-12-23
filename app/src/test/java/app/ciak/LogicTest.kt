@@ -901,40 +901,63 @@ class LogicTest {
             (0 until 4).joinToString("\n") { "stand 0 ${it * 90} 85 88 149 516 160.0 601.6" } + "\n" +
             "stand 35 0 85 120 149 480 160.0 470.0\n" +
             (0 until 4).joinToString("\n") { "walk03 0 ${it * 90} 80 80 150 520 160.0 601.6" }
-        val g = People.parse(index)!!
-        assertEquals("m", g.name)
-        assertEquals(278.2609, g.pxPerM, 1e-6)
-        assertEquals("persona/m/walk03_e0_a90.webp", g.sprites["walk03"]!![0]!![1].file)
-        // una sola immagine, del lato più vicino: a 30° quella a 0°, a 50° quella a 90°; -45° è 315°, vicino a 270° e 0°
-        assertEquals(0, People.nearest(g, "stand", 5.0, 30.0)!!.az)
-        assertEquals(90, People.nearest(g, "stand", 5.0, 50.0)!!.az)
+        val g = People.parse(index, "SET l 640 1280 556.5 1.8376\nstand 0 40 85 88 149 516 160.0 601.6")!!
+        assertEquals("persona/m/walk03_e0_a90.webp", g.sprites["walk03"]!![1].file)
+        // una sola immagine, la più vicina, di qualunque gruppo e con la sua misura; -45° è 315°, vicino a 270° e 0°
+        assertEquals(0, People.nearest(g, "stand", 5.0, 10.0)!!.az)
+        assertEquals(278.2609, People.nearest(g, "stand", 5.0, 10.0)!!.pxPerM, 1e-6)
+        assertEquals(556.5, People.nearest(g, "stand", 5.0, 30.0)!!.pxPerM, 1e-6)
         assertEquals(0, People.nearest(g, "stand", 0.0, -30.0)!!.az)
         assertEquals(270, People.nearest(g, "stand", 0.0, -60.0)!!.az)
-        // l'elevazione più vicina; una posa che non c'è diventa ferma
+        // l'elevazione più vicina; un passo corto che non c'è diventa quello pieno, una posa che non c'è ferma
         assertEquals(35, People.nearest(g, "stand", 30.0, 0.0)!!.el)
+        assertEquals("walk03", People.nearest(g, "walk03x4", 0.0, 0.0)!!.pose)
         assertEquals("stand", People.nearest(g, "run02", 0.0, 0.0)!!.pose)
-        // accanto: prima i due lati vicini, poi quelli dopo; mai lei stessa
+        // accanto: la più vicina prima, mai lei stessa
         val front = People.nearest(g, "stand", 0.0, 0.0)!!
-        assertEquals(listOf(90, 270, 180), People.around(g, front, 2).map { it.az })
+        assertEquals(listOf(35 to 0, 0 to 40), People.around(g, front, 2).map { it.el to it.az })
         // dove cade un punto della persona: i piedi sul punto per terra (meno il ritaglio); di fronte la testa sopra,
         // e la destra della persona a sinistra nell'immagine; dal suo fianco sinistro (90°) quello che ha davanti va a sinistra
-        val feet = People.at(front, 278.2609, P3(0.0, 0.0, 0.0))
+        val feet = People.at(front, P3(0.0, 0.0, 0.0))
         assertEquals(160.0 - 85, feet[0], 1e-6)
         assertEquals(601.6 - 88, feet[1], 1e-4)
-        val head = People.at(front, 278.2609, P3(0.0, 0.0, 1.0))
+        val head = People.at(front, P3(0.0, 0.0, 1.0))
         assertEquals(feet[0], head[0], 1e-6)
         assertEquals(feet[1] - 278.2609, head[1], 1e-4)
-        assertTrue(People.at(front, 278.2609, P3(0.3, 0.0, 0.0))[0] < feet[0])
+        assertTrue(People.at(front, P3(0.3, 0.0, 0.0))[0] < feet[0])
         val side = People.nearest(g, "stand", 0.0, 90.0)!!
-        assertTrue(People.at(side, 278.2609, P3(0.0, 0.3, 0.0))[0] < People.at(side, 278.2609, P3(0.0, 0.0, 0.0))[0])
+        assertTrue(People.at(side, P3(0.0, 0.3, 0.0))[0] < People.at(side, P3(0.0, 0.0, 0.0))[0])
         // dall'alto la testa si avvicina ai piedi
         val high = People.nearest(g, "stand", 35.0, 0.0)!!
-        assertEquals(278.2609 * cos(Math.toRadians(35.0)), People.at(high, 278.2609, P3(0.0, 0.0, 0.0))[1] - People.at(high, 278.2609, P3(0.0, 0.0, 1.0))[1], 1e-4)
-        assertEquals("stand", People.pose(0.1, false, 0.5))
-        assertEquals("walk03", People.pose(1.0, false, 0.26))
+        assertEquals(278.2609 * cos(Math.toRadians(35.0)), People.at(high, P3(0.0, 0.0, 0.0))[1] - People.at(high, P3(0.0, 0.0, 1.0))[1], 1e-4)
+        assertEquals("stand", People.pose(0.04, false, 0.5))
+        assertEquals("walk09", People.pose(1.0, false, 0.26))
         assertEquals("walk00", People.pose(1.0, false, 2.01))
-        assertEquals("run07", People.pose(1.0, true, -0.05))
+        assertEquals("walk09x3", People.pose(0.3, false, 0.26))
+        assertEquals("run22", People.pose(1.0, true, -0.05))
         assertEquals(null, People.parse("niente"))
+        // partendo il passo cresce da niente, a metà è pieno, all'arrivo torna a niente
+        val gaits = People.Gaits(Moves.byId("tracking")!!)
+        fun amount(at: Double) = gaits.at(at).values.first().amount
+        assertEquals(0.0, amount(0.0), 0.0)
+        assertTrue(amount(0.01) in 0.05..0.4 && amount(0.5) > 0.95 && amount(0.99) in 0.05..0.4)
+    }
+
+    /**
+     * Le immagini delle persone che servono ai movimenti ci sono tutte, e solo quelle. Se manca qualcosa (è cambiato un
+     * movimento) gli elenchi restano in build/persona: tools/persona/make.sh le rifà.
+     */
+    @Test fun peopleImages() {
+        val needed = People.needed()
+        val lists = java.io.File("build/persona").apply { mkdirs() }
+        for ((tier, views) in needed) java.io.File(lists, "${tier.group}.list")
+            .writeText(views.map { "${it.pose} ${it.el} ${it.az}\n" }.sorted().joinToString(""))
+        val assets = java.io.File("src/main/assets")
+        for (tier in People.Tier.entries) {
+            val all = People.parse(java.io.File(assets, "persona/${tier.group}.txt").readText())!!.all
+            assertEquals(tier.group, needed[tier], all.map { People.View(it.pose, it.el, it.az) }.toSet())
+            assertEquals(tier.group, all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/${tier.group}").list()!!.toSet())
+        }
     }
 
     @Test fun issues() {

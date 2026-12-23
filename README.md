@@ -145,18 +145,23 @@ Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul ter
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
 sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le persone sono immagini vere
-(`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender da tutti i lati, con la
-camera a più altezze (ferma ogni 5°, camminata e corsa ogni 15°), ferma, in 12 passi di camminata e 8 di corsa (le stesse
-curve del passo di prima, `tools/persona/gait.py`), ritagliata e in WebP; un indice per gruppo dice dove cade il punto per
-terra in ogni immagine. `person` sceglie il gruppo (il soggetto, il soggetto da vicino, le altre persone con la giacca; di
-fronte da vicinissimo anche il viso e l'occhio), la posa dal passo (`Gait`) e una sola immagine, quella del lato più vicino
-(`People.nearest`: due sfumate fanno braccia e gambe doppie). Le immagini sono senza prospettiva: `spriteMatrix` la stende
+(`People`, `assets/persona`): una persona 3D di MakeHuman (risorse CC0) fatta in Blender, ferma, che cammina (36 immagini
+per ciclo di due passi) e che corre (24), col passo più corto a gradini del 10% quando parte e quando arriva (le curve sono
+in `tools/persona/gait.py`). Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
+2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
+cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
+`app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. `person` sceglie la posa dal passo (`People.Gait`)
+e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
+fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
 lontano dai piedi alla testa, da vicino stretti attorno al viso) cadano dove li vede la camera, così da vicino e
 dall'alto ha l'altezza giusta e nella Snorricam non si piega; nel mosso (`blur`) la scia è la media di sette istanti,
-con le persone sempre nell'immagine scelta da adesso;
-gli occhi stanno a `People.EYE`. Le immagini si aprono a parte (`Sprites.load`, con le vicine in anticipo) e intanto resta
-quella accanto. La sfoca disegnandola piccola e ingrandendola, e le dà il colore dell'aria. Per rifare le immagini: `tools/persona/make.sh`. Sopra, una grana leggera;
+con le persone sempre nell'immagine scelta da adesso; gli occhi stanno a `People.EYE`. Le immagini si aprono a parte
+(`Sprites.load`), 0,4 secondi prima che servano (`prepare`), a metà grandezza se si vedono piccole. La sfoca disegnandola
+piccola e ingrandendola, e le dà il colore dell'aria. Tutto il fotogramma usa l'ora dello schermo (`now`, `clock`), non
+quella in cui si disegna, così il movimento è uniforme; il vento (`wind`) attraversa la scena e muove erba, piante,
+cespugli e chiome, le nuvole scorrono, e quello che dipende dalla distanza o dalla velocità (ciuffi, mattoni, sfocato, scia del mosso, chiome attraversate, passo della camera)
+compare piano invece che di colpo. Sopra, una grana leggera;
 la ripete, si ferma toccandola e si trascina di lato. «Col gimbal / A mano / Col drone» è una preferenza (`MovePrefs`, `Rig`):
 col drone l'elenco mostra solo i movimenti che col drone si fanno. In `MoveNotes` ci sono il modo col drone di ognuno, quelli
 che si fanno solo col drone, e le indicazioni per prepararlo: la riga in scaletta (taglio, angolazione, movimento, ottica,
@@ -170,7 +175,7 @@ oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le 
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
 Le persone (`person`) hanno le articolazioni in 3D e camminano con le curve misurate negli studi sul passo (anca,
 ginocchio e caviglia in funzione della fase, che segue la strada fatta: i piedi non scivolano); il bacino ruota e le
-spalle al contrario, il peso passa da un piede all'altro, la velocità vera (`gaitsAt`) decide quanto è ampio il passo,
+spalle al contrario, il peso passa da un piede all'altro, la velocità vera (`People.Gaits`) decide quanto è ampio il passo,
 se cammina o corre, e da ferme respirano.
 
 Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anche col Wi-Fi.

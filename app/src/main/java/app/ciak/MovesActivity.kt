@@ -30,12 +30,12 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import android.widget.LinearLayout
 import java.net.URLEncoder
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -440,6 +440,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val SUBJECT = 0xFFFF7A59.toInt()
         private const val PLAN = 0xFF111A27.toInt()
         private const val GAP = 10
+        /** Quanto prima si aprono le immagini delle persone (millesimi). */
+        private const val LOOK_AHEAD = 400L
 
         /** Il disegno piccolo, con gli angoli tondi. */
         fun thumb(context: Context, move: Move, radius: Int, shaky: Boolean = false): MoveView = MoveView(context, move, false).apply {
@@ -601,7 +603,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     private fun dp(v: Float) = v * density
-    private fun cycle() = ((SystemClock.uptimeMillis() - start) % Moves.CYCLE) / Moves.CYCLE.toDouble()
+    private fun cycle(ahead: Long = 0) = ((now + ahead - start).coerceAtLeast(0) % Moves.CYCLE) / Moves.CYCLE.toDouble()
+    /**
+     * L'ora del fotogramma che si sta disegnando: quella dello schermo, uguale per tutta la scena. Con l'ora del momento in
+     * cui si disegna, che cambia un po' a ogni fotogramma, il movimento non sarebbe uniforme.
+     */
+    private var now = SystemClock.uptimeMillis()
+    /** I secondi della scena, per il vento e il tremolio: fermando il disegno si ferma anche lei, senza salti. */
+    private var clock = 0.0
     fun progress() = held ?: Moves.progress(cycle())
 
     /** Un'immagine di una persona è pronta: si ridisegna, anche fermi. */
@@ -627,7 +636,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private fun planHeight(w: Int) = (w * 0.6f).toInt()
 
     override fun onDraw(canvas: Canvas) {
+        val frame = AnimationUtils.currentAnimationTimeMillis()
+        if (held == null) clock += (frame - now).coerceIn(0, 100) / 1000.0
+        now = frame
         val s = progress()
+        if (held == null) prepare(Moves.progress(cycle(LOOK_AHEAD)))
         lens = move.mmAt(s)
         val w = width.toFloat()
         if (full) {
@@ -687,16 +700,23 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
      */
     private fun shaken(s: Double): Pose {
         val pose = move.pose(s)
-        if (held != null) return pose
-        val t = SystemClock.uptimeMillis() / 1000.0
-        val walking = s > 0.0 && s < 1.0 && (move.pose((s + 0.01).coerceAtMost(1.0)).at - move.pose((s - 0.01).coerceAtLeast(0.0)).at).length() > 0.02
-        val step = if (walking) sin(t * 2 * PI * 1.8) * (if (handheld) 0.018 else 0.008) else 0.0
+        // quanto si sta camminando: sale alla partenza e scende all'arrivo; un drone o un'auto non fanno passi
+        val a = (s - 0.004).coerceAtLeast(0.0)
+        val b = (s + 0.004).coerceAtMost(1.0)
+        val speed = (move.pose(b).at - move.pose(a).at).length() / (b - a) * People.rate(Moves.cycleAt(s))
+        val walking = ease(speed / 0.8) * (1 - ease((speed - 3) / 2))
+        val step = walking * sin(clock * 2 * PI * 1.8) * (if (handheld) 0.018 else 0.008)
         if (!handheld) return pose.copy(at = pose.at + P3(0.0, 0.0, step))
-        val k = (if (walking) 1.6 else 1.0) * move.shake
-        fun wave(a: Double, b: Double, c: Double) = (0.6 * sin(t * a + c) + 0.4 * sin(t * b + 2 * c)) * k
+        val k = (1 + 0.6 * walking) * move.shake
+        fun wave(a: Double, b: Double, c: Double) = (0.6 * sin(clock * a + c) + 0.4 * sin(clock * b + 2 * c)) * k
         return Pose(pose.at + P3(0.0, 0.0, step), pose.yaw + 0.0045 * wave(4.1, 9.7, 0.3), pose.pitch + 0.0040 * wave(5.3, 11.9, 1.7),
             pose.roll + 0.0055 * wave(3.1, 7.3, 2.9))
     }
+
+    private fun ease(t: Double) = t.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+
+    /** Il vento in un punto, da -1 a 1: raffiche che attraversano la scena, così le cose vicine si piegano una dopo l'altra. */
+    private fun wind(at: P3) = (0.65 * sin(clock * 1.3 - at.x * 0.45 - at.y * 0.3) + 0.35 * sin(clock * 2.9 - at.x * 1.1 + at.y * 0.7)).toFloat()
 
     // ---- quello che vede la Sony
 
@@ -718,14 +738,16 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val to = move.pose(b)
             // gira, si inclina, rolla o zooma in fretta
             val speed = abs(to.yaw - from.yaw) + abs(to.pitch - from.pitch) + abs(to.roll - from.roll) + abs(ln(move.mmAt(b) / move.mmAt(a)))
-            if (speed > 0.05) {
+            // la scia si allunga e si accorcia con la velocità: non si accende e non si spegne di colpo
+            val trail = 0.048 * ease(speed / 0.15)
+            if (trail > 0.001) {
                 // la media di più istanti appena prima, tutti col peso uguale: una scia continua, non copie staccate; le
                 // persone in ogni istante con l'immagine scelta da adesso, così braccia e gambe non si sdoppiano
                 val steps = 6
                 seenFrom = pose
                 for (i in 1..steps) {
                     val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 255 / (i + 1))
-                    val earlier = (s - i * 0.048 / steps).coerceAtLeast(0.0)
+                    val earlier = (s - i * trail / steps).coerceAtLeast(0.0)
                     lens = move.mmAt(earlier)
                     scene(canvas, move.pose(earlier), earlier, w, h)
                     canvas.restoreToCount(layer)
@@ -800,7 +822,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
 
         target = move.subject(s)
-        gaits = gaitsAt(s)
+        gaits = walkers.at(s)
         val all = move.things(s)
         for (t in all) if (t.kind == Thing.Kind.ROAD) road(canvas, pose, t, w, h)
         // le cose solide si vedono anche col centro dietro la camera (l'auto su cui è montata)
@@ -822,7 +844,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth)
             // la sfocatura: il fuoco è sul soggetto
             val soft = if (full && t.kind != Thing.Kind.CLOUD) (Sight.blur(mm, move.aperture, subject, depth, w) / 2).coerceAtMost(w * 0.02) else 0.0
-            val filter = if (soft > 0.7) blurOf(soft.toFloat()) else null
+            val filter = if (soft > 0.4) blurOf(soft.toFloat()) else null
             paint.maskFilter = filter
             stroke.maskFilter = filter
             softness = soft
@@ -834,8 +856,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     private fun blurOf(radius: Float): BlurMaskFilter {
-        val key = (radius * 2).toInt().coerceAtLeast(1)
-        return blurs.getOrPut(key) { BlurMaskFilter(key / 2f, BlurMaskFilter.Blur.NORMAL) }
+        // a passi piccoli, così mettendo a fuoco non si vedono i gradini
+        val key = Math.round(radius * 5).coerceAtLeast(1)
+        return blurs.getOrPut(key) { BlurMaskFilter(key / 5f, BlurMaskFilter.Blur.NORMAL) }
     }
 
     private fun tint(c: Int) = mix(c, HAZE, haze)
@@ -859,14 +882,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         if (p[2] > 18) return
         val size = (t.size * f / p[2]).toFloat()
         if (size < 1.5f) return
+        // compare piano, non di colpo
+        val shown = min((18 - p[2]) / 5, (size - 1.5) / 2.5).coerceIn(0.0, 1.0)
         val x = p[0].toFloat()
         val y = p[1].toFloat()
         if (x < -size || x > w + size || y < -size || y > h + size * 2) return
-        stroke.color = mix(if (t.tone > 0.5) 0xFF355E2A.toInt() else 0xFF6E9852.toInt(), GROUND_FAR, p[2] / 22)
+        stroke.color = alpha(mix(if (t.tone > 0.5) 0xFF355E2A.toInt() else 0xFF6E9852.toInt(), GROUND_FAR, p[2] / 22), (255 * shown).toInt())
         stroke.strokeWidth = max(1f, size * 0.12f)
-        canvas.drawLine(x, y, x - size * 0.35f, y - size, stroke)
-        canvas.drawLine(x, y, x + size * 0.05f, y - size * 1.2f, stroke)
-        canvas.drawLine(x, y, x + size * 0.4f, y - size * 0.85f, stroke)
+        val bend = wind(t.at) * size * 0.16f
+        canvas.drawLine(x, y, x - size * 0.35f + bend, y - size, stroke)
+        canvas.drawLine(x, y, x + size * 0.05f + bend * 1.2f, y - size * 1.2f, stroke)
+        canvas.drawLine(x, y, x + size * 0.4f + bend * 0.85f, y - size * 0.85f, stroke)
     }
 
     /**
@@ -1075,18 +1101,22 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val d = 0.14
         val brick = if (Math.floorMod((t.at.y * 2).toInt(), 2) == 0) 0xFFA0644A.toInt() else 0xFF99604A.toInt()
         box(canvas, pose, b, a, d, 0.0, t.height, brick, w, h)
-        if (Sight.focal(lens, w) / depth * 0.12 < 3) return
+        // le righe compaiono piano avvicinandosi, e le più fini spariscono piano sfocandosi
+        val rows = ((Sight.focal(lens, w) / depth * 0.12 - 2.5) / 3).coerceIn(0.0, 1.0)
+        if (rows == 0.0) return
         stroke.strokeWidth = max(1f, (Sight.focal(lens, w) / depth * 0.012).toFloat())
-        val joints = paint.maskFilter == null && full
+        val joints = if (full) rows * (1 - softness / 0.4).coerceIn(0.0, 1.0) else 0.0
         for (k in listOf(1.0, -1.0)) {
             val n = b.front * k
             if (!faces(pose, b.p(0.0, d * k, 0.0), n)) continue
-            stroke.color = tint(lighten(0xFFC9B8A6.toInt(), n))
+            val mortar = tint(lighten(0xFFC9B8A6.toInt(), n))
             var z = 0.12
             var row = 0
             while (z < t.height) {
+                stroke.color = alpha(mortar, (255 * rows).toInt())
                 line(canvas, pose, b.p(-a, (d + 0.005) * k, z), b.p(a, (d + 0.005) * k, z), w, h)
-                if (joints) {
+                if (joints > 0) {
+                    stroke.color = alpha(mortar, (255 * joints).toInt())
                     var u = -a + (row % 2) * 0.13
                     while (u < a) {
                         line(canvas, pose, b.p(u, (d + 0.005) * k, z), b.p(u, (d + 0.005) * k, min(z + 0.12, t.height)), w, h)
@@ -1159,8 +1189,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             Thing.Kind.ROAD -> return
             else -> {}
         }
-        val base = Sight.project(pose, t.at, lens, w, h) ?: return
-        val top = Sight.project(pose, t.at + P3(0.0, 0.0, t.height), lens, w, h) ?: return
+        // le nuvole scorrono piano
+        val at = if (t.kind == Thing.Kind.CLOUD) t.at + P3(70 * sin(clock / 22 + t.at.y), 0.0) else t.at
+        val base = Sight.project(pose, at, lens, w, h) ?: return
+        val top = Sight.project(pose, at + P3(0.0, 0.0, t.height), lens, w, h) ?: return
         val k = (Sight.focal(lens, w) / depth).toFloat()
         val bx = base[0].toFloat()
         val by = base[1].toFloat()
@@ -1203,30 +1235,53 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 paint.maskFilter = null
             }
             Thing.Kind.TREE -> {
+                // la chioma sta dov'è davvero, con la grandezza della sua distanza: con la camera inclinata quella della base
+                // è un'altra, e un albero accanto alla camera copriva tutto (Snorricam)
+                val middle = t.at + P3(0.0, 0.0, t.height * 0.66)
+                val crown = Sight.project(pose, middle, lens, w, h)
+                val over = Sight.project(pose, t.at + P3(0.0, 0.0, t.height * 0.86), lens, w, h)
+                val fork = Sight.project(pose, t.at + P3(0.0, 0.0, t.height * 0.55), lens, w, h) ?: return
+                // una chioma che la camera attraversa svanisce avvicinandosi, invece di coprire tutto e sparire di colpo
+                val leavesDepth = Sight.local(pose, middle).z
+                val solid = ease((leavesDepth - 0.4) / 1.4)
+                if (solid <= 0.0 && crown != null) return
+                val layer = if (solid < 1) canvas.saveLayerAlpha(null, (255 * solid).toInt()) else -1
+                val fx = fork[0].toFloat()
+                val fy = fork[1].toFloat()
                 // il tronco, più stretto in alto
                 paint.color = tint(0xFF5C4130.toInt())
                 val trunk = max(1f, half * 0.13f)
                 path.reset()
                 path.moveTo(bx - trunk, by)
-                path.lineTo((bx + tx) / 2 - trunk * 0.6f, by - tall * 0.55f)
-                path.lineTo((bx + tx) / 2 + trunk * 0.6f, by - tall * 0.55f)
+                path.lineTo(fx - trunk * 0.6f, fy)
+                path.lineTo(fx + trunk * 0.6f, fy)
                 path.lineTo(bx + trunk, by)
                 path.close()
                 canvas.drawPath(path, paint)
                 // la chioma: tante palle, scure sotto e chiare dalla parte del sole
-                // il vento muove un po' la chioma, ogni albero col suo tempo
-                val wind = if (held == null) sin(SystemClock.uptimeMillis() / 1000.0 * 1.3 + t.at.x * 0.9 + t.at.y * 0.4).toFloat() * half * 0.04f else 0f
-                val cx = tx + wind
-                val cy = by - tall * 0.66f
+                // il vento piega la chioma, e ogni palla di foglie si muove anche un po' per conto suo
+                if (crown == null || over == null) {
+                    if (layer >= 0) canvas.restoreToCount(layer)
+                    return
+                }
+                val leaves = (t.width / 2 * Sight.focal(lens, w) / leavesDepth).toFloat()
+                val spread = (crown[1] - over[1]).toFloat() * 2
+                val cx = crown[0].toFloat() + wind(t.at) * leaves * 0.05f
+                val cy = crown[1].toFloat()
                 val blobs = listOf(
                     floatArrayOf(-0.45f, 0.12f, 0.55f), floatArrayOf(0.45f, 0.1f, 0.55f), floatArrayOf(0f, 0.2f, 0.6f),
                     floatArrayOf(-0.25f, -0.25f, 0.55f), floatArrayOf(0.25f, -0.3f, 0.55f), floatArrayOf(0f, -0.5f, 0.45f))
+                blobs.forEachIndexed { i, b ->
+                    b[0] += 0.025f * sin(clock * 1.9 + i * 2.1 + t.at.x).toFloat()
+                    b[1] += 0.02f * sin(clock * 1.5 + i * 1.7 + t.at.y).toFloat()
+                }
                 paint.color = tint(0xFF24502F.toInt())
-                for (b in blobs) canvas.drawCircle(cx + b[0] * half, cy + b[1] * tall * 0.4f, b[2] * half * 1.05f, paint)
+                for (b in blobs) canvas.drawCircle(cx + b[0] * leaves, cy + b[1] * spread, b[2] * leaves * 1.05f, paint)
                 paint.color = tint(0xFF2F6B3B.toInt())
-                for (b in blobs) canvas.drawCircle(cx + b[0] * half + lit * half * 0.08f, cy + b[1] * tall * 0.4f - half * 0.06f, b[2] * half * 0.88f, paint)
+                for (b in blobs) canvas.drawCircle(cx + b[0] * leaves + lit * leaves * 0.08f, cy + b[1] * spread - leaves * 0.06f, b[2] * leaves * 0.88f, paint)
                 paint.color = tint(0xFF4A8A4C.toInt())
-                for (b in blobs.take(5)) canvas.drawCircle(cx + b[0] * half + lit * half * 0.2f, cy + b[1] * tall * 0.4f - half * 0.16f, b[2] * half * 0.45f, paint)
+                for (b in blobs.take(5)) canvas.drawCircle(cx + b[0] * leaves + lit * leaves * 0.2f, cy + b[1] * spread - leaves * 0.16f, b[2] * leaves * 0.45f, paint)
+                if (layer >= 0) canvas.restoreToCount(layer)
             }
             Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.ROAD -> {}
             Thing.Kind.POLE -> {
@@ -1237,19 +1292,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawRect(tx - half * 2.4f, ty + max(2f, half * 1.6f), tx + half * 2.4f, ty + max(3f, half * 2.2f), paint)
             }
             Thing.Kind.BUSH -> {
+                val sway = wind(t.at) * half * 0.05f
                 paint.color = tint(0xFF2E5E35.toInt())
-                canvas.drawOval(bx - half, by - tall, bx + half, by + tall * 0.08f, paint)
+                canvas.drawOval(bx - half + sway * 0.3f, by - tall, bx + half + sway * 0.3f, by + tall * 0.08f, paint)
                 paint.color = tint(0xFF3F7A45.toInt())
-                canvas.drawOval(bx - half * 0.8f + lit * half * 0.1f, by - tall * 0.98f, bx + half * 0.6f + lit * half * 0.1f, by - tall * 0.25f, paint)
+                canvas.drawOval(bx - half * 0.8f + lit * half * 0.1f + sway * 0.7f, by - tall * 0.98f, bx + half * 0.6f + lit * half * 0.1f + sway * 0.7f, by - tall * 0.25f, paint)
                 paint.color = tint(0xFF5A9654.toInt())
-                canvas.drawOval(bx + lit * half * 0.25f - half * 0.3f, by - tall * 0.9f, bx + lit * half * 0.25f + half * 0.2f, by - tall * 0.55f, paint)
+                canvas.drawOval(bx + lit * half * 0.25f - half * 0.3f + sway, by - tall * 0.9f, bx + lit * half * 0.25f + half * 0.2f + sway, by - tall * 0.55f, paint)
             }
             Thing.Kind.PLANT -> {
                 stroke.strokeCap = Paint.Cap.ROUND
+                val sway = wind(t.at) * tall * 0.06f
                 for (i in -3..3) {
                     stroke.color = tint(if (i % 2 == 0) 0xFF3F7A3A.toInt() else 0xFF5B8F44.toInt())
                     stroke.strokeWidth = max(1f, half * 0.14f)
-                    canvas.drawLine(bx + i * half * 0.18f, by, tx + i * half * 0.75f, ty + abs(i) * tall * 0.1f, stroke)
+                    canvas.drawLine(bx + i * half * 0.18f, by, tx + i * half * 0.75f + sway, ty + abs(i) * tall * 0.1f, stroke)
                 }
                 stroke.strokeCap = Paint.Cap.BUTT
             }
@@ -1257,78 +1314,85 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
     }
 
+    /** L'immagine di una persona da mostrare: quale, e se basta aprirla a metà grandezza ([half]) perché si vede piccola. */
+    private class Look(val sprite: People.Sprite, val half: Boolean)
+
+    /** Quanto è grande la persona sullo schermo (pixel per metro della persona di Blender), o null se non si vede. */
+    private fun sizeOf(pose: Pose, t: Thing, mm: Double, w: Double): Double? {
+        val k = People.scale(t)
+        val depth = Sight.local(pose, t.at + P3(0.0, 0.0, k)).z
+        if (depth < Sight.NEAR) return null
+        return (Sight.focal(mm, w) / depth * k).takeIf { it * 1.75 >= 3 }
+    }
+
+    /** L'immagine giusta di [t] per la camera [from]: la posa dal passo ([gait]) e la vista più vicina, una sola. */
+    private fun look(from: Pose, t: Thing, gait: People.Gait?, size: Double): Look? {
+        val group = Sprites.people(context)[t.kind == Thing.Kind.SUBJECT] ?: return null
+        val (az, el) = People.seen(from.at, t)
+        val sprite = People.nearest(group, (gait ?: still).pose(t), el, az) ?: return null
+        return Look(sprite, size * 2 < sprite.pxPerM)
+    }
+
+    private val still = People.Gait(0.0, false, 1.45)
+
+    /** Apre le immagini delle persone che serviranno a [s], fra poco: arrivano prima che servano, e il passo non salta. */
+    private fun prepare(s: Double) {
+        val pose = move.pose(s)
+        val gaits = walkers.at(s)
+        for (t in listOf(move.subject(s)) + move.crowd(s) + move.extras) {
+            if (t.kind != Thing.Kind.SUBJECT && t.kind != Thing.Kind.PERSON) continue
+            val size = sizeOf(pose, t, move.mmAt(s), width.toDouble()) ?: continue
+            look(pose, t, gaits[t], size)?.let { Sprites.load(context, it.sprite.file, it.half) }
+        }
+    }
+
     /**
      * Una persona: l'immagine della persona vera (vedi [People]) vista da dove sta la camera, ferma o al passo giusto
-     * della camminata o della corsa ([Gait]): quella del lato più vicino, una sola. Le immagini sono fatte senza
+     * della camminata o della corsa ([People.Gait]): quella più vicina, una sola. Le immagini sono fatte senza
      * prospettiva: la si stende perché i piedi, la testa e un fianco cadano dove li vede la camera, così da vicino e
      * dall'alto la persona ha l'altezza giusta e passando da un'immagine all'altra non cambia misura. È scalata perché gli
-     * occhi stiano a [People.EYE] (per chi è alto 1,75 m); da vicino e ferma c'è l'immagine grande, le altre persone hanno
-     * la loro, e di fronte da vicinissimo sopra ci vanno il viso e l'occhio. Le immagini si aprono a parte ([Sprites]):
-     * finché quella giusta non è pronta resta una accanto. Fuori fuoco la si disegna piccola e poi la si ingrandisce, e si
-     * sfoca; lontano prende il colore dell'aria come il resto.
+     * occhi stiano a [People.EYE] (per chi è alto 1,75 m); di fronte da vicinissimo sopra ci vanno il viso e l'occhio. Le
+     * immagini si aprono a parte ([Sprites]) e un po' prima ([prepare]): finché quella giusta non è pronta resta una
+     * accanto. Fuori fuoco la si disegna piccola e poi la si ingrandisce, e si sfoca; lontano prende il colore dell'aria
+     * come il resto.
      */
     private fun person(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
-        val groups = Sprites.groups(context)
-        val main = t.kind == Thing.Kind.SUBJECT
-        val k = t.height / 1.75 * People.EYE.z / People.MODEL_EYE
+        val k = People.scale(t)
         val ahead = P3(sin(t.facing), cos(t.facing))
         val right = P3(cos(t.facing), -sin(t.facing))
-        val gait = gaits[t] ?: Gait(if (t.walking) 1.0 else 0.0, false, 1.45 * t.height / 1.75)
-        val middle = t.at + P3(0.0, 0.0, k)
-        val depth = Sight.local(pose, middle).z
-        if (depth < Sight.NEAR) return
-        val pxPerM = Sight.focal(lens, w) / depth * k
-        if (pxPerM * 1.75 < 3) return
-        // da dove la guarda la camera: il lato (0 di fronte, 90 alla sua sinistra) e quanto dall'alto, verso il punto
-        // del corpo all'altezza della camera (da vicino al viso conta il viso, non i piedi)
-        val from = seenFrom ?: pose
-        val toCamera = from.at - t.at
-        val az = Math.toDegrees(atan2(-toCamera.dot(right), toCamera.dot(ahead)))
-        val aim = from.at.z.coerceIn(0.4 * k, 1.6 * k)
-        val el = Math.toDegrees(atan2(from.at.z - aim, hypot(toCamera.x, toCamera.y)))
-        val phase = t.at.dot(ahead) / gait.stride
-        val name = People.pose(gait.amount, gait.running, phase)
-        val sharp = softness < 0.7
-        val large = groups["l"]
-        val group = when {
-            !main -> groups["c"]
-            sharp && name == "stand" && large != null && el < 30 && pxPerM > (groups["m"]?.pxPerM ?: 0.0) * 1.2 -> large
-            else -> groups["m"]
-        } ?: return
-        val want = People.nearest(group, name, el, az) ?: return
-        // pronte in anticipo: i lati accanto e il passo dopo
-        val near = People.around(group, want, 2)
-        near.take(2).forEach { Sprites.load(context, it.file) }
-        if (name != "stand") {
-            val next = People.pose(gait.amount, gait.running, phase + 1.0 / (if (gait.running) People.RUN else People.WALK))
-            People.nearest(group, next, el, az)?.let { Sprites.load(context, it.file) }
-        }
-        var shown = want
-        var bitmap = Sprites.cached(want.file)
+        val size = sizeOf(pose, t, lens, w) ?: return
+        val want = look(seenFrom ?: pose, t, gaits[t], size) ?: return
+        var shown = want.sprite
+        var bitmap = Sprites.cached(shown.file, want.half)
         if (bitmap == null) {
-            Sprites.load(context, want.file)
-            val other = near.firstNotNullOfOrNull { n -> Sprites.cached(n.file)?.let { n to it } }
+            Sprites.load(context, shown.file, want.half)
+            val group = Sprites.people(context)[t.kind == Thing.Kind.SUBJECT] ?: return
+            val other = People.around(group, shown, 6).firstNotNullOfOrNull { n -> Sprites.cached(n.file, want.half)?.let { n to it } }
             if (other != null) {
                 shown = other.first
                 bitmap = other.second
-            } else bitmap = Sprites.now(context, want.file) ?: return
+            } else bitmap = Sprites.now(context, shown.file, want.half) ?: return
         }
         // la parte del corpo che la camera ha davanti (il punto dell'asse della persona più vicino al centro
         // dell'immagine) e quanto è larga la zona su cui stenderla: stretta da vicino, dove la prospettiva cambia in fretta
         var center = 0.9
         var best = Double.MAX_VALUE
-        for (i in 0..17) {
-            val p = Sight.project(pose, t.at + P3(0.0, 0.0, i * 0.1 * k), lens, w, h) ?: continue
+        fun nearer(z: Double) {
+            val p = Sight.project(pose, t.at + P3(0.0, 0.0, z * k), lens, w, h) ?: return
             val d = hypot(p[0] - w / 2, p[1] - h / 2)
             if (d < best) {
                 best = d
-                center = i * 0.1
+                center = z
             }
         }
+        for (i in 0..17) nearer(i * 0.1)
+        // poi più fine, se no la figura si sposta a scatti
+        val around = center
+        for (i in -9..9) nearer((around + i * 0.01).coerceIn(0.0, 1.7))
         val close = Sight.local(pose, t.at + P3(0.0, 0.0, center * k)).z
         val span = (0.35 * close / k).coerceIn(0.12, 0.85)
         fit = center.coerceIn(span, 1.7 - span) to span
-        val m = spriteMatrix(pose, t, shown, group.pxPerM, k, right, ahead, bitmap, w, h) ?: return
+        val m = spriteMatrix(pose, t, shown, k, right, ahead, bitmap, w, h) ?: return
         sprite.colorFilter = if (haze > 0.01) hazeFilter(haze) else null
         sprite.alpha = 255
         val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
@@ -1339,12 +1403,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
             val headDepth = Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
             val headPx = if (headDepth > Sight.NEAR) Sight.focal(lens, w) / headDepth * k else 0.0
-            if (main && name == "stand" && shown.az == 0 && shown.el == 0) for (detail in listOf("f", "e")) {
-                val g = groups[detail] ?: continue
-                if (headPx < g.pxPerM * 0.25) continue
-                val s = g.sprites["stand"]?.get(0)?.firstOrNull() ?: continue
+            if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0) for (s in Sprites.details(context)) {
+                if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
-                canvas.drawBitmap(b, spriteMatrix(pose, t, s, g.pxPerM, k, right, ahead, b, w, h) ?: continue, sprite)
+                canvas.drawBitmap(b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, sprite)
             }
             return
         }
@@ -1366,13 +1428,13 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     /**
-     * Da [bitmap] (l'immagine [s], con [pxPerM] del suo gruppo) allo schermo: tre punti della persona, scalata di [k] e
+     * Da [bitmap] (l'immagine [s]) allo schermo: tre punti della persona, scalata di [k] e
      * girata con [right] e [ahead], vanno dove li vede la camera: due sull'asse del corpo attorno alla parte che la camera
      * ha davanti e uno di fianco ([fit]: da lontano dai piedi alla testa, da vicino stretti attorno al viso); dall'alto a
      * piombo i punti dell'asse nell'immagine coincidono, e allora tre punti all'altezza delle spalle. Null se un punto è
      * dietro la camera o se la persona verrebbe girata al contrario o schiacciata in una riga.
      */
-    private fun spriteMatrix(pose: Pose, t: Thing, s: People.Sprite, pxPerM: Double, k: Double, right: P3, ahead: P3,
+    private fun spriteMatrix(pose: Pose, t: Thing, s: People.Sprite, k: Double, right: P3, ahead: P3,
                              bitmap: Bitmap, w: Double, h: Double): Matrix? {
         val across = People.across(s)
         val (center, span) = fit
@@ -1387,7 +1449,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val src = FloatArray(6)
         val dst = FloatArray(6)
         points.forEachIndexed { i, p ->
-            val image = People.at(s, pxPerM, p)
+            val image = People.at(s, p)
             src[2 * i] = (image[0] * fx).toFloat()
             src[2 * i + 1] = (image[1] * fy).toFloat()
             val world = t.at + right * (p.x * k) + ahead * (p.y * k) + P3(0.0, 0.0, p.z * k)
@@ -1432,49 +1494,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             0f, 0f, 0f, 1f, 0f)))
     }
 
-    /** Come cammina una persona adesso: quanto (0 ferma, 1 il passo pieno), se corre, e quanti metri fa ogni due passi. */
-    private class Gait(val amount: Double, val running: Boolean, val stride: Double)
-    private var gaits: Map<Thing, Gait> = emptyMap()
-
-    /** Chi si muove nel movimento: il soggetto (-1) e le persone di [Move.crowd], per posto nell'elenco. */
-    private fun walker(i: Int, s: Double): Thing? = if (i < 0) move.subject(s) else move.crowd(s).getOrNull(i)
-
-    /** Quanta strada fa [i] fra due punti del movimento. */
-    private fun walked(i: Int, a: Double, b: Double): Double {
-        val from = walker(i, a) ?: return 0.0
-        val to = walker(i, b) ?: return 0.0
-        return (to.at - from.at).length()
-    }
-
-    /** Il disegno va al massimo a questa velocità (parte del movimento al secondo). */
-    private val fastest by lazy { (0 until 1000).maxOf { Moves.progress((it + 1) / 1000.0) - Moves.progress(it / 1000.0) } * 1000 / (Moves.CYCLE / 1000.0) }
-
-    /** La velocità più alta di ognuno (m/s): decide se cammina o corre, e la lunghezza del passo. */
-    private val tops: Map<Int, Double> by lazy {
-        (listOf(-1) + move.crowd(0.0).indices).associateWith { i -> (0 until 50).maxOf { walked(i, it / 50.0, (it + 1) / 50.0) * 50 }.coerceAtMost(15.0) * fastest }
-    }
-
-    /** Il passo di ognuno a [s]: dalla velocità vera adesso, che sale alla partenza e scende all'arrivo. */
-    private fun gaitsAt(s: Double): Map<Thing, Gait> {
-        val now = ((SystemClock.uptimeMillis() - start) % Moves.CYCLE) / Moves.CYCLE.toDouble()
-        val rate = if (held != null) null else (Moves.progress(now + 0.002) - Moves.progress(now - 0.002)) / 0.004 / (Moves.CYCLE / 1000.0)
-        val result = HashMap<Thing, Gait>()
-        for ((i, top) in tops) {
-            val who = walker(i, s) ?: continue
-            val running = top > 3.4
-            val nominal = if (running) 4.0 else 1.4
-            val a = (s - 0.004).coerceAtLeast(0.0)
-            val b = (s + 0.004).coerceAtMost(1.0)
-            val amount = when {
-                !who.walking -> 0.0
-                rate == null -> 1.0
-                else -> (walked(i, a, b) / (b - a) * rate / nominal).coerceIn(0.0, 1.1)
-            }
-            val stride = (if (running) (top * 0.42).coerceIn(2.0, 3.2) else (top * 0.65).coerceIn(1.25, 1.7)) * who.height / 1.75
-            result[who] = Gait(amount, running, stride)
-        }
-        return result
-    }
+    /** Come cammina chi si muove, adesso. */
+    private var gaits: Map<Thing, People.Gait> = emptyMap()
+    private val walkers = People.Gaits(move)
 
     // ---- la scena dall'alto
 
@@ -1820,39 +1842,54 @@ object MovesEntry {
 
 /** Le immagini delle persone (vedi [People]): gli indici letti una volta, le immagini tenute in memoria finché c'è posto. */
 private object Sprites {
-    private var groups: Map<String, People.Group>? = null
-    /** Le immagini già aperte: un quarto della memoria dell'app, fino a 192 MB (quella grande da vicino è 5 MB). */
+    private var people: Map<Boolean, People.Group>? = null
+    private var details: List<People.Sprite>? = null
+    /** Le immagini già aperte: un quarto della memoria dell'app, fino a 192 MB. */
     private val cache = object : android.util.LruCache<String, Bitmap>(min(Runtime.getRuntime().maxMemory() / 4, 192L shl 20).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val loading = HashSet<String>()
-    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "persona").apply { isDaemon = true } }
+    private val worker = java.util.concurrent.Executors.newFixedThreadPool(2) { r -> Thread(r, "persona").apply { isDaemon = true } }
 
     /** Chi ridisegnare quando un'immagine chiesta con [load] è pronta. */
     @Volatile var ready: (() -> Unit)? = null
 
-    fun groups(context: Context): Map<String, People.Group> = groups ?: listOf("m", "l", "c", "f", "e").mapNotNull { name ->
-        runCatching { context.assets.open("persona/$name.txt").bufferedReader().use { People.parse(it.readText()) } }.getOrNull()
-    }.associateBy { it.name }.also { groups = it }
+    private fun index(context: Context, name: String) =
+        runCatching { context.assets.open("persona/$name.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
 
-    /** L'immagine se è già aperta. */
-    fun cached(file: String): Bitmap? = cache.get(file)
+    /** Tutte le immagini del soggetto (true) e delle altre persone (false). */
+    fun people(context: Context): Map<Boolean, People.Group> = people ?: People.Tier.entries.groupBy { it.main }
+        .mapNotNull { (main, tiers) -> People.parse(*tiers.map { index(context, it.group) }.toTypedArray())?.let { main to it } }
+        .toMap().also { people = it }
+
+    /** Il viso e poi l'occhio, per i primissimi piani di fronte. */
+    fun details(context: Context): List<People.Sprite> = details ?: listOf("f", "e")
+        .mapNotNull { People.parse(index(context, it))?.all?.firstOrNull() }.also { details = it }
+
+    private fun key(file: String, half: Boolean) = if (half) "$file/2" else file
+
+    /** L'immagine se è già aperta; [half] a metà grandezza. */
+    fun cached(file: String, half: Boolean = false): Bitmap? = cache.get(key(file, half))
 
     /** Apre l'immagine a parte, senza fermare il disegno; poi chiama [ready]. */
-    fun load(context: Context, file: String) {
-        if (cache.get(file) != null) return
-        synchronized(loading) { if (!loading.add(file)) return }
+    fun load(context: Context, file: String, half: Boolean = false) {
+        val key = key(file, half)
+        if (cache.get(key) != null) return
+        synchronized(loading) { if (!loading.add(key)) return }
         val app = context.applicationContext
         worker.execute {
-            decode(app, file)?.let { cache.put(file, it) }
-            synchronized(loading) { loading.remove(file) }
+            decode(app, file, half)?.let { cache.put(key, it) }
+            synchronized(loading) { loading.remove(key) }
             ready?.invoke()
         }
     }
 
     /** L'immagine subito, aprendola qui se serve: solo quando non c'è niente da mostrare intanto. */
-    fun now(context: Context, file: String): Bitmap? = cache.get(file) ?: decode(context, file)?.also { cache.put(file, it) }
+    fun now(context: Context, file: String, half: Boolean): Bitmap? =
+        cached(file, half) ?: decode(context, file, half)?.also { cache.put(key(file, half), it) }
 
-    private fun decode(context: Context, file: String): Bitmap? =
-        runCatching { context.assets.open(file).use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    private fun decode(context: Context, file: String, half: Boolean): Bitmap? = runCatching {
+        val options = BitmapFactory.Options().apply { inSampleSize = if (half) 2 else 1 }
+        context.assets.open(file).use { BitmapFactory.decodeStream(it, null, options) }
+    }.getOrNull()
 }

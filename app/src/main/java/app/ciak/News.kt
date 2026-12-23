@@ -11,6 +11,14 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-1", "23 dicembre 2026", "Movimenti: tutto più fluido, come in un film", listOf(
+            "La persona cammina e corre con il triplo delle immagini per passo, e girandole attorno cambia ogni 2 gradi invece di 15.",
+            "Quando parte e quando si ferma il passo cresce e cala piano, non passa più di colpo da ferma a in cammino.",
+            "Il vento attraversa la scena: si muovono l'erba, le piante, i cespugli e gli alberi, e le nuvole scorrono piano.",
+            "L'erba, i mattoni e la sfocatura compaiono gradualmente, e fermando il disegno non c'è più il saltino.",
+            "Lo zoom nell'occhio arriva davvero all'occhio, nitido; prima il viso restava sgranato.",
+            "Gli alberi vicini alla camera non coprono più lo schermo (Snorricam, FPV), e il mosso si accende e si spegne piano."
+        )),
         Entry("2026-12-21-8", "21 dicembre 2026", "Movimenti: Snorricam e braccio robotico", listOf(
             "Nella Snorricam, con la camera vicinissima al viso, la persona non è più inclinata.",
             "Nel braccio robotico la scia del mosso è continua e la persona non si moltiplica più.",

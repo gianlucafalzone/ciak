@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rifà le immagini delle persone dei movimenti (app/src/main/assets/persona). Serve Git Bash, curl e unzip; scarica
 # Blender 4.2 portatile, MPFB (MakeHuman per Blender) e le risorse CC0 di MakeHuman in una cartella di lavoro.
-# Ci vuole circa un'ora: Cycles sul processore.
+# Per rifarle tutte ci vuole più di un'ora: Cycles sul processore.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${1:-$HERE/work}"
@@ -25,13 +25,26 @@ W="$(cygpath -w "$PWD")"
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
-rm -rf sprites && mkdir sprites
-S="$W\\sprites"
-$B -b subject.blend -P render_set.py -- "$S" m 640 80 "stand:0,35:72;stand:70:36;stand:90:24;walk:0,35:24;walk:70:12;run:0,35:24"
-$B -b subject.blend -P render_set.py -- "$S" l 1800 82 "stand:0,20:48"
-$B -b crowd.blend -P render_set.py -- "$S" c 320 80 "stand:0,35,70,90:12;walk:0,35,70:12;run:0,35:12"
+# gli elenchi delle immagini che servono ai movimenti li scrive il test peopleImages (gradle testReleaseUnitTest);
+# quelle che ci sono già si tengono: per rifarle tutte, cancellare prima assets/persona
+LISTS="$HERE/../../app/build/persona"
+mkdir -p "$OUT"
+S="$(cygpath -w "$(cd "$OUT" && pwd)")"
+L="$(cygpath -w "$(cd "$LISTS" && pwd)")"
+$B -b subject.blend -P render_set.py -- "$S" m 640 80 "$L\\m.list"
+$B -b subject.blend -P render_set.py -- "$S" l 1280 80 "$L\\l.list"
+$B -b subject.blend -P render_set.py -- "$S" n 1800 80 "$L\\n.list"
+$B -b crowd.blend -P render_set.py -- "$S" c 320 80 "$L\\c.list"
+$B -b crowd.blend -P render_set.py -- "$S" d 640 80 "$L\\d.list"
 # da vicinissimo, solo di fronte: il viso e l'occhio sinistro (People.MODEL_EYE)
-SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 "stand:0:1"
-SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0311,1.7107 $B -b subject.blend -P render_set.py -- "$S" e 1000 88 "stand:0:1"
-rm -rf "$OUT" && mkdir -p "$OUT" && cp -r sprites/* "$OUT"/ && rm -f "$OUT"/*.log
+echo "stand 0 0" > front.list
+SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 front.list
+SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0311,1.7107 $B -b subject.blend -P render_set.py -- "$S" e 1000 88 front.list
+# le immagini che non servono più
+for g in m l n c d; do
+  for f in "$OUT/$g"/*.webp; do
+    n="$(basename "$f" .webp)"; p="${n%%_e*}"; r="${n#*_e}"
+    grep -qx "$p ${r%%_a*} ${r##*_a}" "$LISTS/$g.list" || rm "$f"
+  done
+done
 echo "Fatto: $OUT"

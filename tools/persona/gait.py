@@ -1,4 +1,5 @@
-# Le pose della persona: ferma ("stand"), camminata ("walkNN", NN la fase in sedicesimi) e corsa ("runNN").
+# Le pose della persona: ferma ("stand"), camminata ("walkNN", NN la fase) e corsa ("runNN");
+# "walk07x3": il passo al 30%, quando parte e quando arriva.
 # Gli angoli sono quelli di MovesActivity.person: le stesse curve della camminata misurate negli studi.
 import bpy, math
 from mathutils import Vector, Matrix, Quaternion
@@ -93,12 +94,12 @@ def parse(pose):
     if pose == "stand":
         return 0.0, False, 0.0
     run = pose.startswith("run")
-    n = int(pose[3:] if run else pose[4:])
-    return 1.0, run, n / (RUN_FRAMES if run else WALK_FRAMES)
+    n, _, level = pose[3 if run else 4:].partition("x")
+    return int(level) / 10 if level else 1.0, run, int(n) / (RUN_FRAMES if run else WALK_FRAMES)
 
 
-WALK_FRAMES = 12
-RUN_FRAMES = 8
+WALK_FRAMES = 36  # People.WALK
+RUN_FRAMES = 24  # People.RUN
 
 
 def apply(rig, pose):
@@ -108,6 +109,7 @@ def apply(rig, pose):
         b.rotation_mode = "QUATERNION"
         b.rotation_quaternion = (1, 0, 0, 0)
         b.location = (0, 0, 0)
+        b.scale = (1, 1, 1)  # altrimenti un errore minuscolo si moltiplica a ogni posa, e dopo qualche centinaio la figura si deforma
     rig.location = (0, 0, 0)
     _update()
     # la direzione del piede a riposo rispetto alla pianta (la pianta va davanti, in piano)
