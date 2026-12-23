@@ -7,6 +7,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -40,11 +41,11 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
 
 /**
  * Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw).
- * Un'auto e una strada vanno verso [facing]; la strada è lunga [height]. Un albero è un [tree], una casa è in stile [house].
+ * Un'auto va verso [facing]. Una strada è una [road], lunga [height]. Un albero è un [tree], una casa è in stile [house].
  * [tone]: quale, fra quelli uguali (il colore di un'auto o di un cespuglio, chi è un passante: 0 non lo è).
  */
 data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false,
-                 val tree: Tree = Tree.OAK, val house: House = House.FARM, val tone: Int = 0) {
+                 val tree: Tree = Tree.OAK, val house: House = House.FARM, val tone: Int = 0, val road: Road? = null) {
     enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, ROAD }
 
     /**
@@ -74,41 +75,6 @@ data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Doub
         TOWN(0.78, 0.8),
         /** La casa a graticcio dell'Alsazia e della Germania: travi a vista e tetto ripido. */
         TIMBER(0.54, 1.1),
-    }
-}
-
-/**
- * Un giro attorno alla scena, un rettangolo con gli angoli tondi al centro ([0, cy]), largo due volte [hx] e alto due volte
- * [hy]: chi lo percorre non arriva mai in fondo, così non compare e non sparisce nessuno.
- */
-class Loop(private val hx: Double, private val hy: Double, private val r: Double, private val cy: Double = -3.5) {
-    private val arc = PI / 2 * r
-    val length = 4 * (hx + hy) - 8 * r + 4 * arc
-
-    /** Dove si è dopo [d] metri, e verso dove si va; [back] nell'altro senso. */
-    fun at(d: Double, back: Boolean = false): Pair<P3, Double> {
-        var left = Math.floorMod((if (back) -d else d).times(1000).toLong(), (length * 1000).toLong()) / 1000.0
-        val turned = if (back) PI else 0.0
-        for (i in 0..4) {
-            val h = PI / 2 * (i % 4 + 1)
-            val along = (if (i % 2 == 0) hx else hy) - r
-            val out = (if (i % 2 == 0) hy else hx) - r
-            fun ahead(a: Double) = P3(sin(a), cos(a))
-            fun side(a: Double) = P3(-cos(a), sin(a))
-            val center = P3(0.0, cy) + side(h) * out
-            if (left <= 2 * along) return (center + side(h) * r + ahead(h) * (left - along)) to h + turned
-            left -= 2 * along
-            if (left <= arc) return (left / r).let { (center + ahead(h) * along + side(h + it) * r) to h + it + turned }
-            left -= arc
-        }
-        return P3(0.0, cy + hy) to PI / 2
-    }
-
-    /** Quanto è lontano [p] dai quattro lati. */
-    fun distance(p: P3): Double {
-        val x = abs(p.x)
-        val y = abs(p.y - cy)
-        return if (x > hx || y > hy) hypot(maxOf(0.0, x - hx), maxOf(0.0, y - hy)) else minOf(hx - x, hy - y)
     }
 }
 
@@ -272,26 +238,68 @@ object Moves {
     /** Davanti al monumento e attorno la vista è libera. */
     private fun open(p: P3) = abs(p.x) < 11 && p.y > 10 && p.y < 58
 
+    /** Da 0 a 1, piano, mentre [v] va da [a] a [b]. */
+    private fun ramp(v: Double, a: Double, b: Double) = smooth((v - a) / (b - a))
+
+    /**
+     * Il paese vero non è a squadra: questo piega le strade, e con loro le case, i marciapiedi, i lampioni e i viali che le
+     * seguono. Si disegna tutto dritto e poi si passa di qui: i lati di destra e di sinistra serpeggiano di qua e di là, quelli
+     * davanti e dietro avanti e indietro. In mezzo al prato, dove si riprende, non cambia niente.
+     */
+    private fun bend(p: P3): P3 {
+        val y = (p.y + 32) / 57 * PI
+        val sway = if (y < 0 || y > PI) 0.0 else if (p.x < 0) 2.5 * sin(2 * y) + 0.5 * sin(3 * y) else -2.1 * sin(2 * y) + 0.8 * sin(3 * y)
+        val x = p.x / 28 * PI
+        // fuori dal giro la strada continua con la stessa piega, a curve più larghe
+        val wave = if (abs(p.x) <= 28) sin(x) else -sign(p.x) * 1.6 * sin((abs(p.x) - 28) * PI / 28 / 1.6)
+        val swell = if (p.y > -3.5) 4.0 * wave else -2.6 * wave
+        return P3(p.x + sway * ramp(abs(p.x), 9.0, 24.0), p.y + swell * ramp(abs(p.y + 3.5), 12.0, 26.0), p.z)
+    }
+
+    /** Una cosa accanto alla strada, spostata e girata come lei. */
+    private fun bend(at: P3, facing: Double): Pair<P3, Double> {
+        val along = P3(cos(facing), -sin(facing)) * 0.5
+        val d = bend(at + along) - bend(at - along)
+        return bend(at) to atan2(-d.y, d.x)
+    }
+
+    /** Un giro attorno alla scena, un rettangolo con gli angoli tondi largo due volte [hx] e alto due volte [hy], ancora da piegare. */
+    private fun ring(hx: Double, hy: Double, r: Double): List<P3> = (0 until 4).flatMap { i ->
+        val h = PI / 2 * (i + 1)
+        val along = (if (i % 2 == 0) hx else hy) - r
+        val out = (if (i % 2 == 0) hy else hx) - r
+        fun ahead(a: Double) = P3(sin(a), cos(a))
+        fun side(a: Double) = P3(-cos(a), sin(a))
+        val center = P3(0.0, -3.5) + side(h) * out
+        val n = (4 * along).roundToInt()
+        (0 until n).map { center + side(h) * r + ahead(h) * (-along + 2 * along * it / n) } +
+            (0 until 20).map { center + ahead(h) * along + side(h + PI / 40 * it) * r }
+    }
+
     /**
      * Le strade: un giro attorno al prato, con le case dal lato di fuori, e una strada che lo collega a quella delle riprese in
      * auto. Sui marciapiedi e sul sentiero di ghiaia del prato camminano i passanti ([passers]), sulle strade girano le auto.
      */
-    private val street = Loop(28.0, 28.5, 5.0)
-    val footpath = Loop(12.5, 17.0, 3.0)
-    private val sidewalks = listOf(footpath, Loop(24.0, 24.5, 3.0), Loop(32.0, 32.5, 4.0))
     private const val STREET = 6.4
-    /** Più stretta di così è un sentiero di ghiaia. */
-    const val PATH = 4.0
+    private val street = Track(ring(28.0, 28.5, 8.0).map { bend(it) }, closed = true)
+    /** Il sentiero l'hanno fatto i passi: segue un po' la strada e un po' va per conto suo. */
+    val footpath = Track(ring(12.5, 17.0, 8.0).let { ring ->
+        ring.mapIndexed { i, p ->
+            val a = 2 * PI * i / ring.size
+            val out = 0.75 * sin(5 * a + 0.6) + 0.3 * sin(9 * a + 2)
+            bend(p) + P3(p.x, p.y + 3.5).let { it * (out / it.length()) }
+        }
+    }, closed = true)
+    private val west = Track((0..186).map { bend(P3(-113.0 + it * 0.5, 25.0)) })
+    private val east = Track((0..98).map { bend(P3(20.0 + it * 0.5, 25.0)) })
+    private val sidewalks = listOf(footpath, street.offset(4.0), street.offset(-4.0))
+    private val lanes = listOf(street.offset(1.6), street.offset(-1.6))
 
     /** Un albero o un cespuglio qui starebbe per strada, sul marciapiede o sul sentiero? */
-    private fun busy(p: P3, margin: Double = 0.0) = street.distance(p) < 5.2 + margin || footpath.distance(p) < 1.5 + margin ||
-        abs(p.x) > 28 && abs(p.y - 25) < 5.2 + margin
+    private fun busy(p: P3, margin: Double = 0.0) = footpath.distance(p) < 1.5 + margin || listOf(street, west, east).any { it.distance(p) < 5.4 + margin }
 
-    private fun strips(hx: Double, hy: Double, width: Double) = listOf(
-        Thing(Thing.Kind.ROAD, P3(0.0, -3.5 + hy), 2 * hx + width, width, PI / 2),
-        Thing(Thing.Kind.ROAD, P3(0.0, -3.5 - hy), 2 * hx + width, width, PI / 2),
-        Thing(Thing.Kind.ROAD, P3(-hx, -3.5), 2 * hy + width, width, 0.0),
-        Thing(Thing.Kind.ROAD, P3(hx, -3.5), 2 * hy + width, width, 0.0))
+    private fun road(track: Track, width: Double, kind: Road.Kind, seed: Int, quiet: ClosedFloatingPointRange<Double> = 0.0..track.length, crossings: List<Double> = emptyList()) =
+        track.at(track.length / 2).let { (at, facing) -> Thing(Thing.Kind.ROAD, at, track.length, width, facing, road = Road(track, width, kind, seed, quiet, crossings)) }
 
     /** Intorno a tutto: montagne e nuvole lontane, il monumento, alberi, un paese. Lontano, così non intralcia. */
     val world: List<Thing> = buildList {
@@ -307,10 +315,10 @@ object Moves {
             add(Thing(Thing.Kind.CLOUD, P3(d * sin(a), d * cos(a), 78.0 + (k * 17 % 5) * 24), wide * 0.36, wide, tone = k))
         }
         // le strade: prima quella che esce verso est e ovest, poi il giro e il sentiero
-        add(Thing(Thing.Kind.ROAD, P3(-72.0, 25.0), 82.0, STREET, PI / 2))
-        add(Thing(Thing.Kind.ROAD, P3(48.7, 25.0), 35.6, STREET, PI / 2))
-        addAll(strips(28.0, 28.5, STREET))
-        addAll(strips(12.5, 17.0, 2.4))
+        add(road(west, STREET, Road.Kind.STREET, 1, 0.0..west.length - 20))
+        add(road(east, STREET, Road.Kind.STREET, 2, 20.0..east.length - 5))
+        add(road(street, STREET, Road.Kind.STREET, 3, crossings = listOf(street.near(P3(0.0, 25.0)), street.near(P3(0.0, -32.0)))))
+        add(road(footpath, 2.4, Road.Kind.PATH, 4))
         for (k in 0 until 16) {
             val a = Math.toRadians(k * 22.5 + (k * 53 % 9))
             val d = 13.0 + (k * 7 % 5) * 2.2
@@ -321,32 +329,35 @@ object Moves {
         // le case lungo le strade, con la facciata sulla strada
         val sides = listOf(-34.0, -24.5, -15.0, -5.5, 4.0, 13.0)
         for ((k, y) in sides.withIndex()) for (side in listOf(-1.0, 1.0)) {
+            // lì la strada che esce verso est gira e passa vicino
+            if (side > 0 && y > 10) continue
             val n = k * 2 + if (side > 0) 1 else 0
-            add(row(P3(side * 34.0, y), -side * PI / 2, 4.6 + n * 5 % 4 * 0.5, 7.2 + n * 3 % 3 * 0.6, n))
+            add(row(P3(side * 34.6, y), -side * PI / 2, 4.6 + n * 5 % 4 * 0.5, 7.2 + n * 3 % 3 * 0.6, n))
         }
-        for ((k, x) in listOf(-28.0, -18.5, 18.5, 28.0).withIndex()) add(row(P3(x, 31.0), PI, 5.0 + k % 2 * 0.8, 7.8, k + 1))
-        for (k in -3..3) add(row(P3(k * 9.6, -38.0), 0.0, 4.8 + (k + 3) * 5 % 4 * 0.5, 7.4 + (k + 3) % 3 * 0.6, k + 5))
+        for ((k, x) in listOf(-28.0, -18.5, 18.5, 28.0).withIndex()) add(row(P3(x, 31.6), PI, 5.0 + k % 2 * 0.8, 7.8, k + 1))
+        for (k in -3..3) add(row(P3(k * 9.6, -38.6), 0.0, 4.8 + (k + 3) * 5 % 4 * 0.5, 7.4 + (k + 3) % 3 * 0.6, k + 5))
         // la seconda fila, per le riprese dall'alto
         for ((k, p) in listOf(P3(-50.0, -20.0), P3(-51.0, 2.0), P3(-48.0, 38.0), P3(49.0, -26.0), P3(51.0, -4.0), P3(47.0, 39.0), P3(-20.0, -54.0), P3(16.0, -55.0)).withIndex())
-            add(house(p.x, p.y, 5.4 + k % 3 * 0.8, 8.0 + k % 2, Thing.House.entries[k % 3]))
+            add(bend(p).let { house(it.x, it.y, 5.4 + k % 3 * 0.8, 8.0 + k % 2, Thing.House.entries[k % 3]) })
         // il viale alberato attorno al prato, e gli alberi fuori dal paese
-        for (k in -3..3) for (side in listOf(-1.0, 1.0)) add(tree(side * 21.6, k * 7.0 - 4, 6.4 + (k + 3) % 3 * 0.7, 3.2, if (k % 2 == 0) Thing.Tree.OAK else Thing.Tree.BIRCH))
-        for (x in listOf(-17.0, -10.0, 10.0, 17.0)) add(tree(x, -25.6, 6.6, 3.2, Thing.Tree.OAK))
+        for (k in -3..3) for (side in listOf(-1.0, 1.0)) add(bend(P3(side * 21.4, k * 7.0 - 4)).let { tree(it.x, it.y, 6.4 + (k + 3) % 3 * 0.7, 3.2, if (k % 2 == 0) Thing.Tree.OAK else Thing.Tree.BIRCH) })
+        for (x in listOf(-17.0, -10.0, 10.0, 17.0)) add(bend(P3(x, -25.6)).let { tree(it.x, it.y, 6.6, 3.2, Thing.Tree.OAK) })
         for (k in 0 until 14) {
             val a = Math.toRadians(k * 25.7 + 11)
             val d = 62.0 + (k * 11 % 6) * 4
             val at = P3(d * sin(a), d * cos(a))
-            if (at.x < 57 && abs(at.y - 25) > 7) add(tree(at.x, at.y, 7.4 + (k % 4) * 1.1, 3.8 + (k % 2) * 0.7, Thing.Tree.entries[(k * 5 + 2) % 6]))
+            if (at.x < 57 && !busy(at, 1.6)) add(tree(at.x, at.y, 7.4 + (k % 4) * 1.1, 3.8 + (k % 2) * 0.7, Thing.Tree.entries[(k * 5 + 2) % 6]))
         }
         // i lampioni sul marciapiede di fuori
-        for (y in listOf(-26.0, -12.0, 2.0, 16.0)) for (side in listOf(-1.0, 1.0)) add(Thing(Thing.Kind.POLE, P3(side * 31.7, y), 4.6, 0.13))
-        for (x in listOf(-22.0, -9.0, 9.0, 22.0)) for (y in listOf(28.7, -35.7)) add(Thing(Thing.Kind.POLE, P3(x, y), 4.6, 0.13))
+        for (y in listOf(-26.0, -12.0, 2.0, 16.0)) for (side in listOf(-1.0, 1.0)) add(Thing(Thing.Kind.POLE, bend(P3(side * 31.7, y)), 4.6, 0.13))
+        for (x in listOf(-22.0, -9.0, 9.0, 22.0)) for (y in listOf(28.7, -35.7)) add(Thing(Thing.Kind.POLE, bend(P3(x, y)), 4.6, 0.13))
         // i cespugli: siepi e aiuole fiorite lungo il sentiero e il viale
+        val hedge = street.offset(6.6)
         for (k in 0 until 64) {
-            val (p, facing) = (if (k < 40) footpath else Loop(21.4, 21.9, 3.0)).at(k * 2.95 + 1)
+            val (p, facing) = (if (k < 40) footpath else hedge).at(k * 2.95 + 1)
             val out = if (k < 40) (if (k % 5 < 3) 1.9 else -1.9) else 0.0
             val at = p + P3(-cos(facing), sin(facing)) * out
-            if (abs(at.x) < 4 || footpath.distance(at) < 1.8 || k % 7 == 3 || any { it.kind == Thing.Kind.TREE && (it.at - at).length() < 1.2 }) continue
+            if (abs(at.x) < 4 || footpath.distance(at) < 1.8 || street.distance(at) < 6 || k % 7 == 3 || any { it.kind == Thing.Kind.TREE && (it.at - at).length() < 1.2 }) continue
             add(Thing(Thing.Kind.BUSH, at, 0.6 + k * 3 % 4 * 0.14, 1.1 + k * 5 % 4 * 0.25, tone = k * 7 % 5))
         }
     }
@@ -354,7 +365,8 @@ object Moves {
     /** Una casa in fila: [front] è il punto in mezzo alla facciata, che guarda verso [facing]. */
     private fun row(front: P3, facing: Double, h: Double, w: Double, n: Int): Thing {
         val kind = Thing.House.entries[Math.floorMod(n * 5 + n / 3, 3)]
-        return house(0.0, 0.0, h, w, kind).copy(at = front - P3(sin(facing), cos(facing)) * (w / 2 * kind.deep), facing = facing)
+        val (at, turned) = bend(front, facing)
+        return house(0.0, 0.0, h, w, kind).copy(at = at - P3(sin(turned), cos(turned)) * (w / 2 * kind.deep), facing = turned)
     }
 
     /** Il sentiero è occupato: c'è in mezzo una casa della scena, o ci passano la camera (bassa) o il soggetto. */
@@ -390,9 +402,9 @@ object Moves {
     /** Le auto che girano per le strade a [time] secondi, ognuna sulla sua destra. */
     fun traffic(move: Move, time: Double): List<Thing> {
         val fast = if (move.id == "hyperlapse") 3 else 1
-        return listOf(Loop(26.4, 26.9, 4.0) to false, Loop(29.6, 30.1, 6.0) to true).flatMapIndexed { i, (loop, back) ->
+        return lanes.flatMapIndexed { i, loop ->
             (0 until 4).map { k ->
-                val (at, facing) = loop.at(time * fast * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back)
+                val (at, facing) = loop.at(time * fast * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back = i == 1)
                 Thing(Thing.Kind.CAR, at, 1.45, 1.8, facing, tone = 1 + (k * 2 + i) % 5)
             }
         }
@@ -407,6 +419,11 @@ object Moves {
             val tuft = Tuft(P3(r * sin(a), r * cos(a)), 0.08 + dice.next() * 0.1, dice.next(), false)
             // sulla ghiaia niente erba
             if (footpath.distance(tuft.at) > 1.3) add(tuft)
+        }
+        // lungo i bordi del sentiero l'erba è più fitta e un po' lo invade
+        for (i in 0 until (footpath.length * 3).toInt()) {
+            val side = (if (i % 2 == 0) 1 else -1) * (1.08 + 0.3 * dice.next())
+            add(Tuft(footpath.at((i + dice.next()) / 3, side = side).first, 0.07 + dice.next() * 0.1, dice.next(), false))
         }
         repeat(70) {
             val r = 45 * sqrt(dice.next())
@@ -426,21 +443,35 @@ object Moves {
     private fun house(x: Double, y: Double, h: Double, w: Double, kind: Thing.House = Thing.House.entries[pick(x, y, 3)]) =
         Thing(Thing.Kind.HOUSE, P3(x, y), h * if (kind == Thing.House.TOWN) 1.75 else 1.35, w, atan2(-x, -y), house = kind)
     private val square = listOf(tree(-3.2, 2.5), tree(3.6, 3.4, 5.0, 2.6), tree(-5.6, -1.6), tree(5.4, -4.2, 3.8, 2.0))
-    /** Il viale di cipressi con la ghiaia in mezzo; dove passa il sentiero si apre. */
-    private val avenue = (-3..5).flatMap { listOf(tree(-2.6, it * 3.0, 5.0, 1.9, Thing.Tree.CYPRESS), tree(2.6, it * 3.0 + 1.5, 5.0, 1.9, Thing.Tree.CYPRESS)) }
-        .filter { footpath.distance(it.at) > 1.6 } + Thing(Thing.Kind.ROAD, P3(0.0, 1.0), 26.0, 2.6, 0.0)
+    /** Il viale di cipressi con la ghiaia in mezzo: dritto dove si cammina, poi piega. Dove passa il sentiero si apre e finisce. */
+    private fun lane(y: Double) = if (y > 5) 0.02 * (y - 5) * (y - 5) else if (y < -4) -0.03 * (y + 4) * (y + 4) else 0.0
+    private val avenue = (-3..5).flatMap { listOf(it * 3.0 to -2.6, it * 3.0 + 1.5 to 2.6) }.map { (y, x) -> tree(x + lane(y), y, 5.0, 1.9, Thing.Tree.CYPRESS) }
+        .filter { footpath.distance(it.at) > 1.6 } +
+        road(Track((-48..80).map { P3(lane(it / 4.0), it / 4.0) }.let { all -> all.take(1 + all.indices.first { all[it].y > 5 && footpath.distance(all[it]) < 0.4 }) }), 2.6, Road.Kind.PATH, 5)
     private const val DUTCH = 0.35
 
     /** Un'auto che va verso [facing]. */
-    private fun car(x: Double, y: Double, facing: Double = 0.0) = Thing(Thing.Kind.CAR, P3(x, y), 1.45, 1.8, facing)
+    private fun car(at: P3, facing: Double = 0.0) = Thing(Thing.Kind.CAR, at, 1.45, 1.8, facing)
 
-    /** La strada per le riprese in auto, lontana dal paese: la corsia di destra, alberi e pali ai lati. */
-    private const val LANE = 71.75
-    private val road = listOf(Thing(Thing.Kind.ROAD, P3(70.0, 20.0), 320.0, 7.0, 0.0)) +
-        (-7..11).flatMap { listOf(tree(78.0, it * 9.0 + 2, 4.6 + (it + 7) % 3 * 0.7, 2.6, Thing.Tree.PINE), tree(62.0, it * 9.0 + 6.5, 5.4 + (it + 7) % 2 * 0.8, 2.4, Thing.Tree.POPLAR),
-            Thing(Thing.Kind.BUSH, P3(64.0, it * 9.0 + 1.5), 0.8, 1.7, tone = it + 7), Thing(Thing.Kind.BUSH, P3(76.4, it * 9.0 + 6), 0.7, 1.4, tone = it + 9)) }
-            .filter { abs(it.at.y - 25) > 5.2 || it.at.x > 70 } +
-        (-4..7).map { Thing(Thing.Kind.POLE, P3(74.3, it * 15.0), 2.8, 0.14) }
+    /** La strada per le riprese in auto, lontana dal paese: di campagna, a curve larghe, con alberi, cespugli e pali ai lati. */
+    private val country = Track((0..320).map { P3(70 + 4.2 * sin((it - 140.0) / 24) + 1.6 * sin((it - 140.0) / 13 + 1), it - 140.0) })
+    /** Il punto della strada di campagna a [y], [side] metri a destra del centro, e la sua direzione. */
+    private fun drive(y: Double, side: Double = 0.0) = country.at(y + 140, side = side)
+    private const val LANE = 1.75
+    private val road = listOf(road(country, 7.0, Road.Kind.COUNTRY, 6)) +
+        (-7..11).flatMap {
+            val (a, b, c, d) = listOf(it * 9.0 + 2 to 8.0, it * 9.0 + 6.5 to -8.0, it * 9.0 + 1.5 to -6.0, it * 9.0 + 6 to 6.4).map { (y, side) -> drive(y, side).first }
+            listOf(tree(a.x, a.y, 4.6 + (it + 7) % 3 * 0.7, 2.6, Thing.Tree.PINE), tree(b.x, b.y, 5.4 + (it + 7) % 2 * 0.8, 2.4, Thing.Tree.POPLAR),
+                Thing(Thing.Kind.BUSH, c, 0.8, 1.7, tone = it + 7), Thing(Thing.Kind.BUSH, d, 0.7, 1.4, tone = it + 9))
+        }.filter { east.distance(it.at) > 5.2 || country.at(country.near(it.at)).first.x < it.at.x } +
+        (-4..7).map { Thing(Thing.Kind.POLE, drive(it * 15.0, 4.6).first, 2.8, 0.14) }
+
+    /** La Sony su un'auto che è a [y]: [side] e [ahead] metri da lei, alta [up], e guarda [far] metri più avanti. */
+    private fun riding(y: Double, side: Double, ahead: Double, up: Double, far: P3, roll: Double): Pose {
+        val (at, h) = drive(y, LANE)
+        fun p(x: Double, v: Double, z: Double) = at + P3(cos(h) * x + sin(h) * v, -sin(h) * x + cos(h) * v, z)
+        return Pose.look(p(side, ahead, up), p(far.x, far.y, far.z), roll)
+    }
 
     /** Il volo del drone FPV: a zig-zag fra gli alberi, alto in mezzo. */
     private fun fpvAt(s: Double) = P3(3.5 * sin(2 * PI * s), lerp(-26.0, -3.0, s), 1.3 + 2.4 * sin(PI * s))
@@ -1096,10 +1127,9 @@ object Moves {
                 "Riprendere mentre si guida.",
                 "Strade aperte senza permessi: meglio una strada privata o chiusa."),
             20.0, aperture = 5.6, extras = road,
-            subject = { s -> car(LANE, lerp(-40.0, 45.0, s)) },
+            subject = { s -> drive(lerp(-40.0, 45.0, s), LANE).let { (at, h) -> car(at, h) } },
             pose = { s ->
-                val y = lerp(-40.0, 45.0, s)
-                Pose.look(P3(LANE + 1.45, y - 1.8, 1.2), P3(LANE + 0.1, y + 12.0, 0.65), 0.004 * sin(s * 700))
+                riding(lerp(-40.0, 45.0, s), 1.45, -1.8, 1.2, P3(0.1, 12.0, 0.65), 0.004 * sin(s * 700))
             }),
 
         Move("chase-car", "Chase car", "Un'auto ne insegue un'altra", Part.TRAVEL,
@@ -1119,11 +1149,12 @@ object Moves {
             listOf("Chi guida che si distrae per la ripresa.",
                 "Velocità alte su strade aperte: si fa solo in sicurezza e coi permessi."),
             35.0, extras = road,
-            crowd = { s -> listOf(car(68.25, lerp(90.0, -70.0, s), PI)) },
-            subject = { s -> car(LANE, lerp(-45.0, 55.0, s)) },
+            crowd = { s -> listOf(drive(lerp(90.0, -70.0, s), -LANE).let { (at, h) -> car(at, h + PI) }) },
+            subject = { s -> drive(lerp(-45.0, 55.0, s), LANE).let { (at, h) -> car(at, h) } },
             pose = { s ->
                 val y = lerp(-45.0, 55.0, s)
-                Pose.look(P3(LANE - 0.4, y - 9.5, 1.7), P3(LANE, y + 2.0, 0.9), 0.003 * sin(s * 640))
+                // anche chi insegue segue la curva
+                Pose.look(drive(y - 9.5, LANE - 0.4).first + P3(0.0, 0.0, 1.7), drive(y + 2.0, LANE).first + P3(0.0, 0.0, 0.9), 0.003 * sin(s * 640))
             }),
 
         // ---- verticali e aerei

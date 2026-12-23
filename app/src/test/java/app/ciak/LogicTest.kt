@@ -991,7 +991,7 @@ class LogicTest {
 
     @Test fun streets() {
         // un giro completo torna dove era, senza salti, e nell'altro senso si va al contrario
-        val loop = Loop(24.0, 24.5, 3.0)
+        val loop = Track((0 until 200).map { val a = it * Math.PI / 100; P3((20 + 3 * Math.sin(3 * a)) * Math.sin(a), (20 + 3 * Math.sin(3 * a)) * Math.cos(a)) }, closed = true)
         for (i in 0 until 1000) {
             val d = loop.length * i / 1000
             val (a, facing) = loop.at(d)
@@ -1001,17 +1001,42 @@ class LogicTest {
         }
         assertEquals(0.0, (loop.at(loop.length + 7).first - loop.at(7.0).first).length(), 0.01)
         assertEquals(0.0, (loop.at(-7.0).first - loop.at(7.0, back = true).first).length(), 0.01)
-        assertEquals(1.0, loop.distance(P3(23.0, 0.0)), 1e-9)
-        assertEquals(2.0, loop.distance(P3(26.0, 0.0)), 1e-9)
+        // la destra di chi gira in senso orario è verso il centro; quanto si è lontani, e dove si passa più vicino
+        assertTrue(loop.at(5.0, side = 2.0).first.length() < loop.at(5.0).first.length())
+        assertEquals(2.0, loop.distance(loop.at(5.0, side = 2.0).first), 0.02)
+        assertEquals(5.0, loop.near(loop.at(5.0, side = 2.0).first), 0.15)
+        val straight = Track(listOf(P3(0.0, 0.0), P3(0.0, 10.0)))
+        assertEquals(P3(1.0, 4.0), straight.at(4.0, side = 1.0).first)
+        assertEquals(12.0, straight.at(12.0).first.y, 1e-9)
         // case, alberi, cespugli e lampioni non stanno in mezzo alla strada, e le case non si toccano
-        val roads = Moves.world.filter { it.kind == Thing.Kind.ROAD }
+        val roads = Moves.world.mapNotNull { it.road }
+        // nessuna strada è dritta, e curva senza angoli; i difetti restano sull'asfalto
+        val driven = Moves.byId("chase-car")!!.extras.mapNotNull { it.road }
+        for (r in roads + driven) {
+            val turns = (0 until r.track.length.toInt()).map { r.track.at(it + 1.0).second - r.track.at(it.toDouble()).second }
+            assertTrue("${r.kind} ${turns.maxOf { abs(it) }}", turns.all { abs(Math.IEEEremainder(it, 2 * Math.PI)) < 0.45 })
+            val straight = r.track.at(0.0).first.let { a -> (r.track.at(r.track.length / 2).first - a).length() }
+            assertTrue(r.track.closed || straight < r.track.length / 2 - 0.05)
+            assertTrue(r.flaws.size > r.track.length / 6)
+            for (f in r.flaws) for (p in f.points) assertTrue("${f.kind}", r.track.distance(p) < r.width / 2 + 0.3)
+        }
+        // le auto delle riprese stanno nella loro corsia e guardano dove va la strada
+        for (move in listOf("chase-car", "car-mount")) for (i in 0..50) {
+            val car = Moves.byId(move)!!.subject(i / 50.0)
+            assertEquals(1.75, driven[0].track.distance(car.at), 0.02)
+            assertEquals(driven[0].track.at(driven[0].track.near(car.at)).second, car.facing, 0.01)
+        }
         val houses = Moves.world.filter { it.kind == Thing.Kind.HOUSE }
         fun half(t: Thing) = if (t.kind == Thing.Kind.HOUSE) t.width / 2 * minOf(1.0, t.house.deep) else 0.2
         for (t in Moves.world) if (t.kind in setOf(Thing.Kind.HOUSE, Thing.Kind.TREE, Thing.Kind.BUSH, Thing.Kind.POLE)) for (r in roads) {
-            val d = t.at - r.at
-            val along = abs(d.x * Math.sin(r.facing) + d.y * Math.cos(r.facing))
-            val across = abs(d.x * Math.cos(r.facing) - d.y * Math.sin(r.facing))
-            assertTrue("${t.kind} ${t.at} su ${r.at}", along > r.height / 2 + half(t) || across > r.width / 2 + half(t))
+            // le case neanche sul marciapiede
+            val room = if (r.kind == Road.Kind.STREET && t.kind == Thing.Kind.HOUSE) 1.9 else 0.0
+            assertTrue("${t.kind} ${t.at} ${r.kind} ${r.track.distance(t.at)}", r.track.distance(t.at) > r.width / 2 + half(t) + room)
+            // e nemmeno con un angolo
+            if (t.kind == Thing.Kind.HOUSE) for (x in listOf(-1.0, 0.0, 1.0)) for (y in listOf(-1.0, 1.0)) {
+                val corner = t.at + P3(cos(t.facing), -Math.sin(t.facing)) * (x * t.width / 2) + P3(Math.sin(t.facing), cos(t.facing)) * (y * t.width / 2 * t.house.deep)
+                assertTrue("angolo ${t.at} ${r.kind} ${r.track.distance(corner)}", r.track.distance(corner) > r.width / 2 + room)
+            }
         }
         for (a in houses) for (b in houses) if (a !== b) assertTrue("${a.at} ${b.at}", (a.at - b.at).length() > (a.width + b.width) / 2)
         // chi passa e le auto non vanno mai addosso alla camera, quando è bassa, né al soggetto

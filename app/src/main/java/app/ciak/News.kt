@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-23-7", "23 dicembre 2026", "Movimenti: strade vere, con le curve", listOf(
+            "Le strade del paese, la strada delle riprese in auto e i sentieri adesso curvano; case, alberi e lampioni le seguono.",
+            "Non sono più perfette: toppe, crepe, macchie, tombini, righe consumate, cordoli e bordi irregolari, con l'erba che invade il sentiero.",
+            "In «Car mount» e «Chase car» le auto seguono le curve.",
+            "Le strisce pedonali sono nel verso giusto."
+        )),
         Entry("2026-12-23-6", "23 dicembre 2026", "Movimenti: la camminata è più fluida", listOf(
             "Le persone camminano in modo più sciolto: il bacino e le spalle si muovono, le braccia dondolano, il tallone si alza e il piede si piega sulla punta.",
             "I piedi non scivolano più per terra, neanche quando partono e quando si fermano.",

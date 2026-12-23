@@ -148,8 +148,11 @@ sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo i
 (`Thing.House`: campagna, città, graticcio); i pezzi di una facciata dello stesso colore si disegnano insieme (`facade`),
 con meno dettagli da lontano. In fondo c'è il monumento (`Moves.monument`, un arco di trionfo), con la vista libera davanti
 (`open`). Attorno al prato c'è
-un giro di strade (`streets`, a strati: marciapiedi, asfalto, righe, strisce) con le case in fila, e nel prato un sentiero. Le
-auto (`Moves.traffic`) e i passanti (`Moves.passers`) girano su percorsi chiusi (`Loop`), col tempo della scena e non col
+un giro di strade con le case in fila, e nel prato un sentiero (`Roads.kt`). Una strada (`Road`) segue una linea curva misurata
+in metri (`Track`) e ha i suoi difetti (`flaws`: toppe, crepe, macchie, tombini, sempre negli stessi posti), i bordi irregolari
+(`band`) e le righe consumate; `Moves.bend` piega il paese: si progetta dritto, poi strade, case, lampioni e viali passano di
+lì, e in mezzo al prato non cambia niente. `MoveView.streets` le disegna a strati (marciapiedi, asfalto, difetti, righe, grana). Le
+auto (`Moves.traffic`) e i passanti (`Moves.passers`) girano su percorsi chiusi (`Track`), col tempo della scena e non col
 movimento, così nessuno compare o sparisce; il test `streets` controlla che non vadano addosso alla camera o al soggetto.
 **Giorno, Alba o Tramonto** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
 aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano,
@@ -187,7 +190,7 @@ in movimento, posto), e l'elenco si filtra con «Cosa riprendi» (`MovePrefs.sub
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
-Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) è un rettangolo per terra con le righe vicino alla camera.
+Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) ha dentro la sua `Road`.
 Le persone (`person`) camminano come quelle vere: il bacino gira, si inclina e sale e scende, le spalle vanno al
 contrario, il peso passa da un piede all'altro. La velocità vera (`People.Gaits`) decide se si cammina o si corre e quanto è
 ampio il passo; i passi fatti sono la strada divisa per quell'ampiezza, così i piedi non scivolano neanche alla partenza e

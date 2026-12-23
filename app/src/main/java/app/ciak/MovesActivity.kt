@@ -43,6 +43,7 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Le preferenze della sezione: col gimbal, a mano o col drone, e i movimenti «da provare». */
 object MovePrefs {
@@ -455,7 +456,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val PLAN = 0xFF111A27.toInt()
         private const val GAP = 10
         /** Più a destra di qui c'è solo la strada delle riprese in auto. */
-        private const val LANE_X = 66.0
         /** Quanto prima si aprono le immagini delle persone (millesimi). */
         private const val LOOK_AHEAD = 400L
 
@@ -500,6 +500,32 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                     r < 0.05 -> mix(c, 0xFFB8CF88.toInt(), 0.35)
                     r > 0.94 -> mix(c, 0xFF23421D.toInt(), 0.4)
                     else -> c
+                }
+            }.apply { setHasMipMap(true) }
+        }
+
+        /** L'asfalto da vicino: i sassolini, e zone più chiare o più scure dove è consumato. Trasparente: va sopra al colore. */
+        private val asphalt: Bitmap by lazy {
+            noise(256, 21, listOf(3 to 0.3, 7 to 0.25, 24 to 0.2, 64 to 0.25)) { v, r ->
+                val a = ((v - 0.5) * 95).toInt()
+                when {
+                    r < 0.06 -> 0x26F0EBDD
+                    r > 0.93 -> 0x2A000000
+                    a > 0 -> alpha(0xFFE9E4D8.toInt(), a.coerceAtMost(70))
+                    else -> alpha(0xFF000000.toInt(), (-a).coerceAtMost(80))
+                }
+            }.apply { setHasMipMap(true) }
+        }
+
+        /** La ghiaia: sassi chiari e scuri, e la terra che si vede fra l'uno e l'altro. */
+        private val gravel: Bitmap by lazy {
+            noise(256, 33, listOf(4 to 0.24, 11 to 0.16, 40 to 0.25, 90 to 0.35)) { v, r ->
+                val a = ((v - 0.5) * 200).toInt()
+                when {
+                    r < 0.08 -> 0x48FFF8E6
+                    r > 0.93 -> 0x40423521
+                    a > 0 -> alpha(0xFFFFF3D8.toInt(), a.coerceAtMost(60))
+                    else -> alpha(0xFF5B4A30.toInt(), (-a).coerceAtMost(64))
                 }
             }.apply { setHasMipMap(true) }
         }
@@ -608,11 +634,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** La focale adesso: cambia con lo zoom. */
     private var lens = move.mm
     /** Il prato due volte, a scale diverse, perché non si veda dove si ripete. */
-    private val lawns = List(2) {
-        BitmapShader(grass, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
-            // il prato lontano resta nitido senza sfarfallare; nei test (Robolectric) non c'è
-            if (Build.VERSION.SDK_INT >= 34 && Build.FINGERPRINT != "robolectric") maxAnisotropy = 8
-        }
+    private val lawns = List(2) { spread(grass) }
+    private val asphalts by lazy { spread(asphalt) }
+    private val gravels by lazy { spread(gravel) }
+    private fun spread(texture: Bitmap) = BitmapShader(texture, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+        // il terreno lontano resta nitido senza sfarfallare; nei test (Robolectric) non c'è
+        if (Build.VERSION.SDK_INT >= 34 && Build.FINGERPRINT != "robolectric") maxAnisotropy = 8
     }
     private val grainShader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     private val grainShift = java.util.Random()
@@ -850,14 +877,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.shader = LinearGradient(0f, horizon, 0f, far.coerceIn(horizon + 4f, horizon + hf * 0.5f), alpha(light.groundFar, 0xE0), alpha(light.groundFar, 0), Shader.TileMode.CLAMP)
         canvas.drawRect(-big, horizon, wf + big, hf + big, paint)
         paint.shader = null
-        if (full) for (t in Moves.ground) if (!t.patch) tuft(canvas, pose, t, f, w, h)
 
         target = move.subject(s)
         // chi passa e le auto vanno per conto loro, col tempo vero: non dipendono dal movimento (nelle miniature niente passanti)
         val passers = if (full) Moves.passers(move, clock) else emptyList()
         gaits = walkers.at(s) + passers
         val all = move.things(s) + passers.map { it.first } + Moves.traffic(move, clock)
-        streets(canvas, pose, all.filter { it.kind == Thing.Kind.ROAD }, w, h)
+        streets(canvas, pose, all.mapNotNull { it.road }, w, h)
+        // i ciuffi dopo le strade: quelli sul bordo del sentiero lo coprono un po'
+        if (full) for (t in tufts) tuft(canvas, pose, t, f, w, h)
         for (t in all) if (t.kind == Thing.Kind.MONUMENT) piazza(canvas, pose, t, w, h)
         // le cose solide si vedono anche col centro dietro la camera (l'auto su cui è montata)
         val things = all
@@ -959,45 +987,59 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.drawLine(x, y, x + size * 0.4f + bend * 0.85f, y - size * 0.85f, stroke)
     }
 
+    /** I ciuffi d'erba di questo movimento: non in mezzo ai suoi sentieri. */
+    private val tufts by lazy {
+        val roads = move.extras.mapNotNull { it.road }
+        Moves.ground.filter { t -> !t.patch && roads.none { it.track.distance(t.at) < it.width / 2 - 0.15 } }
+    }
+
     /**
-     * Il prato vero: la texture stesa per terra con la prospettiva giusta. Quattro punti del terreno davanti alla camera
-     * e dove cadono sull'immagine bastano per la trasformazione di tutto il piano.
+     * Il prato vero: la texture stesa per terra con la prospettiva giusta.
      */
     private fun lawn(canvas: Canvas, pose: Pose, w: Double, h: Double, big: Float, horizon: Float) {
-        val ahead = P3(sin(pose.yaw), cos(pose.yaw))
-        val side = P3(cos(pose.yaw), -sin(pose.yaw))
-        val foot = P3(pose.at.x, pose.at.y)
         for ((i, layer) in listOf(Triple(7.0, 0.0, 255), Triple(23.0, 0.7, 80)).withIndex()) {
             val (tile, turn, opacity) = layer
-            val px = 256 / tile
-            fun u(p: P3) = p.x * cos(turn) - p.y * sin(turn)
-            fun v(p: P3) = p.x * sin(turn) + p.y * cos(turn)
-            // l'origine sull'angolo di una piastrella: i numeri restano piccoli e la texture non salta
-            val u0 = Math.floor(u(foot) / tile) * tile
-            val v0 = Math.floor(v(foot) / tile) * tile
-            var ok = false
-            for ((near, far) in listOf(4.0 to 24.0, 30.0 to 120.0)) {
-                ok = true
-                listOf(P3(near, -near), P3(near, near), P3(far, far * 0.5), P3(far, -far * 0.5)).forEachIndexed { k, d ->
-                    val g = foot + ahead * d.x + side * d.y
-                    val p = Sight.project(pose, g, lens, w, h)
-                    if (p == null) ok = false else {
-                        src[k * 2] = ((u(g) - u0) * px).toFloat()
-                        src[k * 2 + 1] = ((v(g) - v0) * px).toFloat()
-                        dst[k * 2] = p[0].toFloat()
-                        dst[k * 2 + 1] = p[1].toFloat()
-                    }
-                }
-                if (ok) break
-            }
-            if (!ok || !matrix.setPolyToPoly(src, 0, dst, 0, 4)) return
-            lawns[i].setLocalMatrix(matrix)
+            if (!lay(lawns[i], pose, tile, turn, w, h)) return
             paint.shader = lawns[i]
             paint.color = 0xFF000000.toInt()
             paint.alpha = opacity
             paint.isFilterBitmap = true
             canvas.drawRect(-big, horizon + 0.5f, w.toFloat() + big, h.toFloat() + big, paint)
         }
+    }
+
+    /**
+     * Stende per terra una texture che si ripete ogni [tile] metri, girata di [turn]. Quattro punti del terreno davanti alla
+     * camera e dove cadono sull'immagine bastano per la trasformazione di tutto il piano; false se la camera guarda altrove.
+     */
+    private fun lay(texture: BitmapShader, pose: Pose, tile: Double, turn: Double, w: Double, h: Double): Boolean {
+        val ahead = P3(sin(pose.yaw), cos(pose.yaw))
+        val side = P3(cos(pose.yaw), -sin(pose.yaw))
+        val foot = P3(pose.at.x, pose.at.y)
+        val px = 256 / tile
+        fun u(p: P3) = p.x * cos(turn) - p.y * sin(turn)
+        fun v(p: P3) = p.x * sin(turn) + p.y * cos(turn)
+        // l'origine sull'angolo di una piastrella: i numeri restano piccoli e la texture non salta
+        val u0 = Math.floor(u(foot) / tile) * tile
+        val v0 = Math.floor(v(foot) / tile) * tile
+        var ok = false
+        for ((near, far) in listOf(4.0 to 24.0, 30.0 to 120.0)) {
+            ok = true
+            listOf(P3(near, -near), P3(near, near), P3(far, far * 0.5), P3(far, -far * 0.5)).forEachIndexed { k, d ->
+                val g = foot + ahead * d.x + side * d.y
+                val p = Sight.project(pose, g, lens, w, h)
+                if (p == null) ok = false else {
+                    src[k * 2] = ((u(g) - u0) * px).toFloat()
+                    src[k * 2 + 1] = ((v(g) - v0) * px).toFloat()
+                    dst[k * 2] = p[0].toFloat()
+                    dst[k * 2 + 1] = p[1].toFloat()
+                }
+            }
+            if (ok) break
+        }
+        if (!ok || !matrix.setPolyToPoly(src, 0, dst, 0, 4)) return false
+        texture.setLocalMatrix(matrix)
+        return true
     }
 
     /** Un poligono della scena nel [target]: tagliato dove passa dietro l'obiettivo, poi proiettato; false se non resta niente. */
@@ -1687,48 +1729,216 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     }
 
     /**
-     * Le strade per terra, a strati perché agli incroci si uniscano: i marciapiedi, l'asfalto (o la ghiaia dei sentieri), poi
-     * le righe, che agli incroci si interrompono, e le strisce pedonali.
+     * I punti per terra di un contorno, x e y uno dopo l'altro, visti dalla camera e aggiunti al [target]: come [polygon], ma
+     * senza creare niente, perché una strada curva ne ha centinaia. Quelli che cadono quasi insieme, lontano, si saltano.
      */
-    private fun streets(canvas: Canvas, pose: Pose, roads: List<Thing>, w: Double, h: Double) {
-        fun strip(t: Thing, a: Double, color: Int) {
-            val b = Basis(t.at, t.facing)
-            val d = t.height / 2 + a - t.width / 2
-            face.reset()
-            if (!polygon(face, pose, listOf(b.p(-a, -d, 0.005), b.p(a, -d, 0.005), b.p(a, d, 0.005), b.p(-a, d, 0.005)), w, h)) return
-            haze = min(0.6, Sight.haze(max(0.0, (pose.at - t.at).length() - t.height / 2) * light.mist))
-            paint.color = tint(color)
-            canvas.drawPath(face, paint)
-        }
-        val (paths, streets) = roads.partition { it.width < Moves.PATH }
-        for (t in paths) strip(t, t.width / 2 + 0.12, 0xFF8F9A6C.toInt())
-        for (t in paths) strip(t, t.width / 2, 0xFFC2B18E.toInt())
-        // quella delle riprese in auto è di campagna: senza marciapiedi
-        val town = streets.filter { it.at.x < LANE_X }
-        for (t in town) strip(t, t.width / 2 + 2.0, 0xFF8E8A82.toInt())
-        for (t in town) strip(t, t.width / 2 + 1.88, 0xFFB9B4A9.toInt())
-        for (t in streets) strip(t, t.width / 2, 0xFF4B4E54.toInt())
-        for (t in streets) {
-            val b = Basis(t.at, t.facing)
-            val end = t.height / 2 - if (t in town) t.width * 1.5 else 0.0
-            val here = (pose.at - t.at).dot(b.front)
-            // di lato si vede solo il pezzo più vicino
-            val off = abs((pose.at - t.at).dot(b.side))
-            haze = Sight.haze(off * light.mist)
-            var v = Math.floor((here - 45) / 6) * 6
-            while (v < min(end, here + 90)) {
-                val from = max(v, -end)
-                val to = min(v + 3, end)
-                if (to > from) panel(canvas, pose, { x: Double, z: Double -> b.p(x, z, 0.01) }, -0.07, 0.07, from, to, 0xFFE9E4D2.toInt(), w, h)
-                v += 6
+    private inner class Tracer(pose: Pose, w: Double, h: Double) {
+        private val at = pose.at
+        private val right = pose.right
+        private val up = pose.up
+        private val ahead = pose.forward
+        private val f = Sight.focal(lens, w)
+        private val cx = w / 2
+        private val cy = h / 2
+        private val near = Sight.NEAR * 2
+        private var count = 0
+        private var lastX = 0f
+        private var lastY = 0f
+        private var px = 0.0
+        private var py = 0.0
+        private var pz = 0.0
+
+        private fun put(target: Path, x: Double, y: Double, z: Double) {
+            val sx = (cx + f * x / z).toFloat()
+            val sy = (cy - f * y / z).toFloat()
+            if (count == 0) target.moveTo(sx, sy) else {
+                if (abs(sx - lastX) + abs(sy - lastY) < 0.8f) return
+                target.lineTo(sx, sy)
             }
-            val a = t.width / 2
-            for (x in listOf(-a + 0.25, a - 0.25)) panel(canvas, pose, { u: Double, z: Double -> b.p(u, z, 0.01) }, x - 0.06, x + 0.06,
-                max(-end, here - 60), min(end, here + 120), 0xFFE9E4D2.toInt(), w, h)
-            // le strisce davanti al monumento e dalla parte opposta
-            if (t in town && t.at.x == 0.0 && off < 70) for (i in -4..4) panel(canvas, pose, { u: Double, z: Double -> b.p(z, u, 0.012) },
-                i * 0.95 - 0.26, i * 0.95 + 0.26, -a + 0.35, a - 0.35, 0xFFEDEAE0.toInt(), w, h)
+            lastX = sx
+            lastY = sy
+            count++
         }
+
+        private fun point(target: Path, x: Double, y: Double, first: Boolean) {
+            val dx = x - at.x
+            val dy = y - at.y
+            val lx = dx * right.x + dy * right.y - at.z * right.z
+            val ly = dx * up.x + dy * up.y - at.z * up.z
+            val lz = dx * ahead.x + dy * ahead.y - at.z * ahead.z
+            if (!first && (lz >= near) != (pz >= near)) {
+                val t = (near - pz) / (lz - pz)
+                put(target, px + (lx - px) * t, py + (ly - py) * t, near)
+            }
+            if (lz >= near) put(target, lx, ly, lz)
+            px = lx
+            py = ly
+            pz = lz
+        }
+
+        fun ring(target: Path, xy: DoubleArray) {
+            count = 0
+            for (i in 0 until xy.size / 2) point(target, xy[i * 2], xy[i * 2 + 1], i == 0)
+            point(target, xy[0], xy[1], false)
+            if (count > 0) target.close()
+        }
+
+        /** Una fascia: chiusa sono due giri, quello di fuori e quello di dentro; se no un contorno solo. */
+        fun band(target: Path, b: Road.Band, closed: Boolean) {
+            if (closed) {
+                ring(target, b.left)
+                ring(target, b.right)
+                return
+            }
+            count = 0
+            for (i in 0 until b.left.size / 2) point(target, b.left[i * 2], b.left[i * 2 + 1], i == 0)
+            for (i in b.right.size / 2 - 1 downTo 0) point(target, b.right[i * 2], b.right[i * 2 + 1], false)
+            point(target, b.left[0], b.left[1], false)
+            if (count > 0) target.close()
+        }
+    }
+    private val bands = Path().apply { fillType = Path.FillType.EVEN_ODD }
+
+    /**
+     * Le strade per terra, a strati perché agli incroci si uniscano: i marciapiedi col cordolo, l'asfalto (o la ghiaia dei
+     * sentieri), le toppe, le righe consumate e le strisce, le crepe e i tombini, e sopra tutto la grana dell'asfalto.
+     */
+    private fun streets(canvas: Canvas, pose: Pose, roads: List<Road>, w: Double, h: Double) {
+        val tracer = Tracer(pose, w, h)
+        fun band(road: Road, from: Double, to: Double, rough: Double, color: Int) {
+            bands.reset()
+            tracer.band(bands, road.band(from, to, rough), road.track.closed)
+            paint.color = color
+            canvas.drawPath(bands, paint)
+        }
+        fun both(road: Road, a: Double, rough: Double, color: Int) {
+            haze = hazeOf(road, pose)
+            band(road, -a, a, rough, tint(color))
+        }
+        /** La grana sopra una strada: da vicino si vedono i sassolini. */
+        fun grit(road: Road, a: Double, rough: Double, texture: BitmapShader) {
+            bands.reset()
+            tracer.band(bands, road.band(-a, a, rough), road.track.closed)
+            paint.shader = texture
+            paint.color = 0xFF000000.toInt()
+            paint.isFilterBitmap = true
+            canvas.drawPath(bands, paint)
+            paint.shader = null
+        }
+        val (paths, streets) = roads.partition { it.kind == Road.Kind.PATH }
+        for (r in paths) both(r, r.width / 2 + 0.16, 0.22, 0xFF8C9460.toInt())
+        for (r in paths) both(r, r.width / 2, 0.16, 0xFFBDAB87.toInt())
+        // in mezzo, dove si cammina, la ghiaia è più battuta e chiara
+        if (full) for (r in paths) band(r, -0.55, 0.5, 0.3, 0x2CFFF6DE)
+        if (full) for (r in paths) flaws(canvas, pose, r, tracer, w, h)
+        if (full && paths.isNotEmpty() && lay(gravels, pose, 2.6, 0.3, w, h)) for (r in paths) grit(r, r.width / 2, 0.16, gravels)
+
+        val town = streets.filter { it.kind == Road.Kind.STREET }
+        for (r in streets - town.toSet()) both(r, r.width / 2 + 0.42, 0.24, 0xFF8A8A5E.toInt())
+        for (r in town) both(r, r.width / 2 + 2.0, 0.0, 0xFF8E8A82.toInt())
+        for (r in town) both(r, r.width / 2 + 1.88, 0.0, 0xFFB3AEA3.toInt())
+        if (full) for (r in town) slabs(canvas, pose, r, w, h)
+        for (r in town) both(r, r.width / 2 + 0.17, 0.0, 0xFFCBC7BC.toInt())
+        for (r in streets) both(r, r.width / 2, if (r.kind == Road.Kind.COUNTRY) 0.11 else 0.0, 0xFF62646A.toInt())
+        if (full) for (r in streets) {
+            // dove passano le ruote l'asfalto è più scuro e liscio
+            val lane = r.width / 4
+            for (x in listOf(-lane - 0.75, -lane + 0.75, lane - 0.75, lane + 0.75)) band(r, x - 0.24, x + 0.24, 0.05, 0x1A101216)
+            flaws(canvas, pose, r, tracer, w, h)
+        }
+        for (r in streets) marks(canvas, pose, r, tracer, w, h)
+        if (full && streets.isNotEmpty() && lay(asphalts, pose, 5.0, 0.4, w, h)) for (r in streets) grit(r, r.width / 2, if (r.kind == Road.Kind.COUNTRY) 0.11 else 0.0, asphalts)
+    }
+
+    private val middles = HashMap<Road, DoubleArray>()
+
+    /** Quanto si perde una strada nella foschia: conta il suo punto più vicino. */
+    private fun hazeOf(road: Road, pose: Pose): Double {
+        val xy = middles.getOrPut(road) { road.band(0.0, 0.0).left }
+        var least = Double.MAX_VALUE
+        for (i in 0 until xy.size / 2 step 6) least = min(least, hypot(xy[i * 2] - pose.at.x, xy[i * 2 + 1] - pose.at.y))
+        return min(0.6, Sight.haze(least * light.mist))
+    }
+
+    /** Le toppe, le crepe, le macchie, i tombini: quelli vicini, che svaniscono piano con la distanza. */
+    private fun flaws(canvas: Canvas, pose: Pose, road: Road, tracer: Tracer, w: Double, h: Double) {
+        val f = Sight.focal(lens, w)
+        for (flaw in road.flaws) {
+            val away = (flaw.at - pose.at).length()
+            if (away > 60) continue
+            val z = Sight.local(pose, flaw.at).z
+            if (z < -4) continue
+            val shown = ((60 - away) / 25).coerceIn(0.0, 1.0)
+            haze = Sight.haze(away * light.mist)
+            fun see(c: Int, a: Int) = alpha(tint(c), (a * shown).toInt())
+            if (flaw.kind == Road.Flaw.Type.CRACK) {
+                stroke.strokeWidth = (0.022 * f / max(z, 1.0)).toFloat().coerceIn(0.7f, 7f)
+                stroke.color = see(0xFF26282B.toInt(), if (0.022 * f / max(z, 1.0) < 0.7) 110 else 200)
+                for (i in 1 until flaw.points.size) line(canvas, pose, flaw.points[i - 1], flaw.points[i], w, h)
+                continue
+            }
+            face.rewind()
+            if (!polygon(face, pose, flaw.points, w, h)) continue
+            paint.color = when (flaw.kind) {
+                Road.Flaw.Type.PATCH -> if (flaw.tone < 0.7) see(0xFF393C41.toInt(), 215) else see(0xFF686A6C.toInt(), 170)
+                Road.Flaw.Type.STAIN -> if (road.kind == Road.Kind.PATH) see(if (flaw.tone < 0.6) 0xFF7D6A48.toInt() else 0xFFE2D4B2.toInt(), 62) else see(0xFF17191C.toInt(), 30 + (flaw.tone * 45).toInt())
+                else -> see(0xFF34363A.toInt(), 255)
+            }
+            canvas.drawPath(face, paint)
+            if (flaw.kind == Road.Flaw.Type.STAIN) continue
+            // il bordo: il catrame attorno alla toppa, la ghiera di ferro del tombino
+            stroke.strokeWidth = (0.04 * f / max(z, 1.0)).toFloat().coerceIn(0.6f, 8f)
+            stroke.color = if (flaw.kind == Road.Flaw.Type.PATCH) see(0xFF222427.toInt(), 170) else see(0xFF7F7C76.toInt(), 230)
+            canvas.drawPath(face, stroke)
+            if (flaw.kind == Road.Flaw.Type.DRAIN && away < 25) for (i in 1..4) {
+                val (a, b, c, d) = flaw.points
+                line(canvas, pose, a + (d - a) * (i / 5.0), b + (c - b) * (i / 5.0), w, h)
+            }
+        }
+    }
+
+    /** Le fughe fra le lastre dei marciapiedi, solo da vicino. */
+    private fun slabs(canvas: Canvas, pose: Pose, road: Road, w: Double, h: Double) {
+        val here = road.track.near(pose.at)
+        val foot = road.track.at(here).first
+        val room = 32 * 32 - (foot - pose.at).let { it.dot(it) }
+        if (room <= 0) return
+        val a = road.width / 2
+        haze = 0.0
+        stroke.strokeWidth = 1f
+        stroke.color = 0x40524E46
+        val reach = sqrt(room)
+        var d = Math.ceil((here - reach) / 1.5) * 1.5
+        while (d < here + reach) {
+            if (road.track.closed || d in 0.0..road.track.length) for (side in listOf(-1.0, 1.0))
+                line(canvas, pose, road.track.at(d, side = side * (a + 0.17)).first, road.track.at(d, side = side * (a + 1.88)).first, w, h)
+            d += 1.5
+        }
+    }
+
+    /** Le righe dipinte: il tratteggio in mezzo, in campagna quelle ai bordi, e le strisce pedonali. */
+    private fun marks(canvas: Canvas, pose: Pose, road: Road, tracer: Tracer, w: Double, h: Double) {
+        val track = road.track
+        haze = hazeOf(road, pose)
+        paint.color = tint(0xFFDDD8C8.toInt())
+        if (road.kind == Road.Kind.COUNTRY) for (x in listOf(-road.width / 2 + 0.28, road.width / 2 - 0.28)) {
+            bands.reset()
+            tracer.band(bands, road.band(x - 0.06, x + 0.06, 0.02), track.closed)
+            canvas.drawPath(bands, paint)
+        }
+        fun quad(target: Path, from: Double, to: Double, a: Double, b: Double) {
+            val mid = (from + to) / 2
+            polygon(target, pose, listOf(track.at(from, side = a).first, track.at(mid, side = a).first, track.at(to, side = a).first,
+                track.at(to, side = b).first, track.at(mid, side = b).first, track.at(from, side = b).first), w, h)
+        }
+        face.rewind()
+        for (dash in road.lines) {
+            val p = track.at(dash.start).first
+            if (abs(p.x - pose.at.x) + abs(p.y - pose.at.y) < 130) quad(face, dash.start, dash.endInclusive, -0.07, 0.07)
+        }
+        // le strisce: lunghe come vanno le auto, una accanto all'altra da un marciapiede all'altro
+        for (d in road.crossings) for (i in -3..3) quad(face, d - 1.9, d + 1.9, i * 0.9 - 0.24, i * 0.9 + 0.24)
+        canvas.drawPath(face, paint)
     }
 
     /** Una colonna di pietra, con la base e il capitello. */
@@ -2073,10 +2283,19 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         while (gy < maxY) { canvas.drawLine(r.left, sy(gy), r.right, sy(gy), stroke); gy += 1.0 }
 
         val m = k.toFloat()
-        for (t in Moves.world + move.extras) {
-            // una strada passa di qui anche se il suo centro è lontano
-            val half = if (t.kind == Thing.Kind.ROAD) t.height / 2 else 0.0
-            if (t.at.x < minX - 3 - half || t.at.x > maxX + 3 + half || t.at.y < minY - 3 - half || t.at.y > maxY + 3 + half) continue
+        val things = Moves.world + move.extras
+        for (t in things) t.road?.let { road ->
+            // la linea in mezzo, larga come la strada: il ritaglio toglie quello che sta fuori
+            val xy = road.band(0.0, 0.0).left
+            path.rewind()
+            for (i in 0 until xy.size / 2) if (i == 0) path.moveTo(sx(xy[0]), sy(xy[1])) else path.lineTo(sx(xy[i * 2]), sy(xy[i * 2 + 1]))
+            if (road.track.closed) path.close()
+            stroke.color = if (road.kind == Road.Kind.PATH) 0x40C2B18E else 0xFF3A3E46.toInt()
+            stroke.strokeWidth = (road.width * k).toFloat()
+            canvas.drawPath(path, stroke)
+        }
+        for (t in things) {
+            if (t.kind == Thing.Kind.ROAD || t.at.x < minX - 3 || t.at.x > maxX + 3 || t.at.y < minY - 3 || t.at.y > maxY + 3) continue
             val x = sx(t.at.x)
             val y = sy(t.at.y)
             val radius = (t.width / 2).toFloat() * m
@@ -2084,13 +2303,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Thing.Kind.TREE -> { paint.color = 0xCC2C6E49.toInt(); canvas.drawCircle(x, y, radius, paint) }
                 Thing.Kind.BUSH, Thing.Kind.PLANT -> { paint.color = 0xCC3E7A45.toInt(); canvas.drawCircle(x, y, max(radius, dp(3f)), paint) }
                 Thing.Kind.COLUMN -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawRect(x - radius, y - radius, x + radius, y + radius, paint) }
-                Thing.Kind.WALL, Thing.Kind.ROAD, Thing.Kind.CAR -> {
+                Thing.Kind.WALL, Thing.Kind.CAR -> {
                     // lungo il suo lato, girato secondo facing
-                    val along = if (t.kind == Thing.Kind.ROAD) P3(sin(t.facing), cos(t.facing)) * (t.height / 2) else P3(cos(t.facing), -sin(t.facing)) * (t.width / 2)
+                    val along = P3(cos(t.facing), -sin(t.facing)) * (t.width / 2)
                     val car = t.kind == Thing.Kind.CAR
-                    stroke.color = when (t.kind) { Thing.Kind.ROAD -> 0xFF3A3E46.toInt(); Thing.Kind.CAR -> 0xFF8A93A3.toInt(); else -> 0xFFA0644A.toInt() }
-                    if (t.kind == Thing.Kind.ROAD && t.width < Moves.PATH) stroke.color = 0x40C2B18E
-                    stroke.strokeWidth = if (t.kind == Thing.Kind.ROAD) (t.width * k).toFloat() else dp(6f)
+                    stroke.color = if (car) 0xFF8A93A3.toInt() else 0xFFA0644A.toInt()
+                    stroke.strokeWidth = dp(6f)
                     val tip = if (car) P3(sin(t.facing), cos(t.facing)) * 2.1 else along
                     canvas.drawLine(sx(t.at.x - tip.x), sy(t.at.y - tip.y), sx(t.at.x + tip.x), sy(t.at.y + tip.y), stroke)
                 }
