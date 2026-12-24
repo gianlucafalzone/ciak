@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-24-2", "24 dicembre 2026", "Movimenti: Vortex dritto e un Iperlapse vero", listOf(
+            "Nel Vortex la persona adesso parte dritta: guardando molto in su era disegnata storta.",
+            "L'Iperlapse è fatto di 72 foto, una dopo l'altra: a ognuna ti avvicini di un passo e il monumento resta esattamente al centro.",
+            "Fra una foto e l'altra nuvole, passanti e auto saltano avanti, come negli iperlapse veri. Sotto il disegno c'è il numero della foto."
+        )),
         Entry("2026-12-24-1", "24 dicembre 2026", "Guida al drone rifatta, col tuo DJI RC 2", listOf(
             "Vedi il DJI RC 2 com'è davvero, con le mani: quale dito muovere, dove e quando. Nel suo schermo c'è quello che vede il drone in quel momento.",
             "«La prima ripresa»: dall'accensione all'atterraggio, un passo alla volta, col tasto da premere acceso.",

@@ -680,6 +680,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private var now = SystemClock.uptimeMillis()
     /** I secondi della scena, per il vento e il tremolio: fermando il disegno si ferma anche lei, senza salti. */
     private var clock = 0.0
+    /** [time] del disegno che si sta facendo. */
+    private var air = 0.0
     fun progress(): Double = follow?.progress() ?: held ?: move.clock.progress(cycle())
 
     /** Un'immagine di una persona è pronta: si ridisegna, anche fermi. */
@@ -779,7 +781,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
      */
     private fun shaken(s: Double): Pose {
         val pose = move.pose(s)
-        if (move.flown) return pose
+        // l'iperlapse è fatto di foto ferme: niente tremolio e niente passi
+        if (move.flown || move.photos > 0) return pose
         // quanto si sta camminando: sale alla partenza e scende all'arrivo; un drone o un'auto non fanno passi
         val a = (s - 0.004).coerceAtLeast(0.0)
         val b = (s + 0.004).coerceAtMost(1.0)
@@ -793,10 +796,13 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             pose.roll + 0.0055 * wave(3.1, 7.3, 2.9))
     }
 
+    /** L'ora delle cose che si muovono da sole: nell'iperlapse va a scatti, foto per foto. */
+    private fun time(s: Double) = if (move.photos > 0) Moves.photo(s, move.photos) * Moves.PHOTO_GAP else clock
+
     private fun ease(t: Double) = t.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
 
     /** Il vento in un punto, da -1 a 1: raffiche che attraversano la scena, così le cose vicine si piegano una dopo l'altra. */
-    private fun wind(at: P3) = (0.65 * sin(clock * 1.3 - at.x * 0.45 - at.y * 0.3) + 0.35 * sin(clock * 2.9 - at.x * 1.1 + at.y * 0.7)).toFloat()
+    private fun wind(at: P3) = (0.65 * sin(air * 1.3 - at.x * 0.45 - at.y * 0.3) + 0.35 * sin(air * 2.9 - at.x * 1.1 + at.y * 0.7)).toFloat()
 
     // ---- quello che vede la Sony
 
@@ -850,7 +856,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         paint.shader = null
         if (full && show == Show.BOTH) {
-            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}", dp(10f), dp(10f), dark = true)
+            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}" + if (move.photos > 0) " · foto ${max(1, Moves.photo(s, move.photos))}/${move.photos}" else "", dp(10f), dp(10f), dark = true)
             paint.color = 0x66000000
             canvas.drawRect(0f, h.toFloat() - dp(3f), w.toFloat(), h.toFloat(), paint)
             paint.color = CAMERA
@@ -903,9 +909,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
         target = move.subject(s)
         // chi passa e le auto vanno per conto loro, col tempo vero: non dipendono dal movimento (nelle miniature niente passanti)
-        val passers = if (full) Moves.passers(move, clock) else emptyList()
+        air = time(s)
+        val passers = if (full) Moves.passers(move, air) else emptyList()
         gaits = walkers.at(s) + passers
-        val all = move.things(s) + passers.map { it.first } + Moves.traffic(move, clock)
+        val all = move.things(s) + passers.map { it.first } + Moves.traffic(move, air)
         streets(canvas, pose, all.mapNotNull { it.road }, w, h)
         // i ciuffi dopo le strade: quelli sul bordo del sentiero lo coprono un po'
         if (full) for (t in tufts) tuft(canvas, pose, t, f, w, h)
@@ -1587,7 +1594,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.translate(center[0].toFloat(), center[1].toFloat())
             canvas.rotate(turn.toFloat())
             canvas.translate(0f, high.toFloat())
-            canvas.skew(-wind(t.at) * 0.022f + 0.006f * sin(clock * 2.3 + t.at.x * 3).toFloat(), 0f)
+            canvas.skew(-wind(t.at) * 0.022f + 0.006f * sin(air * 2.3 + t.at.x * 3).toFloat(), 0f)
             canvas.translate(0f, -high.toFloat())
             leaves(canvas, Trees.crown(kind) { Sprites.ready?.invoke() }, across, high, light.sun.dot(pose.forward))
             canvas.restore()
@@ -1988,7 +1995,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             else -> {}
         }
         // le nuvole scorrono piano
-        val at = if (t.kind == Thing.Kind.CLOUD) t.at + P3(70 * sin(clock / 22 + t.at.y), 0.0) else t.at
+        val at = if (t.kind == Thing.Kind.CLOUD) t.at + P3(70 * sin(air / 22 + t.at.y), 0.0) else t.at
         val base = Sight.project(pose, at, lens, w, h) ?: return
         val top = Sight.project(pose, at + P3(0.0, 0.0, t.height), lens, w, h) ?: return
         val k = (Sight.focal(lens, w) / depth).toFloat()
@@ -2105,7 +2112,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             look(pose, t, gaits[t], size)?.let { Sprites.load(context, it.sprite.file, it.half) }
         }
         // i passanti in campo, con la posa che avranno
-        if (full && passing) for ((t, gait) in Moves.passers(move, clock + LOOK_AHEAD / 1000.0)) {
+        if (full && passing) for ((t, gait) in Moves.passers(move, if (move.photos > 0) time(s) else clock + LOOK_AHEAD / 1000.0)) {
             if (sizeOf(pose, t, move.mmAt(s), width.toDouble()) == null || !inView(pose, t, width.toDouble())) continue
             People.passer(Sprites.passers(context).getOrNull(t.tone - 1) ?: continue, pose.at, t, gait)?.let { Sprites.load(context, it.file) }
         }
@@ -2224,6 +2231,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val screen = Sight.project(pose, world, lens, w, h) ?: return null
             dst[2 * i] = screen[0].toFloat()
             dst[2 * i + 1] = screen[1].toFloat()
+        }
+        if (s.el < 80) {
+            val middle = Sight.project(pose, t.at + P3(0.0, 0.0, center * k), lens, w, h) ?: return null
+            val side = People.level(dst[0] to dst[1], dst[2] to dst[3], dst[4] to dst[5], middle[0].toFloat() to middle[1].toFloat())
+            dst[4] = side.first
+            dst[5] = side.second
         }
         fun area(q: FloatArray) = (q[2] - q[0]) * (q[5] - q[1]) - (q[4] - q[0]) * (q[3] - q[1])
         val a = area(src)

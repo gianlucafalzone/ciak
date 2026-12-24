@@ -201,6 +201,8 @@ class Move(
     val extras: List<Thing> = emptyList(),
     val crowd: (Double) -> List<Thing> = { emptyList() },
     val clock: Clock = Clock(),
+    /** Fatto di foto scattate una per volta (l'iperlapse): quante sono; 0 per un video normale. */
+    val photos: Int = 0,
     /** Un volo della guida al drone ([Flown]): la camera è quella del drone. */
     val flown: Boolean = false,
     val subject: (Double) -> Thing,
@@ -388,6 +390,16 @@ object Moves {
     }
     private val crossings = HashMap<String, Boolean>()
 
+    /** Quante foto fa l'iperlapse, e quanti secondi di quello che si muove passano fra una e l'altra. */
+    private const val PHOTOS = 72
+    const val PHOTO_GAP = 0.5
+
+    /** Quale foto si vede a [s] del movimento, da 0 a [photos]: fra una e l'altra non si muove niente. */
+    fun photo(s: Double, photos: Int = PHOTOS) = (s.coerceIn(0.0, 1.0) * photos + 1e-6).toInt()
+
+    /** Il punto del movimento dove è stata scattata la foto che si vede a [s]. */
+    private fun shot(s: Double) = photo(s).toDouble() / PHOTOS
+
     /** Le riprese dove il tempo corre. */
     private val HOURS = setOf("hyperlapse", "volo-hyper")
 
@@ -461,6 +473,11 @@ object Moves {
     private val avenue = (-3..5).flatMap { listOf(it * 3.0 to -2.6, it * 3.0 + 1.5 to 2.6) }.map { (y, x) -> tree(x + lane(y), y, 5.0, 1.9, Thing.Tree.CYPRESS) }
         .filter { footpath.distance(it.at) > 1.6 } +
         road(Track((-48..80).map { P3(lane(it / 4.0), it / 4.0) }.let { all -> all.take(1 + all.indices.first { all[it].y > 5 && footpath.distance(all[it]) < 0.4 }) }), 2.6, Road.Kind.PATH, 5)
+    /** Il viale dell'iperlapse: dritto fino al monumento, coi cipressi ai due lati tutti alla stessa distanza. */
+    private val boulevard by lazy {
+        (-2..3).flatMap { k -> listOf(-4.0, 4.0).map { x -> tree(x, k * 6.0 - 1, 5.0, 1.9, Thing.Tree.CYPRESS) } }
+            .filter { footpath.distance(it.at) > 1.6 } + road(Track((-72..78).map { P3(0.0, it / 4.0) }), 2.6, Road.Kind.PATH, 5)
+    }
     private const val DUTCH = 0.35
 
     /** Un'auto che va verso [facing]. */
@@ -1483,15 +1500,14 @@ object Moves {
                 "Per il time-lapse da fermo la A7 IV ha la funzione di scatto a intervalli."),
             listOf("Il punto di riferimento che si sposta: tutto balla.",
                 "Esposizione automatica: l'immagine sfarfalla."),
-            24.0, english = "hyperlapse", aperture = 8.0, extras = avenue,
+            24.0, english = "hyperlapse", aperture = 8.0, extras = boulevard, photos = PHOTOS,
+            clock = Clock(8000L, 0.08, 0.92, even = true),
             crowd = { s ->
-                (0 until 8).map { k ->
-                    val dir = if (k % 2 == 0) 1.0 else -1.0
-                    Thing(Thing.Kind.PERSON, P3(dir * lerp(-2.2, 2.2, (s * 3 + k * 0.37) % 1.0), 9.0 + k), 1.7, 0.5, dir * PI / 2, walking = true)
-                } + (0 until 3).map { k -> Thing(Thing.Kind.CLOUD, P3(lerp(-620.0, 620.0, (s * 1.5 + k / 3.0) % 1.0), 440.0, 100.0 + k * 25), 90.0, 250.0, tone = k) }
+                (0 until 3).map { k -> Thing(Thing.Kind.CLOUD, P3(lerp(-620.0, 620.0, (shot(s) * 1.5 + k / 3.0) % 1.0), 440.0, 100.0 + k * 25), 90.0, 250.0, tone = k) }
             },
-            subject = { standing(0.6, 18.0) },
-            pose = { s -> Pose.look(P3(0.0, lerp(-6.0, 7.0, s), 1.6), P3(0.0, 24.0, 3.0)) }),
+            // il monumento è il punto da tenere: a ogni foto sta esattamente al centro, e da una all'altra ci si avvicina di un passo
+            subject = { monument },
+            pose = { s -> Pose.look(P3(0.0, lerp(-13.0, 17.0, shot(s)), 1.6), monument.at + P3(0.0, 0.0, 7.0)) }),
 
         // ---- ottici
 

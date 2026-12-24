@@ -273,6 +273,14 @@ object People {
         return nearest(group, "walk" + i.toString().padStart(2, '0'), el, az)
     }
 
+    /**
+     * Stendendo un'immagine su tre punti (in basso, in alto e di fianco al punto di mezzo dell'asse) la trasformazione porta
+     * il mezzo dell'immagine a metà fra [bottom] e [top]; guardando molto in su o in giù, però, la camera vede quel punto
+     * altrove ([middle]). Il punto di fianco va spostato della stessa differenza, se no la persona viene storta.
+     */
+    fun level(bottom: Pair<Float, Float>, top: Pair<Float, Float>, side: Pair<Float, Float>, middle: Pair<Float, Float>): Pair<Float, Float> =
+        side.first + (bottom.first + top.first) / 2 - middle.first to side.second + (bottom.second + top.second) / 2 - middle.second
+
     private fun near(v: Double, step: Int) = (Math.round(v / step) * step).toInt()
 
     /**

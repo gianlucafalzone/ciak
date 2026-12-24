@@ -883,6 +883,34 @@ class LogicTest {
         assertTrue(PtpIp.refusal(byteArrayOf(2, 0, 0, 0)).contains("già collegata"))
     }
 
+    @Test fun vortexUpright() {
+        // nel vortex si guarda in su di 45°: il fianco della persona va steso alla stessa altezza del mezzo, se no è storta
+        val pose = Moves.byId("vortex")!!.pose(0.0)
+        fun at(x: Double, z: Double) = Sight.project(pose, P3(x, 0.0, z), 16.0, 1000.0, 562.5)!!.let { it[0].toFloat() to it[1].toFloat() }
+        val (bottom, top, middle) = Triple(at(0.0, 0.4), at(0.0, 1.6), at(0.0, 1.0))
+        val side = People.level(bottom, top, at(0.6, 1.0), middle)
+        assertEquals((bottom.second + top.second) / 2, side.second, 0.01f)
+        assertEquals(bottom.first, top.first, 0.01f)
+        assertTrue(abs(at(0.6, 1.0).second - side.second) > 20)
+    }
+
+    @Test fun hyperlapse() {
+        // foto ferme una dopo l'altra, sempre più vicine, col monumento sempre esattamente al centro
+        val move = Moves.byId("hyperlapse")!!
+        assertEquals(72, move.photos)
+        assertEquals(move.pose(0.5), move.pose(0.5 + 0.4 / 72))
+        assertTrue(move.pose(0.5).at.y < move.pose(0.5 + 1.0 / 72).at.y)
+        for (i in 0..72) {
+            val s = i / 72.0
+            val at = move.subject(s).at + P3(0.0, 0.0, 7.0)
+            val seen = Sight.project(move.pose(s), at, move.mmAt(s), 1600.0, 900.0)!!
+            assertEquals(800.0, seen[0], 0.01)
+            assertEquals(450.0, seen[1], 0.01)
+        }
+        assertEquals(72, Moves.photo(1.0))
+        assertEquals(36, Moves.photo(0.5))
+    }
+
     @Test fun films() {
         val ids = Moves.ALL.map { it.id }.toSet()
         assertTrue(Films.byMove.keys.all { it in ids })

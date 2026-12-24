@@ -173,7 +173,8 @@ e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
 lontano dai piedi alla testa, da vicino stretti attorno al viso) cadano dove li vede la camera, così da vicino e
-dall'alto ha l'altezza giusta e nella Snorricam non si piega; nel mosso (`blur`) la scia è la media di sette istanti,
+dall'alto ha l'altezza giusta e nella Snorricam non si piega (il punto di fianco va a livello con gli altri due,
+`People.level`, se no guardando molto in su, come nel Vortex, viene storta); nel mosso (`blur`) la scia è la media di sette istanti,
 con le persone sempre nell'immagine scelta da adesso; gli occhi stanno a `People.EYE`. Le immagini si aprono a parte
 (`Sprites.load`), 0,4 secondi prima che servano (`prepare`), a metà grandezza se si vedono piccole. La sfoca disegnandola
 piccola e ingrandendola, e le dà il colore dell'aria. Tutto il fotogramma usa l'ora dello schermo (`now`, `clock`), non
@@ -197,7 +198,9 @@ modalità automatiche vengono dal manuale DJI.
 
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
-oltre al soggetto (`crowd`: la seconda persona del walk and talk, la gente e le nuvole dell'iperlapse, l'auto che arriva).
+oltre al soggetto (`crowd`: la seconda persona del walk and talk, le nuvole dell'iperlapse, l'auto che arriva).
+L'iperlapse è fatto di foto (`Move.photos`): camera, nuvole, passanti, auto e vento cambiano solo da una foto all'altra
+(`Moves.photo`), e il monumento sta sempre al centro.
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) ha dentro la sua `Road`.
 Le persone (`person`) camminano come quelle vere: il bacino gira, si inclina e sale e scende, le spalle vanno al
 contrario, il peso passa da un piede all'altro. La velocità vera (`People.Gaits`) decide se si cammina o si corre e quanto è
