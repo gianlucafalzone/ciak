@@ -91,6 +91,8 @@ class ProjectActivity : CiakActivity() {
                 SpotActivity.open(this, project.id, s.id)
             }
         }
+        ui.menuRow(spots, "Dove girare a Parigi", "4 giorni di posti suggestivi, a mano libera", R.drawable.ic_sparkles,
+            divider = project.spots.isNotEmpty()) { ParisActivity.open(this, project.id) }
         spots.addView(ui.soft("Aggiungi un posto") { SpotActivity.add(this, project.id) }, ui.lp(top = 12, bottom = 4))
 
         // ---- le clip

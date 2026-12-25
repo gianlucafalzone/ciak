@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-4", "25 dicembre 2026", "Parigi in 4 giorni: dove girare a mano libera", listOf(
+            "Nella pagina di un progetto, sotto «Posti», c'è «Dove girare a Parigi»: 20 posti suggestivi divisi in 4 giornate, con la luce giusta, cosa riprendere e come farlo tenendo la camera in mano.",
+            "Aggiungi un posto solo, una giornata o tutti e 4 i giorni: diventano posti e riprese del progetto, con le ore della luce. Quello che avevi già resta com'è.",
+            "Orari e biglietti di terrazze e monumenti vanno controllati prima di andare."
+        )),
         Entry("2026-12-25-3", "25 dicembre 2026", "Col drone è tutto in una pagina", listOf(
             "Nella pagina di un movimento, scegliendo «Col drone», c'è già tutto: le levette, cosa fare in fila e i consigli. Niente più pagine una dentro l'altra.",
             "La Guida al drone resta in cima ai Movimenti, per conto suo: dai suoi voli non si salta più ai movimenti."

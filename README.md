@@ -8,6 +8,9 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
 - **Posti**: dove girare. La posizione si prende dal GPS («Dove sono adesso»), dalle coordinate (anche in gradi,
   41°53'24.8"N 12°29'32.0"E) o da un link di Google Maps, anche breve (maps.app.goo.gl). Da Google Maps si può anche
   condividere un posto a Ciak («Condividi» › Ciak).
+- **Dove girare a Parigi** (nella pagina del progetto, `Paris`): quattro giornate di posti suggestivi da riprendere a
+  mano libera, con la luce giusta, il movimento e un consiglio. Se ne aggiunge uno, una giornata o tutti: diventano
+  posti e riprese nei giorni del progetto, senza toccare quello che c'è già.
 - **La luce** di ogni giorno in ogni posto, calcolata sul telefono senza internet (formule NOAA, circa un minuto di
   precisione): ora blu (sole da −6° a −4°), ora d'oro (da −4° a +6°), alba e tramonto con la direzione del sole,
   il sole più alto.
@@ -217,6 +220,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | File | Cosa |
 |---|---|
 | `Model.kt` | progetto, posto, ripresa, clip, luce; date e fusi orari |
+| `Paris.kt` | le idee di dove girare a Parigi, in 4 giorni (senza Android, nei test) |
 | `Sun.kt` | posizione del sole, alba, tramonto, ora d'oro e ora blu |
 | `Coords.kt`, `Where.kt` | coordinate e link di Google Maps; «Dove sono adesso» |
 | `Clips.kt` | il file XML delle clip Sony e l'abbinamento ai ciak |

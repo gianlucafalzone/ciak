@@ -35,6 +35,33 @@ class LogicTest {
         assertEquals(Presets.FIRST.values, back.values)
     }
 
+    /** Parigi: 4 giornate in ordine di luce; aggiungerle non raddoppia e non tocca quello che c'era. */
+    @Test
+    fun paris() {
+        assertEquals(4, Paris.DAYS.size)
+        val ideas = Paris.DAYS.flatMap { it.ideas }
+        assertEquals(ideas.size, ideas.map { it.what }.toSet().size)
+        for (i in ideas) {
+            assertNotNull(i.place, Moves.byId(i.move))
+            assertTrue(i.place, i.framing in Choices.framing)
+            assertTrue(i.place, i.lat in 48.80..48.92 && i.lon in 2.25..2.42)
+        }
+        for (d in Paris.DAYS) assertEquals(d.title, d.ideas.map { it.light }.sorted(), d.ideas.map { it.light })
+
+        val first = Paris.DAYS[0].ideas[0]
+        val mine = Shot("mia", "La mia ripresa")
+        val project = Project("p", "Parigi", LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 3), "Europe/Paris",
+            spots = listOf(Spot("t", first.place.uppercase())), shots = listOf(mine))
+        val added = Paris.add(Paris.add(project, 0), 0)
+        assertEquals(Paris.DAYS[0].ideas.size, added.spots.size)
+        assertEquals(Paris.DAYS[0].ideas.size + 1, added.shots.size)
+        assertEquals(mine, added.shots[0])
+        assertEquals(first.lat, added.spot("t")!!.lat!!, 0.0)
+        assertTrue(added.shots.drop(1).all { it.day == LocalDate.of(2027, 1, 2) && added.spot(it.spot) != null })
+        // la terza giornata non c'è nel progetto di due giorni: la ripresa resta senza giorno
+        assertNull(Paris.add(project, 2).shots.last().day)
+    }
+
     /** I movimenti: tutti completi, e i disegni fanno quello che dicono. */
     @Test
     fun moves() {

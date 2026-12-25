@@ -51,6 +51,9 @@
             android:name=".ProjectActivity"
             android:exported="false" />
         <activity
+            android:name=".ParisActivity"
+            android:exported="false" />
+        <activity
             android:name=".SpotActivity"
             android:exported="false" />
         <activity
