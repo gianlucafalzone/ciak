@@ -502,6 +502,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private val BUSH_KINDS = intArrayOf(0, 1, 0, 2, 0)
         private val CAR_COLORS = intArrayOf(0xFF5D7186.toInt(), 0xFFD9DADB.toInt(), 0xFF2E4C6D.toInt(), 0xFF8C2F2B.toInt(), 0xFF3B3E43.toInt(), 0xFFC9A24B.toInt())
         private val UP = P3(0.0, 0.0, 1.0)
+        /** Il fianco di un'auto fino ai finestrini: avanti e in alto, dal muso in su e poi verso la coda. */
+        private val CAR_SIDE = listOf(2.15 to 0.38, 2.15 to 0.68, 1.98 to 0.8, 1.0 to 0.95, -1.8 to 0.98, -2.12 to 0.88, -2.15 to 0.4, -1.95 to 0.28, 1.95 to 0.28)
         private val MULTIPLY = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
         private val SCREEN = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
         private val SKY_STOPS = floatArrayOf(0f, 0.42f, 0.76f, 1f)
@@ -941,7 +943,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 val depth = Sight.local(pose, t.at).z
                 if (depth > Sight.NEAR || corners(t)?.any { Sight.local(pose, it).z > Sight.NEAR } == true) t to depth else null
             }
-            .sortedByDescending { it.second }
+            // l'autobus è lungo: in fila conta il suo punto più vicino alla camera, non il centro
+            .sortedByDescending { (t, depth) -> if (t.kind == Thing.Kind.BUS) alongside(pose, t) else depth }
         // le ombre per terra, sotto tutto, tutte insieme perché dove si sovrappongono non diventino più scure
         shadows.reset()
         for ((t, depth) in things) if (depth < 90 && (t !in moving || t in middle)) shadow(pose, t, w, h)
@@ -976,6 +979,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.restore()
     }
 
+    private fun alongside(pose: Pose, t: Thing): Double {
+        val front = P3(sin(t.facing), cos(t.facing))
+        val half = Moves.BUS_LENGTH / 2
+        return Sight.local(pose, t.at + front * (pose.at - t.at).dot(front).coerceIn(-half, half)).z
+    }
+
     /** Il riquadro dello schermo dove sta [t]; tutto il fotogramma se un suo angolo è dietro la camera. */
     private fun around(pose: Pose, t: Thing, w: Double, h: Double): RectF {
         val whole = RectF(-w.toFloat(), -h.toFloat(), 2 * w.toFloat(), 2 * h.toFloat())
@@ -1006,7 +1015,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private fun inView(pose: Pose, t: Thing, w: Double): Boolean {
         if (t.kind == Thing.Kind.MOUNTAIN || t.kind == Thing.Kind.CLOUD) return true
         val c = Sight.local(pose, t.at + P3(0.0, 0.0, t.height / 2))
-        val reach = max(t.height, t.width) * 0.8 + 2
+        val reach = max(t.height, if (t.kind == Thing.Kind.BUS) Moves.BUS_LENGTH else t.width) * 0.8 + 2
         // fino agli angoli dell'immagine, anche girata; con l'ombra
         val wide = w * 0.62 / Sight.focal(lens, w)
         val room = reach * hypot(1.0, wide) + t.height * light.stretch
@@ -1192,7 +1201,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             Thing.Kind.MONUMENT -> block(t.width / 2, t.width * 0.2, 0.0) + block(t.width / 2, t.width * 0.2, t.height)
             Thing.Kind.WALL -> block(t.width / 2, 0.14, 0.0) + block(t.width / 2, 0.14, t.height)
             Thing.Kind.COLUMN -> block(t.width * 0.65, t.width * 0.65, 0.0) + block(t.width * 0.65, t.width * 0.65, t.height)
-            Thing.Kind.CAR -> block(0.9, 2.15, 0.0) + block(0.9, 2.15, 0.95) + block(0.68, 0.73, 1.47).map { it - b.front * 0.42 }
+            Thing.Kind.CAR -> CarShape.of(t.tone).let { s ->
+                block(0.9, 2.15, 0.0) + block(0.9, 2.15, 0.95) + listOf(b.p(-0.68, s.roofBack, s.top), b.p(0.68, s.roofBack, s.top), b.p(0.68, s.roofFront, s.top), b.p(-0.68, s.roofFront, s.top))
+            }
+            Thing.Kind.BUS -> block(t.width / 2, Moves.BUS_LENGTH / 2, 0.0) + block(t.width / 2, Moves.BUS_LENGTH / 2, t.height)
+            Thing.Kind.STOP -> block(1.7, 0.55, 0.0) + block(1.7, 0.55, t.height)
             else -> null
         }
     }
@@ -1763,25 +1776,102 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
     }
 
-    /** Un'auto: le ruote, la carrozzeria, l'abitacolo coi vetri scuri e il tetto, i fari davanti e i fanali dietro. */
-    private fun car(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
-        val b = Basis(t.at, t.facing)
-        val body = if (t == target) 0xFFC9452F.toInt() else CAR_COLORS[t.tone % CAR_COLORS.size]
-        for (u in listOf(-0.79, 0.79)) for (v in listOf(-1.35, 1.35)) box(canvas, pose, Basis(b.p(u, v, 0.0), t.facing), 0.11, 0.33, 0.0, 0.64, 0xFF1C1F24.toInt(), w, h)
-        box(canvas, pose, b, 0.9, 2.15, 0.3, 0.95, body, w, h)
-        for ((v, color) in listOf(2.16 to 0xFFF4F0DC.toInt(), -2.16 to 0xFFB3262A.toInt())) {
-            val n = b.front * Math.signum(v)
-            if (!faces(pose, b.p(0.0, v, 0.6), n)) continue
-            val on = { x: Double, z: Double -> b.p(x * Math.signum(v), v, z) }
-            panel(canvas, pose, on, -0.82, -0.5, 0.66, 0.8, color, w, h)
-            panel(canvas, pose, on, 0.5, 0.82, 0.66, 0.8, color, w, h)
+    /**
+     * Un solido che di fianco ha il contorno [side] (avanti e in alto, convesso, in senso antiorario), largo due volte [half]:
+     * le facce intorno e i due fianchi.
+     */
+    private fun hulk(canvas: Canvas, pose: Pose, b: Basis, side: List<Pair<Double, Double>>, half: Double, color: Int, w: Double, h: Double) {
+        for (i in side.indices) {
+            val (v0, z0) = side[i]
+            val (v1, z1) = side[(i + 1) % side.size]
+            val long = hypot(v1 - v0, z1 - z0)
+            val normal = b.front * ((z1 - z0) / long) + UP * ((v0 - v1) / long)
+            face(canvas, pose, listOf(b.p(-half, v0, z0), b.p(half, v0, z0), b.p(half, v1, z1), b.p(-half, v1, z1)), normal, color, w, h)
         }
+        for (s in listOf(-1.0, 1.0)) face(canvas, pose, side.map { (v, z) -> b.p(half * s, v, z) }, b.side * s, color, w, h)
+    }
+
+    /** Un cerchio (o la metà di sopra) su un fianco, a [u] dal centro, [v] avanti e alto [z]. */
+    private fun disc(canvas: Canvas, pose: Pose, b: Basis, u: Double, v: Double, z: Double, r: Double, color: Int, w: Double, h: Double, upper: Boolean = false) {
+        val n = 14
+        face.reset()
+        val points = List(if (upper) n / 2 + 1 else n) { val a = it * 2 * PI / n; b.p(u, v + r * cos(a), z + r * sin(a)) }
+        if (!polygon(face, pose, points, w, h)) return
+        paint.color = tint(color)
+        canvas.drawPath(face, paint)
+    }
+
+    /** Una ruota col suo passaruota: gomma, cerchio e razze, che girano con la strada fatta. */
+    private fun wheel(canvas: Canvas, pose: Pose, b: Basis, u: Double, v: Double, r: Double, turned: Double, fine: Boolean, w: Double, h: Double) {
+        disc(canvas, pose, b, u, v, r, r * 1.24, 0xFF121315.toInt(), w, h, upper = true)
+        disc(canvas, pose, b, u * 1.004, v, r, r, 0xFF1C1F24.toInt(), w, h)
+        disc(canvas, pose, b, u * 1.008, v, r, r * 0.62, 0xFFB9BEC4.toInt(), w, h)
+        if (!fine) return
+        stroke.color = tint(0xFF5B6067.toInt())
+        stroke.strokeWidth = max(1f, (Sight.focal(lens, w) * r * 0.1 / max(Sight.local(pose, b.p(u, v, r)).z, 1.0)).toFloat())
+        for (k in 0 until 5) {
+            val a = turned / r + k * 2 * PI / 5
+            line(canvas, pose, b.p(u * 1.012, v, r), b.p(u * 1.012, v - r * 0.56 * cos(a), r + r * 0.56 * sin(a)), w, h)
+        }
+        disc(canvas, pose, b, u * 1.016, v, r, r * 0.17, 0xFF4A4E55.toInt(), w, h)
+    }
+
+    /** I due fianchi di un mezzo: quelli che si vedono e quelli dall'altra parte. */
+    private fun flanks(pose: Pose, b: Basis, half: Double) = listOf(-1.0, 1.0).partition { s -> faces(pose, b.p(half * s, 0.0, 0.5), b.side * s) }
+
+    /** Un rettangolo sul muso ([v] positivo) o sulla coda di un mezzo, se si vede. */
+    private fun end(canvas: Canvas, pose: Pose, b: Basis, v: Double, x0: Double, x1: Double, z0: Double, z1: Double, color: Int, w: Double, h: Double) {
+        if (!faces(pose, b.p(0.0, v, z0), b.front * Math.signum(v))) return
+        panel(canvas, pose, { x, z -> b.p(x, v, z) }, x0, x1, z0, z1, color, w, h)
+    }
+
+    /** Il bagliore dei fari accesi, col sole basso. */
+    private fun headlights(canvas: Canvas, pose: Pose, b: Basis, v: Double, u: Double, z: Double, w: Double, h: Double) {
+        if (!light.lamps || !faces(pose, b.p(0.0, v, z), b.front)) return
+        val filter = paint.maskFilter
+        paint.maskFilter = null
+        for (s in listOf(-1.0, 1.0)) {
+            val at = b.p(u * s, v, z)
+            val p = Sight.project(pose, at, lens, w, h) ?: continue
+            val r = max(3.0, Sight.focal(lens, w) * 0.5 / p[2]).toFloat()
+            paint.shader = RadialGradient(p[0].toFloat(), p[1].toFloat(), r, intArrayOf(0xC8FFF0C0.toInt(), 0x40FFD880, 0x00FFD880), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(p[0].toFloat(), p[1].toFloat(), r, paint)
+            paint.shader = null
+        }
+        paint.maskFilter = filter
+    }
+
+    /**
+     * Un'auto: berlina, due volumi o SUV. La carrozzeria arrotondata, l'abitacolo coi vetri inclinati, le ruote coi cerchi nei
+     * passaruota, gli specchietti, le maniglie, i fari, i fanali e le targhe.
+     */
+    private fun car(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val shape = CarShape.of(t.tone)
+        val body = if (t == target) 0xFFC9452F.toInt() else CAR_COLORS[t.tone % CAR_COLORS.size]
+        // da lontano meno dettagli
+        val fine = Sight.focal(lens, w) / max(depth, 1.0) > 14
+        val turned = t.at.x * b.front.x + t.at.y * b.front.y
+        val (near, far) = flanks(pose, b, 0.9)
+        for (s in far) {
+            for (v in listOf(-1.35, 1.38)) disc(canvas, pose, b, 0.84 * s, v, 0.33, 0.33, 0xFF16181B.toInt(), w, h)
+            box(canvas, pose, Basis(b.p(0.97 * s, 0.86, 0.0), t.facing), 0.09, 0.07, 0.96, 1.08, body, w, h)
+        }
+        hulk(canvas, pose, b, CAR_SIDE, 0.9, body, w, h)
+        // il muso: la griglia, i fari, la targa; la coda: i fanali e la targa
+        end(canvas, pose, b, 2.155, -0.42, 0.42, 0.42, 0.6, 0xFF22252A.toInt(), w, h)
+        for (s in listOf(-1.0, 1.0)) {
+            end(canvas, pose, b, 2.16, 0.46 * s, 0.84 * s, 0.56, 0.67, 0xFFF4F0DC.toInt(), w, h)
+            end(canvas, pose, b, -2.16, 0.46 * s, 0.85 * s, 0.68, 0.84, 0xFFB3262A.toInt(), w, h)
+        }
+        for (v in listOf(2.17, -2.17)) end(canvas, pose, b, v, -0.25, 0.25, if (v > 0) 0.43 else 0.62, if (v > 0) 0.54 else 0.74, 0xFFF2F2EC.toInt(), w, h)
+        headlights(canvas, pose, b, 2.17, 0.65, 0.61, w, h)
         // l'abitacolo, più stretto in alto: del colore dell'auto, coi vetri inclinati e il montante in mezzo ai lati
         val glass = mix(0xFF2B3A4B.toInt(), light.sky[2], if (light.lamps) 0.3 else 0.12)
-        val top = 1.47
-        fun ring(a: Double, front: Double, back: Double, z: Double) = listOf(b.p(-a, -back, z), b.p(a, -back, z), b.p(a, front, z), b.p(-a, front, z))
-        val low = ring(0.86, 1.0, 1.75, 0.95)
-        val high = ring(0.68, 0.3, 1.15, top)
+        val shine = mix(glass, light.sky[2], 0.35)
+        fun ring(a: Double, front: Double, back: Double, z: Double) = listOf(b.p(-a, back, z), b.p(a, back, z), b.p(a, front, z), b.p(-a, front, z))
+        val low = ring(0.86, shape.baseFront, shape.baseBack, 0.95)
+        val high = ring(0.68, shape.roofFront, shape.roofBack, shape.top)
         for (i in 0 until 4) {
             val j = (i + 1) % 4
             val out = listOf(b.front * -1.0, b.side, b.front, b.side * -1.0)[i]
@@ -1789,9 +1879,93 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             fun on(u: Double, v: Double) = (low[i] + (low[j] - low[i]) * u).let { it + (high[i] + (high[j] - high[i]) * u - it) * v }
             if (!face(canvas, pose, listOf(low[i], low[j], high[j], high[i]), normal, body, w, h)) continue
             val panes = if (i % 2 == 0) listOf(0.07 to 0.93) else listOf(0.07 to 0.47, 0.53 to 0.93)
-            for ((u0, u1) in panes) face(canvas, pose, listOf(on(u0, 0.1), on(u1, 0.1), on(u1, 0.88), on(u0, 0.88)), normal, glass, w, h)
+            for ((u0, u1) in panes) {
+                face(canvas, pose, listOf(on(u0, 0.1), on(u1, 0.1), on(u1, 0.88), on(u0, 0.88)), normal, glass, w, h)
+                // il riflesso del cielo di traverso sul vetro
+                if (fine) face(canvas, pose, listOf(on(u0 + (u1 - u0) * 0.2, 0.1), on(u0 + (u1 - u0) * 0.38, 0.1), on(u0 + (u1 - u0) * 0.62, 0.88), on(u0 + (u1 - u0) * 0.44, 0.88)), normal, shine, w, h)
+            }
         }
-        face(canvas, pose, high, UP, body, w, h)
+        face(canvas, pose, high, UP, scale(body, 1.06), w, h)
+        for (s in near) {
+            val on = { v: Double, z: Double -> b.p(0.903 * s, v, z) }
+            // il sottoporta scuro, il riflesso lungo la fiancata, le porte e le maniglie
+            panel(canvas, pose, on, -0.95, 0.98, 0.29, 0.42, 0xFF26282C.toInt(), w, h)
+            if (fine) {
+                panel(canvas, pose, on, -2.02, 1.9, 0.8, 0.84, mix(body, 0xFFFFFFFF.toInt(), 0.35), w, h)
+                stroke.color = tint(scale(body, 0.55))
+                stroke.strokeWidth = 1.2f
+                for (v in listOf(-0.95, -0.12, 0.92)) line(canvas, pose, on(v, 0.42), on(v, 0.94), w, h)
+                for (v in listOf(-0.82, 0.02)) panel(canvas, pose, on, v, v + 0.18, 0.72, 0.76, 0xFFD5D8DC.toInt(), w, h)
+                panel(canvas, pose, on, 1.93, 2.1, 0.6, 0.7, 0xFFE8A23A.toInt(), w, h)
+            }
+            for (v in listOf(-1.35, 1.38)) wheel(canvas, pose, b, 0.906 * s, v, 0.33, turned, fine, w, h)
+            box(canvas, pose, Basis(b.p(0.97 * s, 0.86, 0.0), t.facing), 0.09, 0.07, 0.96, 1.08, body, w, h)
+        }
+    }
+
+    /** Un autobus di città: i finestroni, le porte sul lato del marciapiede (aperte alla fermata), il numero della linea e le ruote. */
+    private fun bus(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val half = t.width / 2
+        val l = Moves.BUS_LENGTH / 2
+        val body = if (t.tone % 2 == 0) 0xFFE07B28.toInt() else 0xFF2E6DA8.toInt()
+        val glass = mix(0xFF26364A.toInt(), light.sky[2], if (light.lamps) 0.3 else 0.15)
+        // con le luci accese dentro
+        val window = if (light.lamps) mix(glass, 0xFFFFE3A0.toInt(), 0.45) else glass
+        val fine = Sight.focal(lens, w) / max(alongside(pose, t), 1.0) > 9
+        val turned = t.at.x * b.front.x + t.at.y * b.front.y
+        val (near, far) = flanks(pose, b, half)
+        for (s in far) for (v in listOf(-2.6, 2.9)) disc(canvas, pose, b, (half - 0.08) * s, v, 0.48, 0.48, 0xFF16181B.toInt(), w, h)
+        hulk(canvas, pose, b, listOf(l to 0.45, l to 2.6, l - 0.25 to 3.0, -l + 0.15 to 3.0, -l to 2.8, -l to 0.45, -l + 0.15 to 0.35, l - 0.15 to 0.35), half, body, w, h)
+        for (s in near) {
+            val on = { v: Double, z: Double -> b.p((half + 0.004) * s, v, z) }
+            panel(canvas, pose, on, -l + 0.05, l - 0.05, 2.55, 2.95, 0xFFEDEBE4.toInt(), w, h)
+            panel(canvas, pose, on, -l + 0.2, l - 0.2, 1.25, 2.45, window, w, h)
+            var v = -l + 0.2
+            while (v <= l - 0.1) {
+                panel(canvas, pose, on, v - 0.05, v + 0.05, 1.25, 2.45, body, w, h)
+                v += (2 * l - 0.4) / 6
+            }
+            panel(canvas, pose, on, -l + 0.1, l - 0.1, 0.45, 0.62, 0xFF2A2C30.toInt(), w, h)
+            if (fine) panel(canvas, pose, on, -l + 0.1, l - 0.1, 1.08, 1.16, 0xFFEDEBE4.toInt(), w, h)
+            // le porte, a destra: davanti e a metà
+            if (s > 0) for (door in listOf(3.0, -0.5)) {
+                panel(canvas, pose, on, door, door + 1.15, 0.42, 2.45, if (t.doors) 0xFF14161A.toInt() else scale(body, 0.7), w, h)
+                if (t.doors) for (e in listOf(door - 0.14, door + 1.15)) panel(canvas, pose, on, e, e + 0.14, 0.42, 2.45, window, w, h)
+                else for (e in listOf(door + 0.08, door + 0.62)) panel(canvas, pose, on, e, e + 0.45, 0.62, 2.35, window, w, h)
+            }
+            for (at in listOf(-2.6, 2.9)) wheel(canvas, pose, b, (half + 0.01) * s, at, 0.48, turned, fine, w, h)
+        }
+        // davanti il parabrezza, il numero della linea e i fari; dietro il lunotto e i fanali
+        val front = l + 0.006
+        end(canvas, pose, b, front, -half + 0.1, half - 0.1, 1.1, 2.4, window, w, h)
+        end(canvas, pose, b, front + 0.004, -0.03, 0.03, 1.1, 2.4, 0xFF1E2126.toInt(), w, h)
+        end(canvas, pose, b, front, -0.8, 0.8, 2.52, 2.86, 0xFF16181B.toInt(), w, h)
+        // la linea 1 o 2, a luci arancio
+        for (x in if (t.tone % 2 == 0) listOf(0.0) else listOf(-0.12, 0.12)) end(canvas, pose, b, front + 0.004, x - 0.04, x + 0.04, 2.57, 2.81, 0xFFFFB43C.toInt(), w, h)
+        end(canvas, pose, b, -front, -half + 0.3, half - 0.3, 1.5, 2.45, window, w, h)
+        for (s in listOf(-1.0, 1.0)) {
+            end(canvas, pose, b, front, 0.68 * s, 1.05 * s, 0.66, 0.84, 0xFFF4F0DC.toInt(), w, h)
+            end(canvas, pose, b, -front, 0.85 * s, 1.1 * s, 0.7, 1.25, 0xFFB3262A.toInt(), w, h)
+        }
+        headlights(canvas, pose, b, front, 0.86, 0.75, w, h)
+    }
+
+    /** La fermata: la pensilina col vetro dietro, la panchina e la palina gialla. */
+    private fun shelter(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val metal = 0xFF4B525C.toInt()
+        face.reset()
+        if (polygon(face, pose, listOf(b.p(-1.55, -0.3, 0.25), b.p(1.55, -0.3, 0.25), b.p(1.55, -0.3, 2.3), b.p(-1.55, -0.3, 2.3)), w, h)) {
+            paint.color = alpha(tint(0xFFB7D6E6.toInt()), 0x70)
+            canvas.drawPath(face, paint)
+        }
+        for (u in listOf(-1.55, 0.0, 1.55)) box(canvas, pose, Basis(b.p(u, -0.3, 0.0), t.facing), 0.04, 0.04, 0.0, 2.4, metal, w, h)
+        for (u in listOf(-0.8, 0.8)) box(canvas, pose, Basis(b.p(u, -0.08, 0.0), t.facing), 0.04, 0.12, 0.0, 0.45, metal, w, h)
+        box(canvas, pose, Basis(b.p(0.0, -0.08, 0.0), t.facing), 1.05, 0.18, 0.45, 0.52, 0xFF9A6B42.toInt(), w, h)
+        box(canvas, pose, b, 1.7, 0.55, 2.4, 2.5, metal, w, h)
+        box(canvas, pose, Basis(b.p(1.95, 0.25, 0.0), t.facing), 0.04, 0.04, 0.0, 2.3, metal, w, h)
+        box(canvas, pose, Basis(b.p(1.95, 0.25, 0.0), t.facing), 0.04, 0.26, 2.3, 2.85, 0xFFF2C230.toInt(), w, h)
     }
 
     /**
@@ -2005,6 +2179,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         // le strisce: lunghe come vanno le auto, una accanto all'altra da un marciapiede all'altro
         for (d in road.crossings) for (i in -3..3) quad(face, d - 1.9, d + 1.9, i * 0.9 - 0.24, i * 0.9 + 0.24)
         canvas.drawPath(face, paint)
+        // le fermate dell'autobus: il riquadro giallo sull'asfalto
+        face.rewind()
+        for ((d, side) in road.bays) {
+            for (x in listOf(0.35, 3.0)) quad(face, d - 6, d + 6, side * x - 0.06, side * x + 0.06)
+            for (end in listOf(-6.0, 5.88)) quad(face, d + end, d + end + 0.12, side * 0.35, side * 3.0)
+        }
+        paint.color = tint(0xFFE8BE3C.toInt())
+        canvas.drawPath(face, paint)
     }
 
     /** Una colonna di pietra, con la base e il capitello. */
@@ -2026,7 +2208,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             Thing.Kind.TREE -> return tree(canvas, pose, t, w, h)
             Thing.Kind.WALL -> return wall(canvas, pose, t, depth, w, h)
             Thing.Kind.COLUMN -> return column(canvas, pose, t, w, h)
-            Thing.Kind.CAR -> return car(canvas, pose, t, w, h)
+            Thing.Kind.CAR -> return car(canvas, pose, t, depth, w, h)
+            Thing.Kind.BUS -> return bus(canvas, pose, t, depth, w, h)
+            Thing.Kind.STOP -> return shelter(canvas, pose, t, w, h)
             Thing.Kind.ROAD -> return
             else -> {}
         }
@@ -2075,7 +2259,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawBitmap(image, null, crownBox, sprite)
                 sprite.alpha = 255
             }
-            Thing.Kind.TREE, Thing.Kind.MONUMENT, Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.ROAD -> {}
+            Thing.Kind.TREE, Thing.Kind.MONUMENT, Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.BUS, Thing.Kind.STOP, Thing.Kind.ROAD -> {}
             Thing.Kind.POLE -> {
                 paint.color = tint(0xFF3B414C.toInt())
                 canvas.drawRect(bx - max(1f, half), ty, bx + max(1f, half), by, paint)
@@ -2378,13 +2562,13 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 Thing.Kind.TREE -> { paint.color = 0xCC2C6E49.toInt(); canvas.drawCircle(x, y, radius, paint) }
                 Thing.Kind.BUSH, Thing.Kind.PLANT -> { paint.color = 0xCC3E7A45.toInt(); canvas.drawCircle(x, y, max(radius, dp(3f)), paint) }
                 Thing.Kind.COLUMN -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawRect(x - radius, y - radius, x + radius, y + radius, paint) }
-                Thing.Kind.WALL, Thing.Kind.CAR -> {
+                Thing.Kind.WALL, Thing.Kind.CAR, Thing.Kind.BUS, Thing.Kind.STOP -> {
                     // lungo il suo lato, girato secondo facing
                     val along = P3(cos(t.facing), -sin(t.facing)) * (t.width / 2)
-                    val car = t.kind == Thing.Kind.CAR
-                    stroke.color = if (car) 0xFF8A93A3.toInt() else 0xFFA0644A.toInt()
+                    val car = t.kind == Thing.Kind.CAR || t.kind == Thing.Kind.BUS
+                    stroke.color = if (car || t.kind == Thing.Kind.STOP) 0xFF8A93A3.toInt() else 0xFFA0644A.toInt()
                     stroke.strokeWidth = dp(6f)
-                    val tip = if (car) P3(sin(t.facing), cos(t.facing)) * 2.1 else along
+                    val tip = if (car) P3(sin(t.facing), cos(t.facing)) * (if (t.kind == Thing.Kind.BUS) Moves.BUS_LENGTH / 2 else 2.1) else along
                     canvas.drawLine(sx(t.at.x - tip.x), sy(t.at.y - tip.y), sx(t.at.x + tip.x), sy(t.at.y + tip.y), stroke)
                 }
                 Thing.Kind.POLE -> { paint.color = 0xFF8A93A3.toInt(); canvas.drawCircle(x, y, dp(2.5f), paint) }

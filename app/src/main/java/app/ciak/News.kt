@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-6", "25 dicembre 2026", "Nei movimenti auto più vere e gli autobus", listOf(
+            "Le auto sono ridisegnate: berline, utilitarie e SUV, con ruote che girano, specchietti, maniglie, fari, fanali e targhe.",
+            "Per le strade del paese ci sono due autobus, uno per senso: frenano, aprono le porte alle fermate e ripartono, e le auto dietro aspettano in coda.",
+            "Quattro fermate con pensilina, panchina, palina e riquadro giallo sull'asfalto."
+        )),
         Entry("2026-12-25-5", "25 dicembre 2026", "Parigi con le tue lenti", listOf(
             "In «Dove girare a Parigi» ogni posto dice con quale lente riprenderlo: il Sony 16-35 quando cammini o la cosa è alta, i Sirui anamorfici 35 e 75 mm per le riprese da cinema.",
             "In cima c'è «Le tue lenti», coi consigli: fuoco a mano, SteadyShot, 1,33× o 1,6× e, se serve, APS-C.",

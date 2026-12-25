@@ -91,10 +91,10 @@ class Track(raw: List<P3>, val closed: Boolean = false) {
 /**
  * Una strada o un sentiero lungo [track], larga [width]: non è mai perfetta. Ha i bordi irregolari, le toppe, le crepe, i
  * tombini e le macchie ([flaws]), sempre negli stessi posti. All'inizio e alla fine, per [quiet] metri, niente righe: lì si
- * unisce a un'altra.
+ * unisce a un'altra. [bays] sono le fermate dell'autobus: dopo quanti metri e da che lato (1 destra, -1 sinistra).
  */
 class Road(val track: Track, val width: Double, val kind: Kind, private val seed: Int, val quiet: ClosedFloatingPointRange<Double> = 0.0..track.length,
-           val crossings: List<Double> = emptyList()) {
+           val crossings: List<Double> = emptyList(), val bays: List<Pair<Double, Double>> = emptyList()) {
     enum class Kind { PATH, STREET, COUNTRY }
 
     /** Una fascia per terra: i punti del bordo sinistro e del destro, x e y uno dopo l'altro. */

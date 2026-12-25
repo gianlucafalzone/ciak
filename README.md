@@ -156,8 +156,11 @@ un giro di strade con le case in fila, e nel prato un sentiero (`Roads.kt`). Una
 in metri (`Track`) e ha i suoi difetti (`flaws`: toppe, crepe, macchie, tombini, sempre negli stessi posti), i bordi irregolari
 (`band`) e le righe consumate; `Moves.bend` piega il paese: si progetta dritto, poi strade, case, lampioni e viali passano di
 lì, e in mezzo al prato non cambia niente. `MoveView.streets` le disegna a strati (marciapiedi, asfalto, difetti, righe, grana). Le
-auto (`Moves.traffic`) e i passanti (`Moves.passers`) girano su percorsi chiusi (`Track`), col tempo della scena e non col
-movimento, così nessuno compare o sparisce; il test `streets` controlla che non vadano addosso alla camera o al soggetto.
+auto e gli autobus (`Moves.traffic`) e i passanti (`Moves.passers`) girano su percorsi chiusi (`Track`), col tempo della scena
+e non col movimento, così nessuno compare o sparisce; il test `streets` controlla che non vadano addosso alla camera o al
+soggetto. In ogni corsia un autobus (`Route`, in `Vehicles.kt`) frena, sta fermo con le porte aperte alle fermate (`Moves.STOPS`:
+pensilina, palina e riquadro giallo) e riparte; le auto dietro rifanno la sua strada in ritardo, così si mettono in coda (test
+`buses`). Le auto sono berline, due volumi e SUV (`CarShape`).
 **Giorno, Alba o Tramonto** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
 aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano,
 e si accendono lampioni e finestre. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).

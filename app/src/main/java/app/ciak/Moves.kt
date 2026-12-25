@@ -41,12 +41,12 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
 
 /**
  * Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw).
- * Un'auto va verso [facing]. Una strada è una [road], lunga [height]. Un albero è un [tree], una casa è in stile [house].
+ * Un'auto e un autobus ([doors]: con le porte aperte) vanno verso [facing], la pensilina di una fermata guarda la strada. Una strada è una [road], lunga [height]. Un albero è un [tree], una casa è in stile [house].
  * [tone]: quale, fra quelli uguali (il colore di un'auto o di un cespuglio, chi è un passante: 0 non lo è).
  */
 data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false,
-                 val tree: Tree = Tree.OAK, val house: House = House.FARM, val tone: Int = 0, val road: Road? = null) {
-    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, ROAD }
+                 val tree: Tree = Tree.OAK, val house: House = House.FARM, val tone: Int = 0, val road: Road? = null, val doors: Boolean = false) {
+    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, BUS, STOP, ROAD }
 
     /**
      * I tipi di albero: [wide] quanto è larga la chioma rispetto a un albero qualsiasi, [from] da che parte dell'altezza
@@ -292,7 +292,8 @@ object Moves {
 
     /**
      * Le strade: un giro attorno al prato, con le case dal lato di fuori, e una strada che lo collega a quella delle riprese in
-     * auto. Sui marciapiedi e sul sentiero di ghiaia del prato camminano i passanti ([passers]), sulle strade girano le auto.
+     * auto. Sui marciapiedi e sul sentiero di ghiaia del prato camminano i passanti ([passers]), sulle strade girano le auto e
+     * gli autobus, con le loro fermate ([STOPS]).
      */
     private const val STREET = 6.4
     private val street = Track(ring(28.0, 28.5, 8.0).map { bend(it) }, closed = true)
@@ -309,11 +310,28 @@ object Moves {
     private val sidewalks = listOf(footpath, street.offset(4.0), street.offset(-4.0))
     private val lanes = listOf(street.offset(1.6), street.offset(-1.6))
 
+    const val BUS_LENGTH = 9.0
+    const val BUS_WIDTH = 2.5
+    /** Dove si ferma l'autobus, in metri lungo il giro: due posti, sui tratti dritti e lontani dalle strisce. */
+    private val halts = listOf(P3(-13.0, 25.0), P3(14.0, -32.0)).map { street.near(bend(it)) }
+    /** Le fermate dipinte sulla strada: dove, e da che lato (ognuno dei due sensi ha la sua). */
+    private val bays = halts.flatMap { listOf(it to 1.0, it to -1.0) }
+    /** Le pensiline, in fondo al marciapiede, con l'apertura verso la strada. */
+    val STOPS: List<Thing> = bays.map { (d, side) ->
+        val (at, h) = street.at(d, side = side * 4.85)
+        Thing(Thing.Kind.STOP, at, 2.5, 3.2, h - side * PI / 2)
+    }
+    /** Il giro dell'autobus di ogni corsia: la seconda va al contrario. */
+    private val routes = lanes.mapIndexed { i, lane ->
+        Route(lane.length, halts.map { val d = lane.near(street.at(it).first); if (i == 1) lane.length - d else d })
+    }
+
     /** Un albero o un cespuglio qui starebbe per strada, sul marciapiede o sul sentiero? */
     private fun busy(p: P3, margin: Double = 0.0) = footpath.distance(p) < 1.5 + margin || listOf(street, west, east).any { it.distance(p) < 5.4 + margin }
 
-    private fun road(track: Track, width: Double, kind: Road.Kind, seed: Int, quiet: ClosedFloatingPointRange<Double> = 0.0..track.length, crossings: List<Double> = emptyList()) =
-        track.at(track.length / 2).let { (at, facing) -> Thing(Thing.Kind.ROAD, at, track.length, width, facing, road = Road(track, width, kind, seed, quiet, crossings)) }
+    private fun road(track: Track, width: Double, kind: Road.Kind, seed: Int, quiet: ClosedFloatingPointRange<Double> = 0.0..track.length, crossings: List<Double> = emptyList(),
+                     bays: List<Pair<Double, Double>> = emptyList()) =
+        track.at(track.length / 2).let { (at, facing) -> Thing(Thing.Kind.ROAD, at, track.length, width, facing, road = Road(track, width, kind, seed, quiet, crossings, bays)) }
 
     /** Intorno a tutto: montagne e nuvole lontane, il monumento, alberi, un paese. Lontano, così non intralcia. */
     val world: List<Thing> = buildList {
@@ -331,7 +349,8 @@ object Moves {
         // le strade: prima quella che esce verso est e ovest, poi il giro e il sentiero
         add(road(west, STREET, Road.Kind.STREET, 1, 0.0..west.length - 20))
         add(road(east, STREET, Road.Kind.STREET, 2, 20.0..east.length - 5))
-        add(road(street, STREET, Road.Kind.STREET, 3, crossings = listOf(street.near(P3(0.0, 25.0)), street.near(P3(0.0, -32.0)))))
+        add(road(street, STREET, Road.Kind.STREET, 3, crossings = listOf(street.near(P3(0.0, 25.0)), street.near(P3(0.0, -32.0))), bays = bays))
+        addAll(STOPS)
         add(road(footpath, 2.4, Road.Kind.PATH, 4))
         for (k in 0 until 16) {
             val a = Math.toRadians(k * 22.5 + (k * 53 % 9))
@@ -371,6 +390,7 @@ object Moves {
             val (p, facing) = (if (k < 40) footpath else hedge).at(k * 2.95 + 1)
             val out = if (k < 40) (if (k % 5 < 3) 1.9 else -1.9) else 0.0
             val at = p + P3(-cos(facing), sin(facing)) * out
+            if (STOPS.any { (it.at - at).length() < 2.6 }) continue
             if (abs(at.x) < 4 || footpath.distance(at) < 1.8 || street.distance(at) < 6 || k % 7 == 3 || any { it.kind == Thing.Kind.TREE && (it.at - at).length() < 1.2 }) continue
             add(Thing(Thing.Kind.BUSH, at, 0.6 + k * 3 % 4 * 0.14, 1.1 + k * 5 % 4 * 0.25, tone = k * 7 % 5))
         }
@@ -448,13 +468,22 @@ object Moves {
         }
     }
 
-    /** Le auto che girano per le strade a [time] secondi, ognuna sulla sua destra. */
-    fun traffic(move: Move, time: Double): List<Thing> {
-        return lanes.flatMapIndexed { i, loop ->
-            (0 until 4).map { k ->
-                val (at, facing) = loop.at(time * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back = i == 1)
-                Thing(Thing.Kind.CAR, at, 1.45, 1.8, facing, tone = 1 + (k * 2 + i) % 5)
-            }
+    /**
+     * Il traffico a [time] secondi: in ogni corsia, sulla sua destra, un autobus con le sue fermate e dietro quattro auto, che
+     * rifanno la sua strada in ritardo: quando si ferma si mettono in coda e non gli vanno mai addosso.
+     */
+    fun traffic(move: Move, time: Double): List<Thing> = lanes.flatMapIndexed { i, loop ->
+        val route = routes[i]
+        val back = i == 1
+        val t = time + i * 11.0
+        // l'autobus sta con le ruote davanti e dietro sulla corsia, così in curva non sbanda in fuori
+        val d = route.at(t)
+        val rear = loop.at(d - 2.8, back).first
+        val front = loop.at(d + 2.8, back).first
+        val bus = Thing(Thing.Kind.BUS, (rear + front) * 0.5, 3.0, BUS_WIDTH, atan2(front.x - rear.x, front.y - rear.y), tone = i, doors = route.waiting(t))
+        listOf(bus) + (1..4).map { k ->
+            val (at, facing) = loop.at(route.at(t - k * 2.5) - 8.5 - (k - 1) * 7.0, back)
+            Thing(Thing.Kind.CAR, at, 1.45, 1.8, facing, tone = 1 + (k * 2 + i) % 5)
         }
     }
 

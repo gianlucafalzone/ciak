@@ -1139,8 +1139,15 @@ class LogicTest {
             val from = move.pose(s).at
             val who = move.subject(s).at
             for (t in Moves.passers(move, time + s * 3.7).map { it.first } + Moves.traffic(move, time + s * 3.7)) {
-                if (from.z < 2.4 && Sight.local(move.pose(s), t.at).let { it.z > 0.3 && abs(it.x) < it.z * 1.5 }) assertTrue("${move.id} $s ${t.at}", hypot(from.x - t.at.x, from.y - t.at.y) > 2.5)
-                assertTrue("${move.id} $s ${t.at}", hypot(who.x - t.at.x, who.y - t.at.y) > 1.2)
+                // l'autobus è lungo: conta quanto si è lontani dalla sua fiancata
+                val half = if (t.kind == Thing.Kind.BUS) Moves.BUS_LENGTH / 2 else 0.0
+                fun gap(p: P3): Double {
+                    val front = P3(Math.sin(t.facing), cos(t.facing))
+                    val near = t.at + front * (p - t.at).dot(front).coerceIn(-half, half)
+                    return hypot(p.x - near.x, p.y - near.y)
+                }
+                if (from.z < 2.4 && Sight.local(move.pose(s), t.at).let { it.z > 0.3 && abs(it.x) < it.z * 1.5 }) assertTrue("${move.id} $s ${t.at}", gap(from) > 2.5)
+                assertTrue("${move.id} $s ${t.at}", gap(who) > 1.2)
             }
         }
         // all'alba e al tramonto il sole è basso, davanti alla camera, e le ombre sono più lunghe che di giorno
@@ -1149,6 +1156,40 @@ class LogicTest {
             assertTrue(light.sun.y > 0.8 && light.sun.z in 0.15..0.3)
             assertTrue(light.stretch > Daylight.DAY.stretch * 1.3)
         }
+    }
+
+    @Test fun buses() {
+        // l'autobus non torna mai indietro e non salta, si ferma alle fermate e dopo un giro è di nuovo lì
+        val route = Route(200.0, listOf(30.0, 130.0))
+        assertEquals(30.0, route.at(0.0), 1e-9)
+        assertEquals(30.0, route.at(Route.DWELL - 0.1), 1e-9)
+        assertTrue(route.waiting(3.0))
+        for (i in 0 until 2000) {
+            val t = i * 0.1 - 40
+            val step = route.at(t + 0.1) - route.at(t)
+            assertTrue("$t $step", step >= -1e-9 && step <= Route.SPEED * 0.1 + 1e-9)
+            if (route.waiting(t)) assertEquals(30.0, Math.IEEEremainder(route.at(t), 100.0), 1e-6)
+            assertEquals(route.at(t) + 200.0, route.at(t + route.period), 1e-6)
+        }
+        // due autobus e otto auto, che non si vanno addosso; ogni tanto un autobus è fermo alla fermata, accanto alla pensilina
+        var halted = 0
+        for (i in 0 until 600) {
+            val all = Moves.traffic(Moves.byId("orbit")!!, i * 0.5)
+            val buses = all.filter { it.kind == Thing.Kind.BUS }
+            assertEquals(2, buses.size)
+            assertEquals(8, all.count { it.kind == Thing.Kind.CAR })
+            for (lane in all.chunked(5)) for (a in lane) for (c in lane) if (a !== c)
+                assertTrue("$i ${a.at} ${c.at}", (a.at - c.at).length() > if (a.kind == Thing.Kind.BUS || c.kind == Thing.Kind.BUS) 6.9 else 4.6)
+            for (bus in buses.filter { it.doors }) {
+                halted++
+                assertTrue("${bus.at}", Moves.STOPS.any { (it.at - bus.at).length() < 4.5 })
+            }
+        }
+        assertTrue(halted > 20)
+        assertEquals(4, Moves.STOPS.size)
+        for (stop in Moves.STOPS) for (r in Moves.world.mapNotNull { it.road }) assertTrue("${stop.at}", r.track.distance(stop.at) > r.width / 2 + 1.0)
+        // l'auto delle riprese resta la berlina
+        assertEquals(CarShape.SEDAN, CarShape.of(Moves.carAt(0.0).tone))
     }
 
     @Test fun flights() {
