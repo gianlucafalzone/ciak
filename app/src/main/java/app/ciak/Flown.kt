@@ -133,7 +133,9 @@ class Flown(val flight: Flight) {
     /** Lo stesso volo come movimento, per disegnarlo. */
     val move: Move = Move("volo-${flight.id}", flight.name, flight.effect, Part.HEIGHT, flight.effect, "", NONE, NONE, emptyList(), emptyList(),
         mm = MM, diagram = course.plan, aperture = 11.0, zoom = if (course.zooming) ::mm else null, clock = clock, flown = true,
-        extras = course.extras + if (course.who == Course.Who.CAR) Moves.countryside else emptyList(), subject = ::subject, pose = ::pose)
+        extras = course.extras + if (course.who == Course.Who.CAR) Moves.countryside else emptyList(),
+        // l'hyperlapse del drone è fatto di foto col tempo lungo, come quello con la Sony
+        photos = if (flight.id == "hyper") Moves.PHOTOS else 0, exposure = if (flight.id == "hyper") Moves.PHOTO_EXPOSURE else 0.0, subject = ::subject, pose = ::pose)
 }
 
 /** La camera del Mini 5 Pro: 24 mm. */

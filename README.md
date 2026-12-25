@@ -200,7 +200,9 @@ La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePr
 Ogni movimento ha anche gli altri nomi con cui si trova (`also`, «Dolly in», «Truck shot»…) e le cose che si muovono
 oltre al soggetto (`crowd`: la seconda persona del walk and talk, le nuvole dell'iperlapse, l'auto che arriva).
 L'iperlapse è fatto di foto (`Move.photos`): camera, nuvole, passanti, auto e vento cambiano solo da una foto all'altra
-(`Moves.photo`), e il monumento sta sempre al centro.
+(`Moves.photo`), e il monumento sta sempre al centro. Ogni foto ha 1 secondo di scatto (`Move.exposure`) e ne passano
+2,5 fra una e l'altra: passanti e auto si disegnano in 12 istanti leggeri (`Moves.instants`), così vengono mossi. Vale
+anche per il volo Hyperlapse della guida al drone.
 Le auto (`CAR`) sono solidi come le case; la strada (`ROAD`) ha dentro la sua `Road`.
 Le persone (`person`) camminano come quelle vere: il bacino gira, si inclina e sale e scende, le spalle vanno al
 contrario, il peso passa da un piede all'altro. La velocità vera (`People.Gaits`) decide se si cammina o si corre e quanto è

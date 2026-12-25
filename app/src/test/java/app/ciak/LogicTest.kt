@@ -909,6 +909,21 @@ class LogicTest {
         }
         assertEquals(72, Moves.photo(1.0))
         assertEquals(36, Moves.photo(0.5))
+        // scatto di 1 secondo, 2-3 secondi fra le foto: chi cammina nel mentre fa più di un metro e viene mosso
+        assertTrue(Moves.PHOTO_GAP in 2.0..3.0)
+        val instants = Moves.instants(move, 10.0)
+        assertEquals(Moves.PHOTO_SAMPLES, instants.size)
+        assertEquals(10.0, instants.first(), 1e-9)
+        assertEquals(11.0, instants.last(), 1e-9)
+        assertEquals(listOf(10.0), Moves.instants(Moves.byId("orbit")!!, 10.0))
+        val before = Moves.passers(move, 10.0)
+        val after = Moves.passers(move, 11.0)
+        assertEquals(before.size, after.size)
+        assertTrue(before.indices.count { (after[it].first.at - before[it].first.at).length() > 0.9 } > before.size / 2)
+        // anche il volo Hyperlapse del drone è fatto di foto col tempo lungo
+        val flight = Flights.byId("hyper")!!.flown.move
+        assertEquals(72, flight.photos)
+        assertEquals(1.0, flight.exposure, 1e-9)
     }
 
     @Test fun films() {

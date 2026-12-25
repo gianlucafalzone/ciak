@@ -42,6 +42,8 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -467,6 +469,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val GAP = 10
         /** Quanto prima si aprono le immagini delle persone (millesimi). */
         private const val LOOK_AHEAD = 400L
+        /** L'opacità di un istante di uno scatto lungo: dove ci sono tutti si arriva a circa l'85%. */
+        private val GHOST = (255 * (1 - 0.15.pow(1.0 / Moves.PHOTO_SAMPLES))).roundToInt()
 
         /** Il disegno piccolo, con gli angoli tondi. */
         fun thumb(context: Context, move: Move, radius: Int, shaky: Boolean = false): MoveView = MoveView(context, move, false).apply {
@@ -636,6 +640,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
     private val path = Path()
     private val seen = Rect()
+    /** Quanto è leggera una persona o un'auto disegnata: meno di 255 quando è un istante di uno scatto lungo. */
+    private var ghost = 255
     private val blurs = HashMap<Int, BlurMaskFilter>()
     /** La foschia della cosa che si sta disegnando (0–1) e da che parte arriva il sole (+1 da destra). */
     private var haze = 0.0
@@ -814,8 +820,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         path.reset()
         path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), if (full && show == Show.BOTH) dp(12f) else 0f, if (full && show == Show.BOTH) dp(12f) else 0f, Path.Direction.CW)
         canvas.clipPath(path)
-        val pose = shaken(s)
-        scene(canvas, pose, s, w, h)
+        // a foto, tutto il fotogramma è quello del momento dello scatto
+        val at = if (move.photos > 0) Moves.photo(s, move.photos).toDouble() / move.photos else s
+        val pose = shaken(at)
+        scene(canvas, pose, at, w, h)
         // il mosso: le rotazioni velocissime lasciano la scia
         if (move.blur) {
             val a = (s - 0.01).coerceAtLeast(0.0)
@@ -856,7 +864,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         paint.shader = null
         if (full && show == Show.BOTH) {
-            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}" + if (move.photos > 0) " · foto ${max(1, Moves.photo(s, move.photos))}/${move.photos}" else "", dp(10f), dp(10f), dark = true)
+            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}" + if (move.photos > 0) (if (move.exposure > 0) " · ${move.exposure.roundToInt()}″ con ND" else "") + " · foto ${max(1, Moves.photo(s, move.photos))}/${move.photos}" else "", dp(10f), dp(10f), dark = true)
             paint.color = 0x66000000
             canvas.drawRect(0f, h.toFloat() - dp(3f), w.toFloat(), h.toFloat(), paint)
             paint.color = CAMERA
@@ -910,9 +918,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         target = move.subject(s)
         // chi passa e le auto vanno per conto loro, col tempo vero: non dipendono dal movimento (nelle miniature niente passanti)
         air = time(s)
-        val passers = if (full) Moves.passers(move, air) else emptyList()
+        // col tempo lungo chi si muove si disegna in tanti istanti dello scatto, ognuno leggero: viene mosso
+        val instants = Moves.instants(move, air).let { if (full) it else it.take(1) }
+        val passers = if (full) instants.flatMap { Moves.passers(move, it) } else emptyList()
         gaits = walkers.at(s) + passers
-        val all = move.things(s) + passers.map { it.first } + Moves.traffic(move, air)
+        val cars = instants.map { Moves.traffic(move, it) }
+        val moving = if (instants.size > 1) HashSet<Thing>(passers.map { it.first } + cars.flatten()) else emptySet<Thing>()
+        // per terra resta solo l'ombra di metà scatto
+        val middle = if (instants.size > 1) instants[instants.size / 2].let { t ->
+            HashSet<Thing>(Moves.passers(move, t).map { it.first } + cars[instants.size / 2])
+        } else emptySet<Thing>()
+        val all = move.things(s) + passers.map { it.first } + cars.flatten()
         streets(canvas, pose, all.mapNotNull { it.road }, w, h)
         // i ciuffi dopo le strade: quelli sul bordo del sentiero lo coprono un po'
         if (full) for (t in tufts) tuft(canvas, pose, t, f, w, h)
@@ -927,7 +943,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             .sortedByDescending { it.second }
         // le ombre per terra, sotto tutto, tutte insieme perché dove si sovrappongono non diventino più scure
         shadows.reset()
-        for ((t, depth) in things) if (depth < 90) shadow(pose, t, w, h)
+        for ((t, depth) in things) if (depth < 90 && (t !in moving || t in middle)) shadow(pose, t, w, h)
         paint.color = light.shadow
         paint.maskFilter = if (full) blurOf(3f) else null
         canvas.drawPath(shadows, paint)
@@ -941,12 +957,31 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.maskFilter = filter
             stroke.maskFilter = filter
             softness = soft
-            thing(canvas, pose, t, depth, w, h)
+            if (t !in moving) thing(canvas, pose, t, depth, w, h)
+            else if (t.kind == Thing.Kind.PERSON) {
+                ghost = GHOST
+                thing(canvas, pose, t, depth, w, h)
+                ghost = 255
+            } else {
+                val box = around(pose, t, w, h)
+                val layer = canvas.saveLayerAlpha(box, GHOST)
+                thing(canvas, pose, t, depth, w, h)
+                canvas.restoreToCount(layer)
+            }
             paint.maskFilter = null
             stroke.maskFilter = null
         }
         if (light != Daylight.DAY) grade(canvas, pose, w, h, big)
         canvas.restore()
+    }
+
+    /** Il riquadro dello schermo dove sta [t]; tutto il fotogramma se un suo angolo è dietro la camera. */
+    private fun around(pose: Pose, t: Thing, w: Double, h: Double): RectF {
+        val whole = RectF(-w.toFloat(), -h.toFloat(), 2 * w.toFloat(), 2 * h.toFloat())
+        val points = corners(t)?.map { Sight.project(pose, it, lens, w, h) ?: return whole } ?: return whole
+        val box = RectF(points.minOf { it[0] }.toFloat(), points.minOf { it[1] }.toFloat(), points.maxOf { it[0] }.toFloat(), points.maxOf { it[1] }.toFloat())
+        box.inset(-box.width() * 0.15f - 4f, -box.height() * 0.3f - 4f)
+        return box
     }
 
     /** La luce dell'alba e del tramonto su tutto: il colore caldo, e il bagliore del sole che entra nell'obiettivo. */
@@ -2112,7 +2147,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             look(pose, t, gaits[t], size)?.let { Sprites.load(context, it.sprite.file, it.half) }
         }
         // i passanti in campo, con la posa che avranno
-        if (full && passing) for ((t, gait) in Moves.passers(move, if (move.photos > 0) time(s) else clock + LOOK_AHEAD / 1000.0)) {
+        val ahead = if (move.photos > 0) Moves.instants(move, time(s)) else listOf(clock + LOOK_AHEAD / 1000.0)
+        if (full && passing) for ((t, gait) in ahead.flatMap { Moves.passers(move, it) }) {
             if (sizeOf(pose, t, move.mmAt(s), width.toDouble()) == null || !inView(pose, t, width.toDouble())) continue
             People.passer(Sprites.passers(context).getOrNull(t.tone - 1) ?: continue, pose.at, t, gait)?.let { Sprites.load(context, it.file) }
         }
@@ -2169,7 +2205,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         // col sole basso davanti all'obiettivo la persona è un po' in controluce
         val shade = if (light == Daylight.DAY) 1.0 else 1 - 0.3 * light.sun.dot(pose.forward).coerceIn(0.0, 1.0)
         sprite.colorFilter = if (haze > 0.01 || shade < 1) hazeFilter(haze, shade) else null
-        sprite.alpha = 255
+        sprite.alpha = ghost
         val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
         if (blur <= 1f) {
             canvas.drawBitmap(bitmap, m, sprite)
@@ -2197,7 +2233,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         sheetCanvas.translate(-bounds.left, -bounds.top)
         val filter = sprite.colorFilter
         sprite.colorFilter = null
+        sprite.alpha = 255
         sheetCanvas.drawBitmap(bitmap, m, sprite)
+        sprite.alpha = ghost
         sprite.colorFilter = filter
         canvas.drawBitmap(sheet, Rect(0, 0, sw, sh), RectF(bounds.left, bounds.top, bounds.left + sw * blur, bounds.top + sh * blur), sprite)
     }

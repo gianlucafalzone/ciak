@@ -307,8 +307,11 @@ object Flights {
             listOf("Una volta sola: sullo schermo, ••• › Controllo › Personalizzazione pulsante, metti «Cruise control» su C2.", "Premi REC e conta fino a 3.", "Spingi le levette come vuoi il volo.", "Premi C2 (sul retro, a destra) e lascia le levette: il drone continua uguale.", "Per fermarlo: il pulsante Pausa. Poi REC.")),
         Flight("hyper", "Hyperlapse", "Le ore in pochi secondi: nuvole, traffico, tramonti.", Flight.Group.HELP, emptyList(),
             Course(P3(-6.0, -20.0, 13.0), listOf(8.0), pitch = -16.0, legs = listOf(leg("Avanza piano e scatta", ahead = 0.12))),
-            listOf("Consuma molta batteria: parti con quella carica."), listOf("hyperlapse"),
-            listOf("Sullo schermo, a destra, tocca l'icona della modalità di ripresa e scegli Hyperlapse.", "Scegli il tipo di volo, l'intervallo fra gli scatti e la durata.", "Tocca Avvia: scatta le foto e monta il video da solo.")),
+            listOf("Tempo di 1 secondo: persone e auto vengono mosse. Davanti va un filtro ND.",
+                "Il Mini 5 Pro ha il diaframma fisso (f/1.8): al tramonto o con nuvole scure bastano ND64–ND128; in pieno sole 1 secondo vuole filtri molto più scuri.",
+                "Intervallo di 2–3 secondi con persone e auto, fino a 5 per il cielo.",
+                "Consuma molta batteria: parti con quella carica."), listOf("hyperlapse"),
+            listOf("Da spento, monta il filtro ND sull'obiettivo.", "Sullo schermo, a destra, tocca l'icona della modalità di ripresa e scegli Hyperlapse.", "Metti i comandi manuali: ISO 100 e tempo 1 secondo. Se è troppo chiaro serve un ND più scuro.", "Scegli il tipo di volo, l'intervallo fra gli scatti (2–3 secondi, fino a 5 per il cielo) e la durata.", "Tocca Avvia: scatta le foto e monta il video da solo.")),
     )
 
     /** I voli come movimenti, per i disegni e per le immagini delle persone ([People.needed]). */

@@ -244,7 +244,8 @@ object MoveNotes {
         "hyperlapse" to easy(
             "Molti droni hanno la modalità Hyperlapse: scegli il tipo (libero, in cerchio, dritto) e quanti scatti.",
             "Il drone scatta e monta tutto da solo.",
-            "Meglio con le nuvole che passano e la luce che cambia."),
+            "Tempo di 1 secondo con un filtro ND davanti: persone e auto vengono mosse.",
+            "Fra gli scatti 2–3 secondi con persone e auto, fino a 5 per il cielo."),
         "dolly-zoom" to medium(
             "Se il drone ha lo zoom: vola indietro e stringi lo zoom insieme. Alcuni DJI lo fanno da soli (QuickShot «Dolly Zoom»).",
             "Altrimenti gira largo in 4K mentre vai indietro, e stringi in montaggio.",
@@ -509,7 +510,7 @@ object MoveNotes {
             "orbit" to "Il contrario: gira la camera.",
             "slide" to "Un movimento piccolo, per il dettaglio."),
         "hyperlapse" to n("Campo lungo", "Altezza occhi", "Time-lapse in movimento: uno scatto ogni passo", "16–24 mm", "3–10 s montato",
-            "Punta sempre lo stesso punto e segna i passi per terra: un passo, uno scatto.",
+            "Un passo, uno scatto, puntando sempre lo stesso punto. Tempo 1 s con filtro ND, 2–3 s fra le foto (5 per il cielo).",
             "«Il giorno passa sulla città.»",
             "Una freccia lunga con tanti trattini, uno per scatto.",
             "drone" to "Col drone l'iperlapse si fa da solo.",

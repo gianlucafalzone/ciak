@@ -203,6 +203,8 @@ class Move(
     val clock: Clock = Clock(),
     /** Fatto di foto scattate una per volta (l'iperlapse): quante sono; 0 per un video normale. */
     val photos: Int = 0,
+    /** Il tempo di scatto di ogni foto, in secondi: chi si muove mentre l'otturatore è aperto viene mosso. */
+    val exposure: Double = 0.0,
     /** Un volo della guida al drone ([Flown]): la camera è quella del drone. */
     val flown: Boolean = false,
     val subject: (Double) -> Thing,
@@ -391,8 +393,15 @@ object Moves {
     private val crossings = HashMap<String, Boolean>()
 
     /** Quante foto fa l'iperlapse, e quanti secondi di quello che si muove passano fra una e l'altra. */
-    private const val PHOTOS = 72
-    const val PHOTO_GAP = 0.5
+    const val PHOTOS = 72
+    const val PHOTO_GAP = 2.5
+    /** Il tempo di scatto dell'iperlapse, col filtro ND davanti, e in quanti istanti si disegna il mosso. */
+    const val PHOTO_EXPOSURE = 1.0
+    const val PHOTO_SAMPLES = 12
+
+    /** Gli istanti di una foto scattata a [time]: uno solo se il movimento non ha un tempo lungo. */
+    fun instants(move: Move, time: Double): List<Double> =
+        if (move.exposure <= 0) listOf(time) else List(PHOTO_SAMPLES) { time + move.exposure * it / (PHOTO_SAMPLES - 1) }
 
     /** Quale foto si vede a [s] del movimento, da 0 a [photos]: fra una e l'altra non si muove niente. */
     fun photo(s: Double, photos: Int = PHOTOS) = (s.coerceIn(0.0, 1.0) * photos + 1e-6).toInt()
@@ -400,19 +409,34 @@ object Moves {
     /** Il punto del movimento dove è stata scattata la foto che si vede a [s]. */
     private fun shot(s: Double) = photo(s).toDouble() / PHOTOS
 
-    /** Le riprese dove il tempo corre. */
-    private val HOURS = setOf("hyperlapse", "volo-hyper")
+    /**
+     * Chi passeggia nel viale dell'iperlapse: ai due lati, fuori dalla strada della camera, e davanti al monumento di
+     * traverso, dove il mosso si vede meglio. Il percorso e quanti sono.
+     */
+    private val strollers by lazy {
+        fun loop(x0: Double, x1: Double, y0: Double, y1: Double) = Track(listOf(P3(x0, y0), P3(x0, y1), P3(x1, y1), P3(x1, y0)), closed = true)
+        listOf(loop(-3.4, -2.9, -7.0, 18.0) to 5, loop(2.9, 3.4, -7.0, 18.0) to 5, loop(-9.0, 9.0, 19.6, 20.6) to 9)
+    }
 
     /** Chi passa a [time] secondi, col suo passo: gira sui marciapiedi e, se è libero, sul sentiero. */
     fun passers(move: Move, time: Double): List<Pair<Thing, People.Gait>> = buildList {
-        val fast = if (move.id in HOURS) 4 else 1
+        if (move.id == "hyperlapse") for ((i, stroller) in strollers.withIndex()) {
+            val (loop, n) = stroller
+            for (k in 0 until n) {
+                val walked = time * (1.2 + (k * 7 % 5) * 0.07) + loop.length * (k + 0.3 * (k * 3 % 4) / 4) / n
+                val (at, facing) = loop.at(walked, back = k % 2 == 1)
+                val who = Thing(Thing.Kind.PERSON, at, listOf(1.66, 1.8, 1.76)[(k + i) % 3], 0.5, facing, walking = true, tone = 1 + (k + i) % 3)
+                val stride = People.stride(who)
+                add(who to People.Gait(1.0, false, stride, walked / stride))
+            }
+        }
         val crossed = crossed(move)
         for ((i, loop) in sidewalks.withIndex()) {
             if (i == 0 && crossed) continue
             val n = listOf(5, 11, 9)[i]
             for (k in 0 until n) {
                 val speed = 1.2 + (k * 7 % 5) * 0.07
-                val walked = time * fast * speed + loop.length * (k + 0.3 * (k * 3 % 4) / 4) / n
+                val walked = time * speed + loop.length * (k + 0.3 * (k * 3 % 4) / 4) / n
                 val (at, facing) = loop.at(walked, back = k % 2 == 1)
                 // ognuno tiene la sua destra
                 val aside = P3(cos(facing), -sin(facing)) * (0.35 + 0.2 * (k % 3) / 3)
@@ -426,10 +450,9 @@ object Moves {
 
     /** Le auto che girano per le strade a [time] secondi, ognuna sulla sua destra. */
     fun traffic(move: Move, time: Double): List<Thing> {
-        val fast = if (move.id in HOURS) 3 else 1
         return lanes.flatMapIndexed { i, loop ->
             (0 until 4).map { k ->
-                val (at, facing) = loop.at(time * fast * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back = i == 1)
+                val (at, facing) = loop.at(time * (6.5 + i) + loop.length * (k + 0.12 * (k * 2 % 3)) / 4, back = i == 1)
                 Thing(Thing.Kind.CAR, at, 1.45, 1.8, facing, tone = 1 + (k * 2 + i) % 5)
             }
         }
@@ -1484,23 +1507,26 @@ object Moves {
             pose = { _ -> Pose.look(P3(0.0, -3.4, 1.45), P3(0.0, 0.0, 1.2)) }),
 
         Move("hyperlapse", "Iperlapse", "Hyperlapse: il time-lapse in movimento", Part.STYLE,
-            "Una foto ogni passo, poi tutte di seguito: il tempo corre e la camera vola nello spazio.",
+            "Una foto ogni passo, poi tutte di seguito: il tempo corre, la camera vola e chi si muove lascia la scia.",
             "Le persone sfrecciano, le nuvole corrono, e la camera attraversa un posto in pochi secondi. Racconta una città, un " +
                 "viaggio, un evento lungo.",
             Way(Level.EASY, listOf(
                 "Molti gimbal hanno la modalità Hyperlapse o Motionlapse: la fanno da soli, scattando mentre ti sposti.",
                 "Altrimenti: scegli un punto da inquadrare sempre, fai un passo (30–50 cm), scatta, e così via.",
-                "Servono tante foto: 25 foto fanno un secondo.")),
+                "Servono tante foto: 25 foto fanno un secondo.",
+                "Fra una foto e l'altra 2–3 secondi se si muovono persone e auto, anche 5 se riprendi il cielo.")),
             Way(Level.MEDIUM, listOf(
                 "Treppiede: spostalo di un passo alla volta, sempre puntato sullo stesso punto, e scatta.",
                 "Tieni il punto sempre allo stesso posto della griglia.",
                 "Poi si stabilizza in montaggio.")),
             listOf("Foto, non video: tutto in manuale (diaframma, tempo, ISO, bilanciamento del bianco) e fuoco manuale.",
-                "Tempo lungo (1/4–1 s) con un filtro ND: il mosso delle persone dà la velocità.",
+                "Tempo di 1 secondo con un filtro ND davanti: persone e auto vengono mosse, ed è quello che dà la velocità.",
+                "Al sole: ISO 100, f/11–f/16 e un ND64 o ND128. Con le nuvole o al tramonto ne basta uno più chiaro.",
+                "Intervallo di 2–3 secondi per persone e auto, fino a 5 per le nuvole.",
                 "Per il time-lapse da fermo la A7 IV ha la funzione di scatto a intervalli."),
             listOf("Il punto di riferimento che si sposta: tutto balla.",
                 "Esposizione automatica: l'immagine sfarfalla."),
-            24.0, english = "hyperlapse", aperture = 8.0, extras = boulevard, photos = PHOTOS,
+            24.0, english = "hyperlapse", aperture = 11.0, extras = boulevard, photos = PHOTOS, exposure = PHOTO_EXPOSURE,
             clock = Clock(8000L, 0.08, 0.92, even = true),
             crowd = { s ->
                 (0 until 3).map { k -> Thing(Thing.Kind.CLOUD, P3(lerp(-620.0, 620.0, (shot(s) * 1.5 + k / 3.0) % 1.0), 440.0, 100.0 + k * 25), 90.0, 250.0, tone = k) }

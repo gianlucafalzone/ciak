@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-1", "25 dicembre 2026", "Iperlapse più vero: 1 secondo di scatto e filtro ND", listOf(
+            "Nel disegno ogni foto è scattata con 1 secondo di tempo: persone e auto vengono mosse, con la scia, come negli iperlapse veri.",
+            "Fra una foto e l'altra passano 2 secondi e mezzo, e c'è più gente nel viale e davanti al monumento. Lo stesso nel volo Hyperlapse della Guida al drone.",
+            "Le istruzioni, per Sony e drone: 1 secondo con un filtro ND davanti, 2–3 secondi fra gli scatti con persone e auto, fino a 5 per il cielo.",
+            "Col Mini 5 Pro il diaframma è fisso: 1 secondo si fa bene al tramonto o con nuvole scure (ND64–ND128); in pieno sole servono filtri molto più scuri."
+        )),
         Entry("2026-12-24-2", "24 dicembre 2026", "Movimenti: Vortex dritto e un Iperlapse vero", listOf(
             "Nel Vortex la persona adesso parte dritta: guardando molto in su era disegnata storta.",
             "L'Iperlapse è fatto di 72 foto, una dopo l'altra: a ognuna ti avvicini di un passo e il monumento resta esattamente al centro.",
