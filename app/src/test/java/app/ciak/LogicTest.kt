@@ -60,6 +60,20 @@ class LogicTest {
         assertTrue(added.shots.drop(1).all { it.day == LocalDate.of(2027, 1, 2) && added.spot(it.spot) != null })
         // la terza giornata non c'è nel progetto di due giorni: la ripresa resta senza giorno
         assertNull(Paris.add(project, 2).shots.last().day)
+
+        // le lenti: lo zoom sta fra 16 e 35 mm; ci si avvicina o allontana camminando solo con lui (ha l'autofocus)
+        for (i in ideas) if (i.lens == Paris.Lens.WIDE) assertTrue(i.place, i.mm in 16..35) else assertEquals(0, i.mm)
+        for (i in ideas.filter { it.move in setOf("push-in", "pull-out") }) assertEquals(i.place, Paris.Lens.WIDE, i.lens)
+        assertEquals(Paris.Lens.entries.toSet(), ideas.map { it.lens }.toSet())
+        assertEquals("Sony 16-35 f/4 PZ a 24 mm", added.shots[1].lens)
+        // nelle riprese già aggiunte senza lente la si scrive; quelle scritte a mano e le altre restano
+        val bare = added.copy(shots = added.shots.mapIndexed { n, s -> s.copy(lens = if (n == 2) "Il mio" else "") })
+        assertTrue(Paris.missingLenses(bare))
+        val filled = Paris.withLenses(bare)
+        assertEquals("", filled.shots[0].lens)
+        assertEquals(first.glass, filled.shots[1].lens)
+        assertEquals("Il mio", filled.shots[2].lens)
+        assertTrue(!Paris.missingLenses(filled))
     }
 
     /** I movimenti: tutti completi, e i disegni fanno quello che dicono. */

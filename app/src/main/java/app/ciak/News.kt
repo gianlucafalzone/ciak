@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-5", "25 dicembre 2026", "Parigi con le tue lenti", listOf(
+            "In «Dove girare a Parigi» ogni posto dice con quale lente riprenderlo: il Sony 16-35 quando cammini o la cosa è alta, i Sirui anamorfici 35 e 75 mm per le riprese da cinema.",
+            "In cima c'è «Le tue lenti», coi consigli: fuoco a mano, SteadyShot, 1,33× o 1,6× e, se serve, APS-C.",
+            "Se avevi già aggiunto delle riprese, tocca «Scrivi le lenti nelle riprese già aggiunte»: riempie solo quelle senza obiettivo."
+        )),
         Entry("2026-12-25-4", "25 dicembre 2026", "Parigi in 4 giorni: dove girare a mano libera", listOf(
             "Nella pagina di un progetto, sotto «Posti», c'è «Dove girare a Parigi»: 20 posti suggestivi divisi in 4 giornate, con la luce giusta, cosa riprendere e come farlo tenendo la camera in mano.",
             "Aggiungi un posto solo, una giornata o tutti e 4 i giorni: diventano posti e riprese del progetto, con le ore della luce. Quello che avevi già resta com'è.",

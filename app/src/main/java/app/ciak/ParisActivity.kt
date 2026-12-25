@@ -45,13 +45,26 @@ class ParisActivity : CiakActivity() {
         body.addView(ui.text("Tocca un posto per leggere come riprenderlo e aggiungerlo al progetto. " +
             if (days.isEmpty()) "Metti le date al progetto per avere le ore della luce."
             else "Le ore della luce sono quelle dei giorni del progetto.", 14f, ui.color(R.color.muted)), ui.lp(bottom = 12))
+        val lenses = ui.card(body, "Le tue lenti")
+        Paris.Lens.entries.forEachIndexed { i, lens ->
+            lenses.addView(ui.text(lens.label, 14.5f), ui.lp(top = if (i > 0) 10 else 0))
+            lenses.addView(ui.text(lens.use, 12.5f, ui.color(R.color.muted)))
+        }
+        lenses.addView(ui.text("Coi Sirui", 14.5f), ui.lp(top = 10))
+        lenses.addView(ui.text(Paris.ANAMORPHIC_TIPS.joinToString("\n") { "• $it" }, 12.5f, ui.color(R.color.muted)),
+            ui.lp(bottom = 4))
+        if (Paris.missingLenses(project))
+            lenses.addView(ui.soft("Scrivi le lenti nelle riprese già aggiunte") {
+                store.update(projectId) { Paris.withLenses(it) }
+                render()
+            }, ui.lp(top = 8, bottom = 4))
         Paris.DAYS.forEachIndexed { index, d ->
             val date = days.getOrNull(index)
             val card = ui.card(body, "Giorno ${index + 1} · ${d.title}")
             if (date != null) card.addView(ui.text(Dates.title(date), 12.5f, ui.color(R.color.muted)), ui.lp(top = -6))
             d.ideas.forEachIndexed { i, idea ->
                 val added = Paris.has(project, idea)
-                ui.menuRow(card, idea.place, "${light(project, index, idea)}\n${idea.what}",
+                ui.menuRow(card, idea.place, "${light(project, index, idea)}\n${idea.what}\n${idea.glass}",
                     if (added) R.drawable.ic_check else R.drawable.ic_place, divider = i > 0,
                     tint = if (added) ui.color(R.color.ok) else Rows.lightColor(ui, idea.light)) {
                     show(project, index, idea)
@@ -83,7 +96,7 @@ class ParisActivity : CiakActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(idea.place)
             .setMessage("${light(project, index, idea)}\n\n${idea.what}.\n\n" +
-                "${idea.framing}${move?.let { " · ${it.name}" } ?: ""}\n\n${idea.tip}")
+                "${idea.framing}${move?.let { " · ${it.name}" } ?: ""}\n${idea.glass}\n\n${idea.tip}")
             .setNegativeButton("Chiudi", null)
         if (!Paris.has(project, idea)) dialog.setPositiveButton("Aggiungi") { _, _ -> add(index, listOf(idea)) }
         if (move != null) dialog.setNeutralButton("Come si fa") { _, _ -> MoveActivity.open(this, move.id) }
