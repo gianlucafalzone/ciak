@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-2", "25 dicembre 2026", "Guida al drone: Hyperlapse coi Waypoint", listOf(
+            "Nuovo volo «Hyperlapse coi Waypoint»: scegli tu i punti del percorso e il drone lo rifà scattando le foto.",
+            "C'è il disegno del giro attorno al monumento, coi passi uno per uno e i consigli."
+        )),
         Entry("2026-12-25-1", "25 dicembre 2026", "Iperlapse più vero: 1 secondo di scatto e filtro ND", listOf(
             "Nel disegno ogni foto è scattata con 1 secondo di tempo: persone e auto vengono mosse, con la scia, come negli iperlapse veri.",
             "Fra una foto e l'altra passano 2 secondi e mezzo, e c'è più gente nel viale e davanti al monumento. Lo stesso nel volo Hyperlapse della Guida al drone.",

@@ -192,7 +192,7 @@ La **guida al drone** (`Flights`, `DroneActivity`, per il DJI Mini 5 Pro col DJI
 dove stanno levette e rotelle (modalità 2), `Course` da dove si parte e per quanti secondi. `Flown` ne calcola il volo istante per
 istante: da lì vengono le mani sul radiocomando (`RcView`), quello che si vede nel suo schermo, il percorso e i passi scritti
 (`Flight.todo`), così non si contraddicono. `RcView` serve anche alla «prima ripresa» un passo alla volta e alla legenda dei comandi
-(`Rc`, `Still`). Il test `flights` controlla che nessun volo passi dentro alberi, case o muri. `Flights.of` dà i comandi alla pagina
+(`Rc`, `Still`). C'è anche l'Hyperlapse coi Waypoint, col percorso scelto punto per punto. Il test `flights` controlla che nessun volo passi dentro alberi, case o muri. `Flights.of` dà i comandi alla pagina
 di ogni movimento, con «Col drone». I nomi, i comandi dell'RC 2 e l'avvio delle
 modalità automatiche vengono dal manuale DJI.
 

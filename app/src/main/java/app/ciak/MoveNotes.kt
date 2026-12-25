@@ -242,7 +242,8 @@ object MoveNotes {
             "Stick appena toccati.",
             "Basso sul paesaggio o sull'acqua: sembra di galleggiare."),
         "hyperlapse" to easy(
-            "Molti droni hanno la modalità Hyperlapse: scegli il tipo (libero, in cerchio, dritto) e quanti scatti.",
+            "Molti droni hanno la modalità Hyperlapse: scegli il tipo (libero, in cerchio, dritto, coi waypoint) e quanti scatti.",
+            "Coi waypoint scegli tu il percorso punto per punto: è nella Guida al drone, «Hyperlapse coi Waypoint».",
             "Il drone scatta e monta tutto da solo.",
             "Tempo di 1 secondo con un filtro ND davanti: persone e auto vengono mosse.",
             "Fra gli scatti 2–3 secondi con persone e auto, fino a 5 per il cielo."),

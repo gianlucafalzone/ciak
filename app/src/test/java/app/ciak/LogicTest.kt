@@ -924,6 +924,16 @@ class LogicTest {
         val flight = Flights.byId("hyper")!!.flown.move
         assertEquals(72, flight.photos)
         assertEquals(1.0, flight.exposure, 1e-9)
+        // coi waypoint: stesse foto, il monumento resta al centro e la guida del movimento è sempre quella normale
+        val points = Flights.byId("hyper-waypoint")!!
+        assertEquals(72, points.flown.move.photos)
+        assertEquals(1.0, points.flown.move.exposure, 1e-9)
+        assertEquals("hyper", Flights.of("hyperlapse")!!.id)
+        for (i in 0..20) with(points.flown) {
+            val seen = Sight.project(pose(i / 20.0), subject(i / 20.0).at + P3(0.0, 0.0, 7.0), mm(i / 20.0), 1600.0, 900.0)!!
+            assertEquals(800.0, seen[0], 5.0)
+            assertEquals(450.0, seen[1], 5.0)
+        }
     }
 
     @Test fun films() {

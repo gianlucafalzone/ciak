@@ -310,8 +310,20 @@ object Flights {
             listOf("Tempo di 1 secondo: persone e auto vengono mosse. Davanti va un filtro ND.",
                 "Il Mini 5 Pro ha il diaframma fisso (f/1.8): al tramonto o con nuvole scure bastano ND64–ND128; in pieno sole 1 secondo vuole filtri molto più scuri.",
                 "Intervallo di 2–3 secondi con persone e auto, fino a 5 per il cielo.",
-                "Consuma molta batteria: parti con quella carica."), listOf("hyperlapse"),
+                "Consuma molta batteria: parti con quella carica.",
+                "Il percorso lo vuoi decidere tu, punto per punto? Guarda «Hyperlapse coi Waypoint»."), listOf("hyperlapse"),
             listOf("Da spento, monta il filtro ND sull'obiettivo.", "Sullo schermo, a destra, tocca l'icona della modalità di ripresa e scegli Hyperlapse.", "Metti i comandi manuali: ISO 100 e tempo 1 secondo. Se è troppo chiaro serve un ND più scuro.", "Scegli il tipo di volo, l'intervallo fra gli scatti (2–3 secondi, fino a 5 per il cielo) e la durata.", "Tocca Avvia: scatta le foto e monta il video da solo.")),
+        Flight("hyper-waypoint", "Hyperlapse coi Waypoint", "Il percorso lo scegli tu, punto per punto: il drone lo rifà scattando le foto.", Flight.Group.HELP, emptyList(),
+            Course(P3(-18.0, 12.0, 19.0), listOf(5.2, 5.2), aim = true, who = Course.Who.MONUMENT, plan = Diagram.TOP,
+                legs = listOf(leg("Dal punto 1 al 2", side = 0.6), leg("Dal 2 al 3", side = 0.6, ahead = 0.2)),
+                start = "Vola al primo punto, di lato al soggetto, lontano e più in alto di lui, e inquadralo."),
+            listOf("La velocità non si sceglie: viene dalla lunghezza del percorso e dal numero di foto. Più il percorso è lungo, più il video corre.",
+                "Il drone passa da un punto all'altro anche in curva: lascia spazio attorno e sotto, e prima prova il percorso guardandolo.",
+                "Tieni il soggetto nello stesso punto dello schermo in ogni waypoint: il video gira attorno a lui senza strappi.",
+                "Scatto, filtro ND e intervallo come nell'Hyperlapse normale. I nomi sullo schermo possono cambiare un po' con gli aggiornamenti di DJI Fly."), listOf("hyperlapse"),
+            listOf("Da spento, monta il filtro ND sull'obiettivo.", "Sullo schermo, a destra, tocca l'icona della modalità di ripresa, scegli Hyperlapse e poi Waypoint.", "Metti i comandi manuali: ISO 100 e tempo 1 secondo.",
+                "Vola con le levette al primo punto, inquadra e aggiungi il waypoint sullo schermo.", "Vola al punto dopo, gira il drone e la camera come li vuoi lì e aggiungilo. Vai avanti così: ne bastano due o tre.",
+                "Scegli l'intervallo fra gli scatti (2–3 secondi, fino a 5 per il cielo) e la durata del video.", "Tocca il pulsante di scatto sullo schermo: il drone fa il percorso, scatta e monta il video. Le levette non si toccano.")),
     )
 
     /** I voli come movimenti, per i disegni e per le immagini delle persone ([People.needed]). */
