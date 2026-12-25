@@ -323,13 +323,15 @@ class MoveActivity : CiakActivity() {
         val way = move.way(rig) ?: return
         how.addView(ui.text("Difficoltà ${rig.with}: ${way.level.label}", 13f,
             MovesActivity.levelColor(ui, way.level), bold = true), ui.lp(bottom = 12))
-        // col drone, prima le levette: è quello che non ci si ricorda
+        // col drone è tutto qui, senza altre pagine: le levette, cosa fare in fila e i consigli
         val flight = if (rig == Rig.DRONE) Flights.of(move.id) else null
         if (flight != null) {
             DroneActivity.hands(this, ui, how, flight)
-            how.addView(ui.soft("«${flight.name}» passo per passo") { DroneActivity.open(this, flight.id) }, ui.lp(top = 2, bottom = 14))
-        }
-        way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
+            how.addView(ui.medium(ui.text("Cosa devi fare", 14.5f)), ui.lp(top = 6, bottom = 8))
+            flight.todo().forEachIndexed { i, s -> ui.step(how, i + 1, s) }
+            how.addView(ui.medium(ui.text("I consigli", 14.5f)), ui.lp(top = 6, bottom = 4))
+            bullets(how, way.steps + flight.tips)
+        } else way.steps.forEachIndexed { i, s -> ui.step(how, i + 1, s) }
         val notes = when (rig) {
             Rig.GIMBAL -> listOf("I nomi delle modalità cambiano un po' da un gimbal all'altro: PF segue solo la rotazione, " +
                 "PTF anche l'inclinazione, Lock tiene ferma la direzione.")
@@ -337,7 +339,6 @@ class MoveActivity : CiakActivity() {
             Rig.DRONE -> listOf(MoveNotes.DRONE_SET, MoveNotes.DRONE_RULES)
         }
         for (n in notes) how.addView(ui.text(n, 12.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
-        if (rig == Rig.DRONE) how.addView(ui.soft("Tutta la guida al drone") { DroneActivity.open(this) }, ui.lp(top = 6, bottom = 4))
     }
 
     /** La stella in alto: piena se è fra i preferiti. */

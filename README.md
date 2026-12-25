@@ -193,7 +193,8 @@ dove stanno levette e rotelle (modalità 2), `Course` da dove si parte e per qua
 istante: da lì vengono le mani sul radiocomando (`RcView`), quello che si vede nel suo schermo, il percorso e i passi scritti
 (`Flight.todo`), così non si contraddicono. `RcView` serve anche alla «prima ripresa» un passo alla volta e alla legenda dei comandi
 (`Rc`, `Still`). C'è anche l'Hyperlapse coi Waypoint, col percorso scelto punto per punto. Il test `flights` controlla che nessun volo passi dentro alberi, case o muri. `Flights.of` dà i comandi alla pagina
-di ogni movimento, con «Col drone». I nomi, i comandi dell'RC 2 e l'avvio delle
+di ogni movimento, con «Col drone»: lì le mani, i passi e i consigli stanno nella pagina stessa. Fra i movimenti e la guida non ci
+sono rimandi, per non perdersi fra pagine una dentro l'altra: la guida si apre solo dalla cima dei Movimenti. I nomi, i comandi dell'RC 2 e l'avvio delle
 modalità automatiche vengono dal manuale DJI.
 
 La stella in alto nella pagina di un movimento lo mette fra i preferiti (`MovePrefs.favorites`), in cima all'elenco. I filtri dell'elenco sono riquadri squadrati (`Ui.tiles`, lo stile di tutti i pulsanti dell'app: `Ui.square`, `Ui.caps`, `Ui.paintTile`): «Come riprendi» ha anche «Tutti» (`MovePrefs.listRig` null), che mostra la difficoltà col gimbal, a mano e col drone in ogni riga.

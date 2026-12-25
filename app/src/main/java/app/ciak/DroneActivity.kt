@@ -186,20 +186,5 @@ class DroneActivity : CiakActivity() {
         f.todo().forEachIndexed { i, s -> ui.step(how, i + 1, s) }
         val tips = ui.card(body, if (f.tips.size > 1) "I consigli" else "Il consiglio")
         for (t in f.tips) tips.addView(ui.text(t, 14.5f), ui.lp(bottom = 6))
-        val moves = f.moves.mapNotNull { Moves.byId(it) }
-        if (moves.isNotEmpty()) {
-            val see = ui.card(body, "Lo stesso effetto nei Movimenti")
-            for (m in moves) {
-                val row = ui.row().apply { setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8)) }
-                row.addView(MoveView.thumb(this, m, 12), LinearLayout.LayoutParams(ui.dp(112), ui.dp(63)).apply { rightMargin = ui.dp(12) })
-                val texts = ui.column()
-                texts.addView(ui.medium(ui.text(m.name, 15f)))
-                texts.addView(ui.text(m.italian, 12.5f, ui.color(R.color.muted)))
-                row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
-                ui.touchable(row, 12)
-                row.setOnClickListener { MoveActivity.open(this, m.id) }
-                see.addView(row, ui.lp())
-            }
-        }
     }
 }

@@ -311,7 +311,7 @@ object Flights {
                 "Il Mini 5 Pro ha il diaframma fisso (f/1.8): al tramonto o con nuvole scure bastano ND64–ND128; in pieno sole 1 secondo vuole filtri molto più scuri.",
                 "Intervallo di 2–3 secondi con persone e auto, fino a 5 per il cielo.",
                 "Consuma molta batteria: parti con quella carica.",
-                "Il percorso lo vuoi decidere tu, punto per punto? Guarda «Hyperlapse coi Waypoint»."), listOf("hyperlapse"),
+                "Il percorso lo vuoi decidere tu, punto per punto? Nella Guida al drone c'è «Hyperlapse coi Waypoint»."), listOf("hyperlapse"),
             listOf("Da spento, monta il filtro ND sull'obiettivo.", "Sullo schermo, a destra, tocca l'icona della modalità di ripresa e scegli Hyperlapse.", "Metti i comandi manuali: ISO 100 e tempo 1 secondo. Se è troppo chiaro serve un ND più scuro.", "Scegli il tipo di volo, l'intervallo fra gli scatti (2–3 secondi, fino a 5 per il cielo) e la durata.", "Tocca Avvia: scatta le foto e monta il video da solo.")),
         Flight("hyper-waypoint", "Hyperlapse coi Waypoint", "Il percorso lo scegli tu, punto per punto: il drone lo rifà scattando le foto.", Flight.Group.HELP, emptyList(),
             Course(P3(-18.0, 12.0, 19.0), listOf(5.2, 5.2), aim = true, who = Course.Who.MONUMENT, plan = Diagram.TOP,
