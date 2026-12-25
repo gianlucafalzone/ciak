@@ -1257,6 +1257,12 @@ class LogicTest {
         // tutti i tipi di albero e tutti gli stili di casa
         assertEquals(Thing.Tree.entries.toSet(), trees.map { it.tree }.toSet())
         assertEquals(Thing.House.entries.toSet(), houses.map { it.house }.toSet())
+        // in centro i negozi: tanti, ognuno con due insegne diverse
+        val shops = houses.filter { it.house == Thing.House.SHOPS }
+        assertTrue("${shops.size}", shops.size >= houses.size / 3)
+        for (t in shops) assertEquals(2, Moves.shops(t).toSet().size)
+        assertTrue(shops.flatMap { Moves.shops(it) }.toSet().size >= 6)
+        assertTrue(houses.filter { it.house != Thing.House.SHOPS }.all { Moves.shops(it).isEmpty() })
         // davanti al monumento niente del paese lo copre, visto dal centro
         val m = Moves.monument
         assertTrue(m in Moves.world)

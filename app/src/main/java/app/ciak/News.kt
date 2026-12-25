@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-25-7", "25 dicembre 2026", "Nei movimenti una cittadina moderna, coi negozi", listOf(
+            "Al piano terra di tanti palazzi ci sono i negozi: vetrine con la merce, porte a vetri, tende colorate e insegne (bar, pane, fiori, libri, farmacia, gelati…).",
+            "Le case adesso sono moderne: tetto piano, finestre larghe, balconi di vetro e attici col terrazzo.",
+            "Non ci sono più le case con le travi di legno, né i tetti di coppi e le mansarde."
+        )),
         Entry("2026-12-25-6", "25 dicembre 2026", "Nei movimenti auto più vere e gli autobus", listOf(
             "Le auto sono ridisegnate: berline, utilitarie e SUV, con ruote che girano, specchietti, maniglie, fari, fanali e targhe.",
             "Per le strade del paese ci sono due autobus, uno per senso: frenano, aprono le porte alle fermate e ripartono, e le auto dietro aspettano in coda.",

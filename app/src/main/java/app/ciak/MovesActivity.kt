@@ -502,6 +502,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private val BUSH_KINDS = intArrayOf(0, 1, 0, 2, 0)
         private val CAR_COLORS = intArrayOf(0xFF5D7186.toInt(), 0xFFD9DADB.toInt(), 0xFF2E4C6D.toInt(), 0xFF8C2F2B.toInt(), 0xFF3B3E43.toInt(), 0xFFC9A24B.toInt())
         private val UP = P3(0.0, 0.0, 1.0)
+        /** Quanto è largo l'attico rispetto alla casa, e quanto sporgono i balconi (metri). */
+        private const val ATTIC_WIDE = 0.78
+        private const val BALCONY = 0.7
         /** Il fianco di un'auto fino ai finestrini: avanti e in alto, dal muso in su e poi verso la coda. */
         private val CAR_SIDE = listOf(2.15 to 0.38, 2.15 to 0.68, 1.98 to 0.8, 1.0 to 0.95, -1.8 to 0.98, -2.12 to 0.88, -2.15 to 0.4, -1.95 to 0.28, 1.95 to 0.28)
         private val MULTIPLY = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
@@ -1193,9 +1196,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 val a = t.width / 2
                 val d = a * t.house.deep
                 block(a, d, 0.0) + block(a, d, t.height * t.house.eave) + when (t.house) {
-                    Thing.House.FARM -> listOf(b.p(-a * 0.35, 0.0, t.height), b.p(a * 0.35, 0.0, t.height))
-                    Thing.House.TOWN -> block(a * 0.86, d * 0.72, t.height)
-                    Thing.House.TIMBER -> listOf(b.p(0.0, -d, t.height), b.p(0.0, d, t.height))
+                    Thing.House.SHOPS, Thing.House.FLATS -> block(a, d, t.height)
+                    // l'attico sta indietro
+                    Thing.House.ATTIC -> listOf(b.p(-a * ATTIC_WIDE, -d * 0.9, t.height), b.p(a * ATTIC_WIDE, -d * 0.9, t.height),
+                        b.p(a * ATTIC_WIDE, d * 0.3, t.height), b.p(-a * ATTIC_WIDE, d * 0.3, t.height))
                 }
             }
             Thing.Kind.MONUMENT -> block(t.width / 2, t.width * 0.2, 0.0) + block(t.width / 2, t.width * 0.2, t.height)
@@ -1233,241 +1237,301 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private class Side(val half: Double, val normal: P3, val main: Boolean, val on: (Double, Double) -> P3)
 
     /** I pezzi di una facciata, dal basso in alto nell'ordine in cui si disegnano: ognuno un colore solo, così si disegna in una volta. */
-    private enum class Piece { STONE, BEAM, DOOR, SHUTTER, FRAME, GLASS, SKY, BARS, SILL, FLOWER }
+    private enum class Piece { STONE, PANEL, DOOR, FRAME, GLASS, SKY, SHUTTER, BARS, SILL }
     private val parts = Array(Piece.entries.size) { Path() }
     private val partColors = IntArray(Piece.entries.size)
+    private val lettering = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
 
     /** Un rettangolo di una facciata, da aggiungere a [part]. */
     private fun piece(pose: Pose, side: Side, part: Piece, x0: Double, x1: Double, z0: Double, z1: Double, w: Double, h: Double) {
         polygon(parts[part.ordinal], pose, listOf(side.on(x0, z0), side.on(x1, z0), side.on(x1, z1), side.on(x0, z1)), w, h)
     }
 
-    /** Una trave da un punto all'altro di una facciata, larga [thick]. */
-    private fun beam(pose: Pose, side: Side, x0: Double, z0: Double, x1: Double, z1: Double, thick: Double, w: Double, h: Double) {
-        val length = hypot(x1 - x0, z1 - z0)
-        val u = -(z1 - z0) / length * thick / 2
-        val v = (x1 - x0) / length * thick / 2
-        polygon(parts[Piece.BEAM.ordinal], pose, listOf(side.on(x0 - u, z0 - v), side.on(x1 - u, z1 - v), side.on(x1 + u, z1 + v), side.on(x0 + u, z0 + v)), w, h)
-    }
-
-    /** Una casa europea in 3D, nel suo stile ([Thing.House]): muri con porte e finestre a ogni piano, tetto e comignolo. */
+    /** Una casa moderna in 3D, nel suo stile ([Thing.House]): finestre larghe, balconi di vetro, tetto piano e, al piano terra, i negozi. */
     private fun house(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
         val b = Basis(t.at, t.facing)
         val style = t.house
         val a = t.width / 2
         val d = a * style.deep
         val eave = t.height * style.eave
-        val ridge = t.height
+        val top = t.height
         // quanti pixel è un metro: da lontano meno dettagli
         val px = Sight.focal(lens, w) / max(depth - d, 1.0)
         val tone = Math.floorMod((t.at.x * 3 + t.at.y * 7).toInt(), 4)
         val wall = when (style) {
-            Thing.House.FARM -> intArrayOf(0xFFE2BE84.toInt(), 0xFFE3B79C.toInt(), 0xFFEDE6D8.toInt(), 0xFFD9A978.toInt())[tone]
-            Thing.House.TOWN -> intArrayOf(0xFFE3D9C4.toInt(), 0xFFD9CDB6.toInt(), 0xFFE9E0CF.toInt(), 0xFFDCCBB4.toInt())[tone]
-            Thing.House.TIMBER -> intArrayOf(0xFFF1EADB.toInt(), 0xFFEBD9B4.toInt(), 0xFFE9C9B4.toInt(), 0xFFF3EFE6.toInt())[tone]
+            Thing.House.SHOPS -> intArrayOf(0xFFF2EFE8.toInt(), 0xFFD8D2C6.toInt(), 0xFFD9BBA6.toInt(), 0xFFC3CCCC.toInt())[tone]
+            Thing.House.FLATS -> intArrayOf(0xFFF5F4F0.toInt(), 0xFFCBD0D5.toInt(), 0xFFEADFCB.toInt(), 0xFFB9C6B8.toInt())[tone]
+            Thing.House.ATTIC -> intArrayOf(0xFFEDEBE6.toInt(), 0xFFDAD2C6.toInt(), 0xFFAEB7C0.toInt(), 0xFFE8D9C6.toInt())[tone]
         }
-        val roof = when (style) {
-            Thing.House.FARM -> if (tone % 2 == 0) 0xFFB2664A.toInt() else 0xFFA65A41.toInt()
-            Thing.House.TOWN -> if (tone % 2 == 0) 0xFF5E6B7A.toInt() else 0xFF667180.toInt()
-            Thing.House.TIMBER -> if (tone % 2 == 0) 0xFF8E4A38.toInt() else 0xFF7C4437.toInt()
-        }
-        // quanto sporge il tetto, e dove finisce
-        val oa = a + if (style == Thing.House.TOWN) 0.12 else 0.45
-        val od = d + if (style == Thing.House.TOWN) 0.12 else 0.45
-        val low = if (style == Thing.House.TOWN) eave + 0.3 else eave - 0.18
-        // il comignolo sul colmo: visto dal basso lo coprono i muri e il tetto, visto dall'alto è davanti a tutto
-        fun chimney() {
-            if (px < 5) return
-            val at = Basis(if (style == Thing.House.TIMBER) b.p(0.0, -d * 0.35, 0.0) else b.p(-a * 0.3, 0.0, 0.0), t.facing)
-            box(canvas, pose, at, 0.32, 0.3, ridge - 0.25, ridge + 0.65, if (style == Thing.House.TOWN) scale(wall, 0.9) else 0xFFA9705A.toInt(), w, h)
-            box(canvas, pose, at, 0.4, 0.38, ridge + 0.65, ridge + 0.78, 0xFF7A5A4C.toInt(), w, h)
-        }
-        if (pose.at.z <= ridge) chimney()
-        // sotto la gronda, in ombra: prima dei muri, che ne lasciano vedere solo il bordo
-        if (style != Thing.House.TOWN) face(canvas, pose, listOf(b.p(-oa, od, low), b.p(oa, od, low), b.p(oa, -od, low), b.p(-oa, -od, low)), UP * -1.0, scale(wall, 0.62), w, h)
-        // il cornicione del palazzo: visto da sotto lo coprono i muri, visto da sopra li copre lui
-        fun cornice() = box(canvas, pose, b, oa + 0.15, od + 0.15, eave, low, scale(wall, 1.04), w, h)
-        if (style == Thing.House.TOWN && pose.at.z < eave) cornice()
-        val gable = style == Thing.House.TIMBER
         val sides = listOf(
             Side(a, b.front, true) { x, z -> b.p(x, d + 0.02, z) },
             Side(a, b.front * -1.0, false) { x, z -> b.p(-x, -d - 0.02, z) },
             Side(d, b.side, false) { x, z -> b.p(a + 0.02, -x, z) },
             Side(d, b.side * -1.0, false) { x, z -> b.p(-a - 0.02, x, z) })
-        sides.forEachIndexed { i, side ->
+        // l'attico visto da sotto il terrazzo: prima dei muri, che ne coprono la parte dietro al bordo
+        val under = style == Thing.House.ATTIC && pose.at.z < eave
+        if (under) penthouse(canvas, pose, b, a, d, eave, top, wall, tone, px, w, h)
+        for (side in sides) {
             val c = side.half
-            val outline = arrayListOf(side.on(-c, 0.0), side.on(c, 0.0), side.on(c, eave))
-            if (gable && i < 2) outline.add(side.on(0.0, ridge))
-            outline.add(side.on(-c, eave))
-            if (face(canvas, pose, outline, side.normal, wall, w, h) && px > 6) facade(canvas, pose, t, side, tone, eave, ridge, gable && i < 2, px, w, h)
+            val outline = listOf(side.on(-c, 0.0), side.on(c, 0.0), side.on(c, eave), side.on(-c, eave))
+            if (face(canvas, pose, outline, side.normal, wall, w, h) && px > 6) facade(canvas, pose, t, side, tone, eave, px, w, h)
         }
-        when (style) {
-            Thing.House.FARM -> {
-                // a padiglione: quattro falde
-                val r = a * 0.35
-                for (k in listOf(1.0, -1.0)) {
-                    slope(canvas, pose, b.p(-oa * k, od * k, low), b.p(oa * k, od * k, low), b.p(r * k, 0.0, ridge), b.p(-r * k, 0.0, ridge), roof, true, px, w, h)
-                    slope(canvas, pose, b.p(oa * k, od * k, low), b.p(oa * k, -od * k, low), b.p(r * k, 0.0, ridge), b.p(r * k, 0.0, ridge), roof, true, px, w, h)
-                }
+        if (style == Thing.House.ATTIC) {
+            // la soletta, il terrazzo e il parapetto di vetro: prima il lato dietro, poi l'attico, poi il lato davanti
+            val floor = eave + 0.15
+            band(canvas, pose, b, a + 0.12, d + 0.12, eave, floor, 0xFF5B6068.toInt(), w, h)
+            if (pose.at.z > floor) face(canvas, pose, listOf(b.p(-a, -d, floor), b.p(a, -d, floor), b.p(a, d, floor), b.p(-a, d, floor)), UP, 0xFFB9B2A6.toInt(), w, h)
+            if (!under) {
+                rails(canvas, pose, b, a, d, floor, false, w, h)
+                penthouse(canvas, pose, b, a, d, eave, top, wall, tone, px, w, h)
             }
-            Thing.House.TIMBER -> for (k in listOf(1.0, -1.0))
-                slope(canvas, pose, b.p(oa * k, od * k, low - 0.3), b.p(oa * k, -od * k, low - 0.3), b.p(0.0, -od * k, ridge + 0.05), b.p(0.0, od * k, ridge + 0.05), roof, false, px, w, h)
-            Thing.House.TOWN -> {
-                // la mansarda e il tetto piatto di zinco
-                if (pose.at.z >= eave) cornice()
-                val ta = a * 0.86
-                val td = d * 0.72
-                for (k in listOf(1.0, -1.0)) {
-                    slope(canvas, pose, b.p(-oa * k, od * k, low), b.p(oa * k, od * k, low), b.p(ta * k, td * k, ridge), b.p(-ta * k, td * k, ridge), roof, false, px, w, h)
-                    slope(canvas, pose, b.p(oa * k, od * k, low), b.p(oa * k, -od * k, low), b.p(ta * k, -td * k, ridge), b.p(ta * k, td * k, ridge), roof, false, px, w, h)
-                }
-                face(canvas, pose, listOf(b.p(-ta, td, ridge), b.p(ta, td, ridge), b.p(ta, -td, ridge), b.p(-ta, -td, ridge)), UP, scale(roof, 1.25), w, h)
-                // gli abbaini
-                if (px > 7) for (k in listOf(1.0, -1.0)) {
-                    if (!faces(pose, b.p(0.0, od * k, low), b.front * k)) continue
-                    val n = columns(a, true)
-                    for (i in 0 until n) {
-                        val at = Basis(b.p(-a + (i + 0.5) * 2 * a / n, d * 0.86 * k, 0.0), t.facing)
-                        val high = low + (ridge - low) * 0.78
-                        box(canvas, pose, at, 0.5, d * 0.13, low + 0.15, high, scale(wall, 1.02), w, h)
-                        val on = { x: Double, z: Double -> at.p(x, (d * 0.13 + 0.01) * k, z) }
-                        panel(canvas, pose, on, -0.32, 0.32, low + 0.3, high - 0.15, 0xFF2E4256.toInt(), w, h)
-                        panel(canvas, pose, on, -0.32, 0.32, low + (high - low) * 0.6, high - 0.15, 0xFF7E99B2.toInt(), w, h)
-                    }
-                }
+            rails(canvas, pose, b, a, d, floor, true, w, h)
+        } else {
+            // il parapetto del tetto piano, col suo bordo più scuro; sopra la guaina e i pannelli solari
+            band(canvas, pose, b, a + 0.08, d + 0.08, eave, top - 0.08, wall, w, h)
+            band(canvas, pose, b, a + 0.14, d + 0.14, top - 0.08, top, 0xFF5B6068.toInt(), w, h)
+            if (pose.at.z > top) {
+                face(canvas, pose, listOf(b.p(-a + 0.2, -d + 0.2, top), b.p(a - 0.2, -d + 0.2, top), b.p(a - 0.2, d - 0.2, top), b.p(-a + 0.2, d - 0.2, top)), UP, 0xFF8E9296.toInt(), w, h)
+                if (px > 4) for (k in -1..1) face(canvas, pose, listOf(b.p(k * a * 0.55 - a * 0.22, -d * 0.6, top + 0.05), b.p(k * a * 0.55 + a * 0.22, -d * 0.6, top + 0.05),
+                    b.p(k * a * 0.55 + a * 0.22, 0.0, top + 0.45), b.p(k * a * 0.55 - a * 0.22, 0.0, top + 0.45)), UP, 0xFF27405F.toInt(), w, h)
             }
         }
-        if (pose.at.z > ridge) chimney()
+        // quello che sporge dalla facciata: solo se la si vede
+        if (!faces(pose, b.p(0.0, d, 0.0), b.front)) return
+        if (style != Thing.House.ATTIC) balconies(canvas, pose, t, b, a, d, eave, px, w, h)
+        if (style == Thing.House.SHOPS) awnings(canvas, pose, t, b, a, d, px, w, h)
     }
+
+    /** Solo i fianchi di un parallelepipedo, per quello che corre attorno alla casa: il sotto coprirebbe i muri. */
+    private fun band(canvas: Canvas, pose: Pose, b: Basis, a: Double, d: Double, z0: Double, z1: Double, color: Int, w: Double, h: Double) {
+        face(canvas, pose, listOf(b.p(-a, d, z0), b.p(a, d, z0), b.p(a, d, z1), b.p(-a, d, z1)), b.front, color, w, h)
+        face(canvas, pose, listOf(b.p(a, -d, z0), b.p(-a, -d, z0), b.p(-a, -d, z1), b.p(a, -d, z1)), b.front * -1.0, color, w, h)
+        face(canvas, pose, listOf(b.p(a, d, z0), b.p(a, -d, z0), b.p(a, -d, z1), b.p(a, d, z1)), b.side, color, w, h)
+        face(canvas, pose, listOf(b.p(-a, -d, z0), b.p(-a, d, z0), b.p(-a, d, z1), b.p(-a, -d, z1)), b.side * -1.0, color, w, h)
+    }
+
+    /** Il parapetto di vetro attorno al terrazzo: i lati vicini a chi guarda ([near]) o quelli lontani. */
+    private fun rails(canvas: Canvas, pose: Pose, b: Basis, a: Double, d: Double, floor: Double, near: Boolean, w: Double, h: Double) {
+        val rails = listOf(
+            b.front to { x: Double, z: Double -> b.p(x * a, d, z) },
+            b.front * -1.0 to { x: Double, z: Double -> b.p(x * a, -d, z) },
+            b.side to { x: Double, z: Double -> b.p(a, x * d, z) },
+            b.side * -1.0 to { x: Double, z: Double -> b.p(-a, x * d, z) })
+        for ((normal, on) in rails) if (faces(pose, on(0.0, floor), normal) == near) glass(canvas, pose, on, -1.0, 1.0, floor, floor + 1.0, w, h)
+    }
+
+    /** L'attico, più indietro della facciata: le vetrate e il tetto a sbalzo. */
+    private fun penthouse(canvas: Canvas, pose: Pose, b: Basis, a: Double, d: Double, eave: Double, top: Double, wall: Int, tone: Int, px: Double, w: Double, h: Double) {
+        val floor = eave + 0.15
+        val at = Basis(b.p(0.0, -d * 0.3, 0.0), atan2(b.front.x, b.front.y))
+        val ha = a * ATTIC_WIDE
+        val hd = d * 0.6
+        val roof = if (tone % 2 == 0) 0xFF4A4F57.toInt() else 0xFFF4F2EC.toInt()
+        val oa = ha + 0.3
+        val od = hd + 0.35
+        // il sotto del tetto, prima dei muri che ne lasciano vedere solo il bordo
+        face(canvas, pose, listOf(at.p(-oa, od, top - 0.15), at.p(oa, od, top - 0.15), at.p(oa, -od, top - 0.15), at.p(-oa, -od, top - 0.15)), UP * -1.0, scale(roof, 0.8), w, h)
+        band(canvas, pose, at, ha, hd, floor, top - 0.15, scale(wall, 0.92), w, h)
+        val glaze = if (light.lamps) 0xFFFFC86E.toInt() else 0xFF2B3D50.toInt()
+        val walls = listOf(at.front to { x: Double, z: Double -> at.p(x * ha, hd + 0.01, z) },
+            at.side to { x: Double, z: Double -> at.p(ha + 0.01, x * hd, z) },
+            at.side * -1.0 to { x: Double, z: Double -> at.p(-ha - 0.01, x * hd, z) })
+        for ((normal, on) in walls) if (px > 5 && faces(pose, on(0.0, floor), normal)) {
+            panel(canvas, pose, on, -0.82, 0.82, floor + 0.05, top - 0.45, 0xFF3A3F45.toInt(), w, h)
+            for (k in 0 until 3) panel(canvas, pose, on, -0.79 + k * 0.54, -0.29 + k * 0.54, floor + 0.12, top - 0.52, glaze, w, h)
+        }
+        band(canvas, pose, at, oa, od, top - 0.15, top, roof, w, h)
+        if (pose.at.z > top) face(canvas, pose, listOf(at.p(-oa, -od, top), at.p(oa, -od, top), at.p(oa, od, top), at.p(-oa, od, top)), UP, roof, w, h)
+    }
+
+    /** Una lastra di vetro col corrimano, sul piano [on] (di lato, in alto). */
+    private fun glass(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x0: Double, x1: Double, z0: Double, z1: Double, w: Double, h: Double) {
+        panel(canvas, pose, on, x0, x1, z0, z1, 0x559FC4D8, w, h)
+        panel(canvas, pose, on, x0, x1, z1 - 0.07, z1, 0xFF4A4F57.toInt(), w, h)
+    }
+
+    /** I balconi dei piani sopra: la soletta che sporge e il parapetto di vetro. */
+    private fun balconies(canvas: Canvas, pose: Pose, t: Thing, b: Basis, a: Double, d: Double, eave: Double, px: Double, w: Double, h: Double) {
+        if (px < 5) return
+        val floors = floors(eave)
+        val storey = eave / floors
+        // coi negozi un balcone lungo quanto la facciata, nelle palazzine due
+        val spans = if (t.house == Thing.House.SHOPS) listOf(-a * 0.92 to a * 0.92) else listOf(-a * 0.93 to -a * 0.3, a * 0.3 to a * 0.93)
+        // prima i più lontani dall'altezza di chi guarda, poi quelli davanti
+        for (i in (1 until floors).sortedByDescending { abs(it * storey - pose.at.z) }) for ((x0, x1) in spans) {
+            val z = i * storey
+            val at = Basis(b.p((x0 + x1) / 2, d + BALCONY / 2, 0.0), atan2(b.front.x, b.front.y))
+            val half = (x1 - x0) / 2
+            box(canvas, pose, at, half, BALCONY / 2, z - 0.06, z + 0.12, 0xFFD5D2CA.toInt(), w, h)
+            for (k in listOf(-1.0, 1.0)) if (faces(pose, at.p(k * half, 0.0, z), at.side * k))
+                glass(canvas, pose, { y, v -> at.p(k * half, y, v) }, -BALCONY / 2, BALCONY / 2, z + 0.12, z + 1.05, w, h)
+            glass(canvas, pose, { x, v -> at.p(x, BALCONY / 2, v) }, -half, half, z + 0.12, z + 1.05, w, h)
+        }
+    }
+
+    /** Le tende dei negozi e le loro insegne, col nome ([Moves.shops]). */
+    private fun awnings(canvas: Canvas, pose: Pose, t: Thing, b: Basis, a: Double, d: Double, px: Double, w: Double, h: Double) {
+        if (px < 5) return
+        Moves.shops(t).forEachIndexed { k, name ->
+            // il primo a sinistra di chi guarda, cioè dal lato positivo
+            val x1 = if (k == 0) a - 0.1 else -0.05
+            val x0 = if (k == 0) 0.05 else -a + 0.1
+            val color = shopColor(name)
+            fun cloth(u0: Double, u1: Double, c: Int) {
+                face.reset()
+                if (!polygon(face, pose, listOf(b.p(u0, d + 0.03, 2.55), b.p(u1, d + 0.03, 2.55), b.p(u1, d + 0.85, 2.22), b.p(u0, d + 0.85, 2.22)), w, h)) return
+                // da sotto è in ombra
+                paint.color = tint(if (pose.at.z > 2.4) c else scale(c, 0.72))
+                canvas.drawPath(face, paint)
+                panel(canvas, pose, { x, z -> b.p(x, d + 0.85, z) }, u0, u1, 2.08, 2.22, c, w, h)
+            }
+            cloth(x0 + 0.1, x1 - 0.1, color)
+            if (px > 10) {
+                val stripe = (x1 - x0 - 0.2) / 7
+                for (i in 1..5 step 2) cloth(x0 + 0.1 + i * stripe, x0 + 0.1 + (i + 1) * stripe, 0xFFF4F1EA.toInt())
+            }
+            sign(canvas, pose, b, d, x0 + 0.15, x1 - 0.15, name, scale(color, 0.7), px, w, h)
+        }
+    }
+
+    /** L'insegna: il riquadro col nome, scritto in prospettiva sulla facciata. */
+    private fun sign(canvas: Canvas, pose: Pose, b: Basis, d: Double, x0: Double, x1: Double, name: String, color: Int, px: Double, w: Double, h: Double) {
+        val z0 = 2.62
+        val z1 = 3.12
+        val on = { x: Double, z: Double -> b.p(x, d + 0.05, z) }
+        panel(canvas, pose, on, x0, x1, z0, z1, color, w, h)
+        if (px < 9 || softness > 6) return
+        // in alto a sinistra, in alto a destra, in basso a destra, in basso a sinistra di chi legge
+        val corners = listOf(on(x1, z1), on(x0, z1), on(x0, z0), on(x1, z0))
+        val wide = ((x1 - x0) * 100).toFloat()
+        val tall = ((z1 - z0) * 100).toFloat()
+        floatArrayOf(0f, 0f, wide, 0f, wide, tall, 0f, tall).copyInto(src)
+        corners.forEachIndexed { i, corner ->
+            val p = Sight.project(pose, corner, lens, w, h) ?: return
+            dst[i * 2] = p[0].toFloat()
+            dst[i * 2 + 1] = p[1].toFloat()
+        }
+        if (!matrix.setPolyToPoly(src, 0, dst, 0, 4)) return
+        lettering.color = tint(if (light.lamps) 0xFFFFE7B0.toInt() else 0xFFFFFFFF.toInt())
+        lettering.maskFilter = paint.maskFilter
+        lettering.textScaleX = 1f
+        lettering.textSize = tall * 0.78f
+        lettering.textScaleX = min(1f, wide * 0.9f / lettering.measureText(name))
+        canvas.save()
+        canvas.concat(matrix)
+        canvas.drawText(name, wide / 2, tall * 0.78f, lettering)
+        canvas.restore()
+    }
+
+    private fun shopColor(name: String) = when (name) {
+        "BAR" -> 0xFF8C2F2B.toInt()
+        "PANE" -> 0xFFC08A35.toInt()
+        "FIORI" -> 0xFFB84E78.toInt()
+        "LIBRI" -> 0xFF2E4C6D.toInt()
+        "FARMACIA" -> 0xFF2E8B57.toInt()
+        "GELATI" -> 0xFF2A9AA8.toInt()
+        "MODA" -> 0xFF34363C.toInt()
+        "PIZZA" -> 0xFFC2452D.toInt()
+        "FRUTTA" -> 0xFF5E8C31.toInt()
+        else -> 0xFF5A4A8A.toInt()
+    }
+
+    /** Le vetrine dei due negozi, con la merce in mostra, e le porte a vetri. */
+    private fun shopfronts(canvas: Canvas, pose: Pose, t: Thing, side: Side, px: Double, w: Double, h: Double) {
+        val c = side.half
+        Moves.shops(t).forEachIndexed { k, name ->
+            val x1 = if (k == 0) c - 0.1 else -0.05
+            val x0 = if (k == 0) 0.05 else -c + 0.1
+            val color = shopColor(name)
+            val glaze = if (light.lamps) 0xFFFFD58A.toInt() else 0xFF33495E.toInt()
+            panel(canvas, pose, side.on, x0, x1, 0.0, 2.58, 0xFF3A3F45.toInt(), w, h)
+            // la porta verso il centro, la vetrina verso l'angolo
+            val cut = if (k == 0) x0 + (x1 - x0) * 0.34 else x1 - (x1 - x0) * 0.34
+            val show = if (k == 0) cut to x1 - 0.12 else x0 + 0.12 to cut
+            val door = if (k == 0) x0 + 0.12 to cut - 0.1 else cut + 0.1 to x1 - 0.12
+            panel(canvas, pose, side.on, show.first, show.second, 0.4, 2.15, glaze, w, h)
+            panel(canvas, pose, side.on, door.first, door.second, 0.04, 2.15, glaze, w, h)
+            if (px < 14 || softness > 5) return@forEachIndexed
+            // la merce su due ripiani
+            val step = (show.second - show.first) / 6
+            for (shelf in 0..1) {
+                val z = 0.55 + shelf * 0.62
+                panel(canvas, pose, side.on, show.first, show.second, z - 0.05, z, 0xFFCFC3B0.toInt(), w, h)
+                for (i in 0 until 6) {
+                    val x = show.first + (i + 0.2) * step
+                    val tall = 0.18 + Math.floorMod(i * 5 + shelf * 3 + name.length, 4) * 0.07
+                    val goods = if ((i + shelf) % 3 == 0) 0xFFF2E3B8.toInt() else if ((i + shelf) % 3 == 1) color else scale(color, 1.5)
+                    panel(canvas, pose, side.on, x, x + step * 0.6, z, z + tall, goods, w, h)
+                }
+            }
+            panel(canvas, pose, side.on, show.first, show.second, 1.95, 2.15, 0x40FFFFFF, w, h)
+            val middle = (door.first + door.second) / 2
+            panel(canvas, pose, side.on, middle - 0.03, middle + 0.03, 0.04, 2.15, 0xFF3A3F45.toInt(), w, h)
+            panel(canvas, pose, side.on, middle + 0.08, middle + 0.14, 0.9, 1.35, 0xFFE8E8E8.toInt(), w, h)
+        }
+    }
+
+    /** Quanti piani stanno in muri alti [eave]. */
+    private fun floors(eave: Double) = max(1, Math.round(eave / 3.1).toInt())
 
     /** Quante finestre stanno di fila su un lato largo due volte [half]. */
-    private fun columns(half: Double, main: Boolean) = max(if (main) 3 else 1, (2 * half / 2.3).toInt())
-
-    /** Una falda del tetto: [a] e [b] in basso, [c] e [d] in alto; le file di coppi vanno in giù ([down]), le tegole piatte e l'ardesia di lato. */
-    private fun slope(canvas: Canvas, pose: Pose, a: P3, b: P3, c: P3, d: P3, color: Int, down: Boolean, px: Double, w: Double, h: Double) {
-        val u = b - a
-        val v = d - a
-        val normal = P3(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x).let { it * (1 / it.length()) }.let { if (it.z < 0) it * -1.0 else it }
-        if (!face(canvas, pose, listOf(a, b, c, d), normal, color, w, h)) return
-        // le file compaiono piano avvicinandosi
-        val shown = ((px - 9) / 12).coerceIn(0.0, 1.0) * (1 - softness / 6).coerceIn(0.0, 1.0)
-        if (shown == 0.0) return
-        stroke.color = alpha(tint(scale(lighten(color, normal), 0.72)), (190 * shown).toInt())
-        stroke.strokeWidth = max(0.8f, (px * 0.05).toFloat())
-        if (down) {
-            val n = (u.length() / 0.55).toInt().coerceIn(4, 18)
-            for (i in 1 until n) {
-                val f = i / n.toDouble()
-                line(canvas, pose, a + u * f, d + (c - d) * f, w, h)
-            }
-        } else {
-            val n = (v.length() / 0.45).toInt().coerceIn(3, 12)
-            for (i in 1 until n) {
-                val f = i / n.toDouble()
-                line(canvas, pose, a + (d - a) * f, b + (c - b) * f, w, h)
-            }
-        }
-    }
+    private fun columns(half: Double, main: Boolean) = max(if (main) 3 else 1, (2 * half / 2.6).toInt())
 
     /** Porte, finestre e decori di un lato, piano per piano, nello stile della casa. */
-    private fun facade(canvas: Canvas, pose: Pose, t: Thing, side: Side, tone: Int, eave: Double, ridge: Double, gable: Boolean, px: Double, w: Double, h: Double) {
+    private fun facade(canvas: Canvas, pose: Pose, t: Thing, side: Side, tone: Int, eave: Double, px: Double, w: Double, h: Double) {
         val style = t.house
         val n = side.normal
         for (p in parts) p.reset()
-        val shutter = when (style) {
-            Thing.House.TOWN -> 0xFFB9C0C2.toInt()
-            Thing.House.TIMBER -> intArrayOf(0xFF7A2E2A.toInt(), 0xFF3F5E46.toInt(), 0xFF38566F.toInt(), 0xFF7A2E2A.toInt())[tone]
-            else -> intArrayOf(0xFF4A6A4B.toInt(), 0xFF6B4A35.toInt(), 0xFF3F6E93.toInt(), 0xFF4F6F5C.toInt())[tone]
-        }
         fun color(part: Piece, c: Int, lit: Boolean = true) { partColors[part.ordinal] = tint(if (lit) lighten(c, n) else c) }
-        color(Piece.STONE, if (style == Thing.House.TOWN) 0xFFC4B79E.toInt() else 0xFFA99C8A.toInt())
-        color(Piece.BEAM, 0xFF5A3B2A.toInt())
-        color(Piece.SHUTTER, shutter)
-        color(Piece.FRAME, if (style == Thing.House.TIMBER) 0xFFFFFFFF.toInt() else 0xFFF4EEE2.toInt())
+        color(Piece.STONE, 0xFF6E7278.toInt())
+        color(Piece.PANEL, intArrayOf(0xFFB5654A.toInt(), 0xFF3F6470.toInt(), 0xFFC99A45.toInt(), 0xFF5A626C.toInt())[tone])
+        color(Piece.DOOR, 0xFF2F343B.toInt())
+        color(Piece.FRAME, 0xFF3A3F45.toInt())
         // all'alba e al tramonto in qualche casa la luce è accesa, le altre rispecchiano il cielo
         val home = light.lamps && Math.floorMod((t.at.x * 5 + t.at.y * 3).toInt(), 3) == 0
         color(Piece.GLASS, if (home) 0xFFFFC86E.toInt() else 0xFF2B3D50.toInt(), false)
         color(Piece.SKY, if (home) 0xFFFFDFA0.toInt() else mix(0xFF7E99B2.toInt(), light.sky[2], if (light.lamps) 0.6 else 0.0), false)
-        color(Piece.BARS, if (style == Thing.House.TOWN) 0xFF2B2E33.toInt() else 0xFFF1EBDF.toInt())
-        color(Piece.SILL, if (style == Thing.House.TOWN) 0xFFF0E7D6.toInt() else 0xFFCFC3B0.toInt())
-        color(Piece.DOOR, intArrayOf(0xFF5F3E2B.toInt(), 0xFF3E5A4A.toInt(), 0xFF4B3A33.toInt(), 0xFF6E3B2C.toInt())[tone])
-        color(Piece.FLOWER, 0xFFC2453F.toInt())
+        color(Piece.SHUTTER, 0xFFBFC3C6.toInt())
+        color(Piece.BARS, 0xFF3A3F45.toInt())
+        color(Piece.SILL, 0xFFE4E1DA.toInt())
         val c = side.half
         val fine = px > 14 && softness < 5
-        val floors = max(1, Math.round(eave / 2.9).toInt())
+        val floors = floors(eave)
         val storey = eave / floors
         val n0 = columns(c, side.main)
         val step = 2 * c / n0
-        // lo zoccolo di pietra
-        piece(pose, side, Piece.STONE, -c, c, 0.0, if (style == Thing.House.TOWN) 0.7 else 0.45, w, h)
-        when (style) {
-            // le pietre agli angoli
-            Thing.House.FARM -> if (fine) {
-                var z = 0.45
-                var long = true
-                while (z < eave - 0.4) {
-                    val r = if (long) 0.5 else 0.3
-                    piece(pose, side, Piece.STONE, -c, -c + r, z, z + 0.3, w, h)
-                    piece(pose, side, Piece.STONE, c - r, c, z, z + 0.3, w, h)
-                    z += 0.36
-                    long = !long
-                }
-            }
-            // le fasce di pietra fra un piano e l'altro
-            Thing.House.TOWN -> for (i in 1 until floors) piece(pose, side, Piece.SILL, -c, c, i * storey - 0.12, i * storey + 0.08, w, h)
-            Thing.House.TIMBER -> {
-                val thick = 0.2
-                for (i in 1..floors) beam(pose, side, -c, i * storey - 0.05, c, i * storey - 0.05, thick, w, h)
-                for (k in 0..n0) {
-                    val x = (-c + k * step).coerceIn(-c + 0.1, c - 0.1)
-                    beam(pose, side, x, 0.45, x, eave, thick, w, h)
-                }
-                // le croci e le saette, sui piani sopra
-                if (px > 9) for (i in 0 until floors) for (k in 0 until n0) {
-                    val x0 = -c + k * step
-                    val z0 = i * storey + if (i == 0) 0.5 else 0.05
-                    if (i > 0 || (k != n0 / 2 && side.main)) {
-                        beam(pose, side, x0 + 0.1, z0, x0 + step - 0.1, z0 + storey * 0.28, 0.12, w, h)
-                        beam(pose, side, x0 + 0.1, z0 + storey * 0.28, x0 + step - 0.1, z0, 0.12, w, h)
-                    }
-                }
-                if (gable) {
-                    // il timpano: travi orizzontali, il puntone in mezzo e le due diagonali
-                    val rise = ridge - eave
-                    beam(pose, side, -c * 0.52, eave + rise * 0.48, c * 0.52, eave + rise * 0.48, thick, w, h)
-                    beam(pose, side, 0.0, eave + rise * 0.48, 0.0, ridge - 0.2, thick, w, h)
-                    beam(pose, side, -c + 0.05, eave, -0.05, ridge - 0.1, thick, w, h)
-                    beam(pose, side, c - 0.05, eave, 0.05, ridge - 0.1, thick, w, h)
-                    for (k in listOf(-1.0, 1.0)) {
-                        beam(pose, side, k * c * 0.5, eave, k * c * 0.5, eave + rise * 0.48, thick * 0.8, w, h)
-                    }
-                    opening(pose, side, 0.0, eave + rise * 0.1, eave + rise * 0.42, 0.42, style, fine, w, h)
-                }
-            }
-        }
+        val half = min(0.85, step * 0.37)
+        val shops = style == Thing.House.SHOPS && side.main
+        // lo zoccolo
+        piece(pose, side, Piece.STONE, -c, c, 0.0, 0.35, w, h)
+        // il riquadro colorato che sale su un lato della facciata
+        if (style != Thing.House.SHOPS && side.main) piece(pose, side, Piece.PANEL, -c, -c + step, 0.35, eave, w, h)
+        // la fascia fra un piano e l'altro
+        for (i in 1 until floors) piece(pose, side, Piece.SILL, -c, c, i * storey - 0.1, i * storey + 0.05, w, h)
         for (i in 0 until floors) for (k in 0 until n0) {
+            if (i == 0 && shops) continue
             val x = -c + (k + 0.5) * step
             val z = i * storey
             if (i == 0 && side.main && k == n0 / 2) {
-                // la porta, con la cornice di pietra e il gradino
-                val top = min(2.35, storey - 0.35)
-                piece(pose, side, Piece.STONE, x - 0.72, x + 0.72, 0.0, top + 0.18, w, h)
-                piece(pose, side, Piece.DOOR, x - 0.52, x + 0.52, 0.06, top, w, h)
-                if (fine) {
-                    piece(pose, side, Piece.GLASS, x - 0.36, x + 0.36, top - 0.42, top - 0.1, w, h)
-                    piece(pose, side, Piece.SILL, x - 0.85, x + 0.85, 0.0, 0.12, w, h)
-                }
+                // il portone a vetri, con la pensilina e il gradino
+                val top = min(2.35, storey - 0.3)
+                piece(pose, side, Piece.DOOR, x - 0.62, x + 0.62, 0.06, top, w, h)
+                piece(pose, side, Piece.GLASS, x - 0.5, x - 0.06, 0.2, top - 0.15, w, h)
+                piece(pose, side, Piece.GLASS, x + 0.06, x + 0.5, 0.2, top - 0.15, w, h)
+                piece(pose, side, Piece.FRAME, x - 0.9, x + 0.9, top + 0.06, top + 0.18, w, h)
+                if (fine) piece(pose, side, Piece.SILL, x - 0.85, x + 0.85, 0.0, 0.12, w, h)
                 continue
             }
-            val french = style == Thing.House.TOWN && i > 0
-            val sill = z + if (french) 0.25 else min(0.95, storey * 0.34)
-            opening(pose, side, x, sill, min(z + storey - if (french) 0.5 else storey * 0.17, sill + if (french) 2.3 else 1.55), if (style == Thing.House.TOWN) 0.5 else 0.45, style, fine, w, h)
-            // il balcone di ferro
-            if (french) {
-                piece(pose, side, Piece.BARS, x - 0.72, x + 0.72, z + 0.98, z + 1.05, w, h)
-                piece(pose, side, Piece.BARS, x - 0.72, x + 0.72, z + 0.16, z + 0.24, w, h)
-                if (fine) for (j in 0..9) (x - 0.7 + j * 0.15).let { u -> piece(pose, side, Piece.BARS, u, u + 0.035, z + 0.2, z + 1.0, w, h) }
-            }
+            // sui balconi le porte finestre
+            val french = side.main && style != Thing.House.ATTIC && i > 0
+            val sill = z + if (french) 0.1 else min(0.85, storey * 0.3)
+            val high = z + storey * 0.84
+            // ogni tanto la tapparella è un po' abbassata
+            val blind = Math.floorMod(i * 7 + k * 3 + tone + (n.x * 5).toInt(), 4).let { if (it < 2) it * 0.2 else 0.0 }
+            opening(pose, side, x, sill, high, half, blind, fine, w, h)
         }
         for (part in Piece.entries) {
             val path = parts[part.ordinal]
@@ -1475,26 +1539,18 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.color = partColors[part.ordinal]
             canvas.drawPath(path, paint)
         }
+        if (shops) shopfronts(canvas, pose, t, side, px, w, h)
     }
 
-    /** Una finestra al centro [x] di una facciata, dal davanzale [z0] a [z1], larga due volte [half]: persiane aperte, cornice, vetro col cielo. */
-    private fun opening(pose: Pose, side: Side, x: Double, z0: Double, z1: Double, half: Double, style: Thing.House, fine: Boolean, w: Double, h: Double) {
-        if (style != Thing.House.TOWN) {
-            val r = half * 0.95
-            piece(pose, side, Piece.SHUTTER, x - half - 0.06 - r, x - half - 0.06, z0, z1, w, h)
-            piece(pose, side, Piece.SHUTTER, x + half + 0.06, x + half + 0.06 + r, z0, z1, w, h)
-        }
-        piece(pose, side, Piece.FRAME, x - half - 0.08, x + half + 0.08, z0 - 0.05, z1 + 0.1, w, h)
-        piece(pose, side, Piece.GLASS, x - half + 0.05, x + half - 0.05, z0 + 0.05, z1 - 0.03, w, h)
-        piece(pose, side, Piece.SKY, x - half + 0.05, x + half - 0.05, z0 + (z1 - z0) * 0.6, z1 - 0.03, w, h)
+    /** Una finestra larga al centro [x] di una facciata, dal davanzale [z0] a [z1], larga due volte [half]: telaio scuro, vetro col cielo e tapparella [blind]. */
+    private fun opening(pose: Pose, side: Side, x: Double, z0: Double, z1: Double, half: Double, blind: Double, fine: Boolean, w: Double, h: Double) {
+        piece(pose, side, Piece.FRAME, x - half - 0.07, x + half + 0.07, z0 - 0.05, z1 + 0.08, w, h)
+        piece(pose, side, Piece.GLASS, x - half, x + half, z0 + 0.03, z1 - 0.02, w, h)
+        piece(pose, side, Piece.SKY, x - half, x + half, z0 + (z1 - z0) * 0.6, z1 - 0.02, w, h)
+        if (blind > 0) piece(pose, side, Piece.SHUTTER, x - half, x + half, z1 - (z1 - z0) * blind, z1 - 0.02, w, h)
         if (!fine) return
-        // i due battenti e le traverse
-        if (style != Thing.House.TOWN) {
-            piece(pose, side, Piece.BARS, x - 0.035, x + 0.035, z0, z1, w, h)
-            for (f in listOf(0.36, 0.7)) (z0 + (z1 - z0) * f).let { piece(pose, side, Piece.BARS, x - half, x + half, it - 0.02, it + 0.02, w, h) }
-        } else piece(pose, side, Piece.FRAME, x - half - 0.16, x + half + 0.16, z1 + 0.1, z1 + 0.22, w, h)
-        piece(pose, side, Piece.SILL, x - half - 0.16, x + half + 0.16, z0 - 0.13, z0 - 0.03, w, h)
-        if (style == Thing.House.TIMBER) piece(pose, side, Piece.FLOWER, x - half - 0.05, x + half + 0.05, z0 - 0.05, z0 + 0.14, w, h)
+        piece(pose, side, Piece.BARS, x - 0.03, x + 0.03, z0, z1, w, h)
+        piece(pose, side, Piece.SILL, x - half - 0.12, x + half + 0.12, z0 - 0.12, z0 - 0.04, w, h)
     }
 
     /**

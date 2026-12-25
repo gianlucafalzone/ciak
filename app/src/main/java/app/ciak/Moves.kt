@@ -45,7 +45,7 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
  * [tone]: quale, fra quelli uguali (il colore di un'auto o di un cespuglio, chi è un passante: 0 non lo è).
  */
 data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false,
-                 val tree: Tree = Tree.OAK, val house: House = House.FARM, val tone: Int = 0, val road: Road? = null, val doors: Boolean = false) {
+                 val tree: Tree = Tree.OAK, val house: House = House.FLATS, val tone: Int = 0, val road: Road? = null, val doors: Boolean = false) {
     enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, BUS, STOP, ROAD }
 
     /**
@@ -67,14 +67,14 @@ data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Doub
         FIR(0.95, 0.08, 0.03),
     }
 
-    /** Gli stili delle case: [eave] a che parte dell'altezza finiscono i muri, [deep] quanto sono profonde rispetto alla larghezza. */
+    /** Gli stili delle case, tutte moderne: [eave] a che parte dell'altezza finiscono i muri, [deep] quanto sono profonde rispetto alla larghezza. */
     enum class House(val eave: Double, val deep: Double) {
-        /** La casa di campagna mediterranea: intonaco, persiane, tetto di coppi a padiglione. */
-        FARM(0.79, 0.76),
-        /** Il palazzo di città alla parigina: pietra chiara, balconi, mansarda di ardesia con gli abbaini. */
-        TOWN(0.78, 0.8),
-        /** La casa a graticcio dell'Alsazia e della Germania: travi a vista e tetto ripido. */
-        TIMBER(0.54, 1.1),
+        /** Il palazzo coi negozi al piano terra: vetrine, tende e insegne; sopra gli appartamenti coi balconi di vetro. */
+        SHOPS(0.94, 0.8),
+        /** La palazzina: intonaco chiaro, finestre larghe, balconi di vetro, tetto piano. */
+        FLATS(0.94, 0.8),
+        /** La casa con l'attico arretrato e il terrazzo davanti. */
+        ATTIC(0.72, 0.8),
     }
 }
 
@@ -398,7 +398,8 @@ object Moves {
 
     /** Una casa in fila: [front] è il punto in mezzo alla facciata, che guarda verso [facing]. */
     private fun row(front: P3, facing: Double, h: Double, w: Double, n: Int): Thing {
-        val kind = Thing.House.entries[Math.floorMod(n * 5 + n / 3, 3)]
+        // in centro i negozi sono i più
+        val kind = listOf(Thing.House.SHOPS, Thing.House.SHOPS, Thing.House.FLATS, Thing.House.SHOPS, Thing.House.ATTIC)[Math.floorMod(n, 5)]
         val (at, turned) = bend(front, facing)
         return house(0.0, 0.0, h, w, kind).copy(at = at - P3(sin(turned), cos(turned)) * (w / 2 * kind.deep), facing = turned)
     }
@@ -518,7 +519,16 @@ object Moves {
 
     /** Una casa con la facciata verso il centro della scena; [h] è l'altezza di una casa bassa, poi ogni stile ha la sua. */
     private fun house(x: Double, y: Double, h: Double, w: Double, kind: Thing.House = Thing.House.entries[pick(x, y, 3)]) =
-        Thing(Thing.Kind.HOUSE, P3(x, y), h * if (kind == Thing.House.TOWN) 1.75 else 1.35, w, atan2(-x, -y), house = kind)
+        Thing(Thing.Kind.HOUSE, P3(x, y), h * if (kind == Thing.House.ATTIC) 1.45 else 1.7, w, atan2(-x, -y), house = kind)
+
+    private val TRADES = listOf("BAR", "PANE", "FIORI", "LIBRI", "FARMACIA", "GELATI", "MODA", "PIZZA", "FRUTTA", "OTTICA")
+
+    /** Le insegne dei due negozi al piano terra di [t]: sempre le stesse per la stessa casa, e diverse fra loro. */
+    fun shops(t: Thing): List<String> {
+        if (t.kind != Thing.Kind.HOUSE || t.house != Thing.House.SHOPS) return emptyList()
+        val first = pick(t.at.x, t.at.y, TRADES.size)
+        return listOf(TRADES[first], TRADES[(first + 3) % TRADES.size])
+    }
     private val square = listOf(tree(-3.2, 2.5), tree(3.6, 3.4, 5.0, 2.6), tree(-5.6, -1.6), tree(5.4, -4.2, 3.8, 2.0))
     /** Il viale di cipressi con la ghiaia in mezzo: dritto dove si cammina, poi piega. Dove passa il sentiero si apre e finisce. */
     private fun lane(y: Double) = if (y > 5) 0.02 * (y - 5) * (y - 5) else if (y < -4) -0.03 * (y + 4) * (y + 4) else 0.0

@@ -148,9 +148,10 @@ sensore, 16:9), il sole e le ombre, la foschia con la distanza e lo sfocato calc
 Il prato è una texture di rumore (fatta dall'app, senza immagini) stesa sul terreno con una matrice prospettica
 (`setPolyToPoly` da quattro punti per terra), due volte a scale diverse; case, muri e colonne sono solidi convessi
 (`Basis`, `box`, `house`): si disegnano le facce rivolte alla camera, tagliate davanti all'obiettivo, illuminate col
-sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le case hanno tre stili europei
-(`Thing.House`: campagna, città, graticcio); i pezzi di una facciata dello stesso colore si disegnano insieme (`facade`),
-con meno dettagli da lontano. In fondo c'è il monumento (`Moves.monument`, un arco di trionfo), con la vista libera davanti
+sole, e l'ombra è il contorno convesso dei vertici proiettati per terra lungo il sole. Le case sono moderne, di tre tipi
+(`Thing.House`: palazzo coi negozi al piano terra, palazzina coi balconi di vetro, casa con l'attico); i negozi hanno
+vetrine, tende e insegne (`Moves.shops`, `shopfronts`, `awnings`). I pezzi di una facciata dello stesso colore si disegnano
+insieme (`facade`), con meno dettagli da lontano. In fondo c'è il monumento (`Moves.monument`, un arco di trionfo), con la vista libera davanti
 (`open`). Attorno al prato c'è
 un giro di strade con le case in fila, e nel prato un sentiero (`Roads.kt`). Una strada (`Road`) segue una linea curva misurata
 in metri (`Track`) e ha i suoi difetti (`flaws`: toppe, crepe, macchie, tombini, sempre negli stessi posti), i bordi irregolari
