@@ -103,6 +103,9 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name=".LightsActivity"
+            android:exported="false" />
+        <activity
             android:name=".DroneActivity"
             android:exported="false" />
         <activity

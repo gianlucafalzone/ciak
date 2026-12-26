@@ -95,6 +95,7 @@ class MainActivity : CiakActivity() {
 
         sonyCard(body)
         MovesEntry.card(this, ui, body)
+        LightsActivity.entry(this, ui, body)
 
         fun create() = ProjectEditor.edit(this, null) { ProjectActivity.open(this, it.id) }
         val head = ui.row()

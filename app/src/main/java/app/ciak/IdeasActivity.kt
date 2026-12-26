@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -101,6 +102,48 @@ object Issues {
 }
 
 /**
+ * Ogni quanto Claude controlla da solo se ci sono richieste: ogni [every] minuti (30 o 60), fermo fino a [pause] (ora di
+ * Roma) se c'è. Il comando è una Issue col titolo [TITLE], sempre la stessa: i controlli nel cloud ne leggono le righe
+ * prima di tutto (le parole contano: sono scritte anche nelle loro istruzioni) e se non tocca a loro si fermano subito.
+ */
+data class Checks(val every: Int = 30, val pause: LocalDateTime? = null) {
+    fun paused(now: LocalDateTime) = pause != null && now < pause
+
+    fun body(today: LocalDate): String = buildString {
+        append("Ritmo: ").append(every).append('\n')
+        if (pause != null) append("Pausa fino a: ").append(pause.format(STAMP)).append('\n')
+        append("Scritto: ").append(today).append("\n\nÈ il comando dell'app Ciak per i controlli automatici, non una richiesta: non chiuderla.")
+    }
+
+    fun json(today: LocalDate): String = JSONObject().put("title", TITLE).put("body", body(today)).toString()
+
+    companion object {
+        const val TITLE = "Controlli automatici"
+        /** I controlli vanno dalle 8 alle 22. */
+        const val FIRST = 8
+        val ROME: ZoneId = ZoneId.of("Europe/Rome")
+        private val STAMP = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+        fun parse(text: String): Checks? {
+            fun line(name: String) = text.lineSequence().firstOrNull { it.startsWith("$name: ") }?.substringAfter(": ")?.trim()
+            val every = line("Ritmo")?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: return null
+            return Checks(every, line("Pausa fino a")?.let { runCatching { LocalDateTime.parse(it, STAMP) }.getOrNull() })
+        }
+
+        /** Fino a questo giorno, senza un comando più nuovo, i controlli sono ogni 30 minuti; dopo solo alle 9, 14 e 20. */
+        val OFTEN: LocalDate = LocalDate.of(2027, 1, 11)
+
+        /** Il comando [text] vale ancora [today]? */
+        fun holds(text: String?, today: LocalDate): Boolean = today <= OFTEN ||
+            text?.lineSequence()?.firstOrNull { it.startsWith("Scritto: ") }?.let { runCatching { LocalDate.parse(it.substringAfter(": ").trim()) }.getOrNull() }?.let { it > OFTEN } == true
+
+        /** Domattina, quando ripartono; di notte, prima delle 8, è la mattina che viene. */
+        fun morning(now: LocalDateTime): LocalDateTime =
+            (if (now.hour < FIRST) now.toLocalDate() else now.toLocalDate().plusDays(1)).atTime(FIRST, 0)
+    }
+}
+
+/**
  * Le idee e richieste per l'app, dal menu dell'omino: si scrivono un po' alla volta, poi si mandano a Claude come Issue
  * su GitHub ([Issues]): da sola se l'app è collegata con una chiave, se no dalla pagina di GitHub già scritta; resta
  * WhatsApp. Fra quelle mandate, «Fatta» quando la sua Issue è chiusa.
@@ -119,6 +162,8 @@ class IdeasActivity : CiakActivity() {
     companion object {
         private const val KEY = "richieste"
         private const val TOKEN = "github_token"
+        private const val CHECKS = "controlli"
+        private const val CHECKS_ISSUE = "controlliIssue"
         fun pending(store: Store): Int = Idea.list(store.prefs.getString(KEY, null)).count { it.sent == 0L }
     }
 
@@ -181,6 +226,8 @@ class IdeasActivity : CiakActivity() {
             card.addView(ui.soft("Manda su WhatsApp") { whatsapp(pending) }, ui.lp(top = 6, bottom = 4))
         }
 
+        checksCard(body)
+
         val github = ui.card(body, "GitHub")
         if (token() != null) {
             github.addView(ui.text("Collegata: le richieste partono da sole, una Issue ciascuna.", 14.5f, ui.color(R.color.muted)), ui.lp())
@@ -212,12 +259,84 @@ class IdeasActivity : CiakActivity() {
         }, ui.lp(top = 14, bottom = 4))
     }
 
+    /** Ogni quanto Claude guarda se ci sono richieste nuove, e la pausa. */
+    private fun checksCard(body: android.widget.LinearLayout) {
+        val now = LocalDateTime.now(Checks.ROME)
+        val written = store.prefs.getString(CHECKS, null)
+        val checks = written?.let { Checks.parse(it) } ?: Checks()
+        val holds = Checks.holds(written, now.toLocalDate())
+        val paused = checks.paused(now)
+        val card = ui.card(body, "Controlli automatici")
+        card.addView(ui.text(when {
+            ordering -> "Sto mandando il comando…"
+            paused -> "In pausa fino a ${whenText(checks.pause!!.atZone(Checks.ROME).toInstant().toEpochMilli())}. Poi riprendono ogni ${if (checks.every == 60) "ora" else "30 minuti"}."
+            !holds -> "Claude guarda alle 9, alle 14 e alle 20 se hai mandato richieste. Se ti serve più spesso, sceglilo qui."
+            checks.every == 60 -> "Claude guarda ogni ora, dalle 8 alle 22, se hai mandato richieste."
+            else -> "Claude guarda ogni 30 minuti, dalle 8 alle 22, se hai mandato richieste."
+        }, 14.5f, ui.color(R.color.muted)), ui.lp(bottom = 10))
+        val half = "Ogni 30 min"
+        val hour = "Ogni ora"
+        ui.tiles(card, listOf(half, hour), if (paused || !holds) "" else if (checks.every == 60) hour else half, 2) { order(Checks(if (it == hour) 60 else 30)) }
+        ui.label(card, "Se non ti servono, mettili in pausa")
+        val six = "Per 6 ore"
+        ui.tiles(card, listOf(six, "Fino a domattina"), "", 2) {
+            order(checks.copy(pause = if (it == six) now.plusHours(6).withSecond(0).withNano(0) else Checks.morning(now)))
+        }
+        card.addView(ui.text("Vale dal controllo seguente. Le richieste mandate durante la pausa aspettano la ripresa.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 8))
+    }
+
+    private var ordering = false
+
+    /** Manda il comando: aggiorna la sua Issue, o la crea la prima volta. Senza chiave apre la pagina di GitHub già scritta. */
+    private fun order(checks: Checks) {
+        if (ordering) return
+        val today = LocalDate.now(Checks.ROME)
+        val key = token()
+        fun keep(number: Int) = store.prefs.edit().putString(CHECKS, checks.body(today)).putInt(CHECKS_ISSUE, number).apply()
+        if (key == null) {
+            fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+            val url = "https://github.com/${Updater.REPO}/issues/new?title=${enc(Checks.TITLE)}&body=${enc(checks.body(today))}"
+            if (runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isFailure) return
+            AlertDialog.Builder(this)
+                .setTitle("Hai toccato «Create»?")
+                .setMessage("Il comando vale solo se la pagina di GitHub è stata mandata.")
+                .setPositiveButton("Sì") { _, _ -> keep(0); render() }
+                .setNegativeButton("No", null)
+                .show()
+            return
+        }
+        ordering = true
+        render()
+        val number = store.prefs.getInt(CHECKS_ISSUE, 0)
+        Thread {
+            var code = 0
+            var answer = ""
+            if (number > 0) call("PATCH", "${Issues.API}/$number", key, checks.json(today)).let { code = it.first; answer = it.second }
+            // la prima volta, o se quella di prima non si può cambiare: vale sempre quella col numero più alto
+            if (number == 0 || code == 404 || code == 410 || code == -2) call("POST", Issues.API, key, checks.json(today)).let { code = it.first; answer = it.second }
+            val made = runCatching { JSONObject(answer).getInt("number") }.getOrDefault(0)
+            runOnUiThread {
+                ordering = false
+                val ok = code == 200 || code == 201
+                if (ok) keep(made)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                render()
+                if (!ok) AlertDialog.Builder(this)
+                    .setTitle("Il comando non è partito")
+                    .setMessage(Issues.problem(code))
+                    .setPositiveButton("Ok", null)
+                    .show()
+            }
+        }.start()
+    }
+
     private fun whenText(millis: Long): String {
         val t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
         val time = "%d:%02d".format(t.hour, t.minute)
         return when (val day = t.toLocalDate()) {
             LocalDate.now() -> "oggi alle $time"
             LocalDate.now().minusDays(1) -> "ieri alle $time"
+            LocalDate.now().plusDays(1) -> "domani alle $time"
             else -> "${Dates.long(day)} alle $time"
         }
     }
@@ -376,7 +495,7 @@ class IdeasActivity : CiakActivity() {
         }.start()
     }
 
-    /** Una chiamata all'API di GitHub: il codice della risposta (-1 senza rete) e il testo. */
+    /** Una chiamata all'API di GitHub: il codice della risposta (-1 senza rete, -2 se il telefono non sa fare [method]) e il testo. */
     private fun call(method: String, url: String, key: String?, json: String?): Pair<Int, String> = try {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.requestMethod = method
@@ -397,6 +516,9 @@ class IdeasActivity : CiakActivity() {
         } finally {
             connection.disconnect()
         }
+    } catch (e: java.net.ProtocolException) {
+        // questo Android non sa fare [method]
+        -2 to ""
     } catch (e: java.io.IOException) {
         -1 to ""
     }

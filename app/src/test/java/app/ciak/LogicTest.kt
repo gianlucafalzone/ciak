@@ -860,6 +860,75 @@ class LogicTest {
         assertEquals(Lines.NONE, Lines.THIRDS.next())
     }
 
+    /** Il comando dei controlli automatici: le righe che leggono le attività nel cloud. */
+    @Test
+    fun checks() {
+        val now = java.time.LocalDateTime.of(2026, 12, 27, 14, 5)
+        val day = LocalDate.of(2026, 12, 27)
+        assertTrue(Checks(30).body(day).startsWith("Ritmo: 30\nScritto: 2026-12-27\n"))
+        val stop = Checks(60, Checks.morning(now))
+        assertTrue(stop.body(day).startsWith("Ritmo: 60\nPausa fino a: 2026-12-28 08:00\nScritto: 2026-12-27\n"))
+        assertEquals(stop, Checks.parse(stop.body(day)))
+        assertEquals(Checks(30), Checks.parse(Checks(30).body(day)))
+        assertTrue(stop.paused(now))
+        assertFalse(stop.paused(now.plusDays(1)))
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 27, 8, 0), Checks.morning(now.withHour(1)))
+        assertNull(Checks.parse("Ritmo: 5"))
+        assertTrue(Checks.holds(null, LocalDate.of(2027, 1, 11)))
+        assertFalse(Checks.holds(Checks(30).body(day), LocalDate.of(2027, 1, 12)))
+        assertTrue(Checks.holds(Checks(30).body(LocalDate.of(2027, 1, 12)), LocalDate.of(2027, 1, 20)))
+    }
+
+    /** Le luci: i conti delle lampade, le immagini che servono (ci sono tutte) e gli schemi. */
+    @Test
+    fun lights() {
+        // la legge dell'inverso del quadrato: al doppio della distanza un quarto della luce, due stop
+        val near = Placed(Lamp.P60X, dist = 1.0, up = 0.0)
+        assertEquals(5070.0, near.lux, 0.1)
+        assertEquals(2.0, LightMath.stops(near.lux, near.copy(dist = 2.0).lux), 0.001)
+        assertTrue(near.copy(box = true).lux < near.lux && near.copy(box = true).spread > near.spread)
+        assertEquals(0.0, near.copy(wall = true).lux, 0.0)
+        // trascinando: a destra, dietro ma mai oltre lo sfondo, mai addosso al soggetto
+        assertEquals(90.0, near.at(1.5, 0.0).az, 0.01)
+        assertTrue(near.at(0.4, 9.0).y < Stage.WALL)
+        assertEquals(Placed.MIN, near.at(0.01, 0.0).dist, 0.001)
+        // le immagini di ogni punto del set: la somma fa 1 e ci sono nell'app
+        val names = HashSet<String>()
+        for (lamp in Lamp.entries) for (az in -180..180 step 15) for (up in listOf(-1.0, -0.2, 0.5, 1.5)) for (wall in listOf(false, true)) {
+            val mix = Stage.mix(Placed(lamp, az = az.toDouble(), dist = 0.6, up = up, box = lamp.boxed != null, wall = wall))
+            assertEquals(1.0, mix.values.sum(), 0.01)
+            names += mix.keys
+        }
+        for (s in Stage.Subject.entries) for (n in names + "m")
+            assertTrue("$n ${s.folder}", java.io.File("src/main/assets/luci/${s.folder}/$n.webp").exists())
+        // proprio nel punto di un'immagine basta quella
+        assertEquals(mapOf("e10_a40" to 1.0), Stage.mix(near.copy(lamp = Lamp.LS60D, az = 40.0, up = Math.tan(Math.toRadians(10.0)))).filter { it.value > 0.001 }.mapValues { Math.round(it.value * 100) / 100.0 })
+        // con la lampada vicina lo sfondo si scurisce
+        val front = Placed(Lamp.LS60D, dist = 1.5, up = 0.0)
+        assertEquals(1.0, Stage.behind(front), 0.001)
+        assertTrue(Stage.behind(front.copy(dist = 0.5)) < 0.4)
+        // i colori: col bianco della camera uguale alla lampada è neutro; più calda, più rosso che blu
+        for (c in LightMath.white(5600, 5600)) assertEquals(1.0, c, 0.001)
+        LightMath.white(3200, 5600).let { assertTrue(it[0] > 1.2 && it[2] < 0.7) }
+        LightMath.color(Placed(Lamp.PT1C, hue = 240), 5600).let { assertTrue(it[2] > 1 && it[0] < 0.1) }
+        assertEquals("1/50 · f/2.8 · ISO 100", LightMath.setting(1000.0))
+        assertEquals("1/50 · f/5.6 · ISO 100", LightMath.setting(3920.0))
+        // si salva e si rilegge
+        for (s in LightSet.SCHEMES) {
+            assertEquals(s.name, Lamp.entries.toList(), s.lights.map { it.lamp })
+            val set = LightSet(s.lights, Stage.Subject.THING, s.white, 123.0)
+            assertEquals(set, LightSet.parse(set.text()))
+            assertTrue(s.name, set.advice().isNotEmpty())
+            // negli schemi nessuna lampada entra nell'inquadratura della persona, e nessuna sta oltre lo sfondo
+            for (l in s.lights) {
+                assertFalse("${s.name} ${l.lamp}", Stage.inFrame(l, Stage.Subject.PERSON))
+                assertTrue(s.name, l.y < Stage.WALL)
+            }
+        }
+        assertNull(LightSet.parse("boh"))
+        assertNull(LightSet.parse(null))
+    }
+
     @Test
     fun anamorphic() {
         assertEquals(listOf("Normale", "1,33×", "1,6×"), Anamorphic.LENSES.map { Anamorphic.label(it) })

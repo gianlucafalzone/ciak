@@ -11,6 +11,15 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-12", "26 dicembre 2026", "Decidi tu ogni quanto Claude controlla le idee", listOf(
+            "In «Idee e richieste» c'è «Controlli automatici»: scegli ogni 30 minuti o ogni ora, dalle 8 alle 22.",
+            "Se non ti serve, mettili in pausa per 6 ore o fino a domattina; poi riprendono da soli."
+        )),
+        Entry("2026-12-26-11", "26 dicembre 2026", "Nuova sezione «Luci»: le tue 4 lampade", listOf(
+            "Nella pagina iniziale tocca «Luci»: al centro c'è una persona (o un oggetto), attorno le tue Aputure LS 60d, AL-MC, amaran P60x e PT1c. Trascinale col dito: in alto vedi come viene l'immagine.",
+            "Per ogni lampada scegli potenza, altezza, bianco o colore, softbox, e se punta il soggetto o lo sfondo. Leggi quanti lux arrivano, se le ombre sono nette o morbide e come regolare la Sony.",
+            "Ci sono 8 schemi pronti: tre punti, Rembrandt, farfalla, metà e metà, controluce, sagoma, blu e arancio, prodotto."
+        )),
         Entry("2026-12-26-10", "26 dicembre 2026", "Movimenti: tre lenti e video più grandi", listOf(
             "In ogni movimento, sotto il video, scegli la lente: Normale (16:9), Anamorfica 1,33× (2,37:1) o Anamorfica 1,6× (2,84:1). La scelta resta per tutti i movimenti.",
             "Con l'anamorfica il video diventa più largo e basso, e di lato si vede di più. Con le luci accese c'è anche la riga azzurra.",

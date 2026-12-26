@@ -41,7 +41,12 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   rileggono le scelte; «la registrazione più alta» si sceglie fra quelle che restano. Alla fine si rilegge e si dice
   cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
   XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
-- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo.
+- **Luci** (`Lights`, `LightsActivity`): una persona o un oggetto al centro e le quattro lampade attorno (Aputure LS 60d, AL-MC,
+  amaran P60x e PT1c, coi lux dichiarati da chi le fa), da trascinare in pianta; sopra si vede come viene l'immagine. Le
+  immagini sono fatte prima in Blender, una per direzione della lampada (`assets/luci`, `tools/luci/stage.py`): `Stage.mix` sceglie
+  quali servono e `Lit` le somma in luce vera, ognuna con forza e colore della sua lampada. Una luce grande (softbox) è la
+  somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`).
+- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo. «Controlli automatici» (`Checks`) dice ogni quanto le attività nel cloud guardano le richieste, e le mette in pausa: è una Issue con quel titolo, sempre la stessa, che loro leggono per prima.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
 
@@ -255,6 +260,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
 | `People.kt` | le persone dei disegni: l'indice delle immagini in `assets/persona` e la scelta di quella giusta |
 | `tools/persona/` | gli script di Blender che fanno le immagini delle persone (`make.sh`) |
+| `tools/luci/` | lo script di Blender che fa le immagini della sezione «Luci» (serve `subject.blend` di `tools/persona/make.sh`) |
 | `Films.kt` | i film dove si vede ogni movimento: la scena, cosa guardare, i link a YouTube e a Google Immagini |
 | `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |
