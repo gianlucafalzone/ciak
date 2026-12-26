@@ -121,7 +121,7 @@ vivo arriva ingrandita, e se funziona mentre registra. In manuale (0x500A = 1) u
 Senza fotocamera c'è la prova (`Demo.kt`): `DemoCamera` è un `PtpLink` che risponde come la A7 IV col protocollo 300
 (impostazioni, pulsanti, immagine dal vivo disegnata da `DemoScene`), quindi gira il codice vero; non prova però che la Sony vera faccia lo stesso.
 Il livello del suono (`Sound.kt`) è quello del microfono del telefono, che si ascolta e non si registra: un comando che dia il livello
-della Sony non si conosce (forse nell'immagine delle scritte sullo schermo, 0x9238, che sulla A7 IV è da verificare: il rapporto dice se c'è). L'occhio nasconde tutto tranne linee, mirino e zebra (e il pulsante rosso).
+della Sony non si conosce (forse nell'immagine delle scritte sullo schermo, 0x9238, che sulla A7 IV è da verificare: il rapporto dice se c'è). L'occhio nasconde tutto, anche la colonna a destra, così l'immagine è larga quanto lo schermo (utile con la lente 1,6×): restano linee, mirino, zebra, l'esposizione misurata, il pulsante rosso in basso e l'occhio in alto a destra.
 Un tocco sull'immagine mette a fuoco lì: SetControlDeviceB con 0xD2E4 (il tocco a distanza, che si annulla con 0xD2E5) o
 0xD2DC (la posizione del riquadro AF, come in libgphoto2). Provato sulla A7 IV il 15/12/2026: a 0xD2E4 risponde OK ma in
 foto non fa niente. Quindi (come ha trovato [RawLab](https://github.com/dancancer/RawLab/pull/602) sulla α7C II) si usa solo se 0xD284 vale 1, si

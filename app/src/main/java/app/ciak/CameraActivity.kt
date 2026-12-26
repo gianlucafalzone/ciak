@@ -1039,8 +1039,9 @@ class CameraActivity : CiakActivity() {
             it.visibility = if (p != null) View.VISIBLE else View.GONE
             it.show(v)
         }
+        // resta anche coi comandi nascosti: serve mentre si gira
         monitorExposure?.let {
-            it.visibility = if (p != null && !infoHidden) View.VISIBLE else View.GONE
+            it.visibility = if (p != null) View.VISIBLE else View.GONE
             it.show(v)
         }
     }
@@ -1256,20 +1257,33 @@ class CameraActivity : CiakActivity() {
         fun space() = side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         val exit = turnChip("Torna in verticale") { leaveFull() }
         side.addView(exit, LinearLayout.LayoutParams(ui.match, ui.wrap))
-        infoEye = ui.iconButton(R.drawable.ic_eye_off, white, glass, 36) { flap?.close(); infoHidden = !infoHidden; renderInfoVisibility() }
-        side.addView(infoEye, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { topMargin = ui.dp(10) })
+        val eye = ui.iconButton(R.drawable.ic_eye_off, white, glass, 36) { flap?.close(); infoHidden = true; renderInfoVisibility() }
+            .apply { contentDescription = "Nascondi i comandi" }
+        side.addView(eye, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { topMargin = ui.dp(10) })
         space()
         monitorRec = recButton(white).also { side.addView(it, LinearLayout.LayoutParams(ui.dp(68), ui.dp(68))) }
         val preset = presetChip(icon = false).also { side.addView(it, LinearLayout.LayoutParams(ui.match, ui.dp(32)).apply { topMargin = ui.dp(12) }) }
         space()
         val power = ui.iconButton(R.drawable.ic_power, white, glass) { toggleVideo() }.apply { contentDescription = "Accendi o spegni il video" }
         side.addView(power)
-        sideExtras = listOf(exit, preset, power)
+        sideColumn = side
         root.addView(side, LinearLayout.LayoutParams(ui.dp(92), ui.match))
+
+        // coi comandi nascosti la colonna sparisce e il video prende tutta la larghezza: sopra restano il pulsante
+        // rosso in basso, l'occhio per far tornare tutto e l'esposizione
+        hiddenRec = recButton(white).also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(60), ui.dp(60),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.dp(6) }) }
+        hiddenEye = ui.iconButton(R.drawable.ic_eye, white, glass, 36) { infoHidden = false; renderInfoVisibility() }
+            .apply { contentDescription = "Mostra i comandi" }
+            .also { stage.addView(it, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.TOP or Gravity.END).apply {
+                topMargin = ui.dp(12); rightMargin = ui.dp(16) }) }
 
         // i comandi non finiscono sotto il foro della fotocamera del telefono
         root.setOnApplyWindowInsetsListener { v, insets ->
-            if (Build.VERSION.SDK_INT >= 28) insets.displayCutout.let { v.setPadding(it?.safeInsetLeft ?: 0, 0, it?.safeInsetRight ?: 0, 0) }
+            // coi comandi nascosti il video usa tutta la larghezza, anche accanto al foro
+            if (Build.VERSION.SDK_INT >= 28) insets.displayCutout.let {
+                if (infoHidden) v.setPadding(0, 0, 0, 0) else v.setPadding(it?.safeInsetLeft ?: 0, 0, it?.safeInsetRight ?: 0, 0)
+            }
             insets
         }
         // lo swipe dal bordo sinistro apre il pannello, non torna indietro
@@ -1297,7 +1311,9 @@ class CameraActivity : CiakActivity() {
         monitorText = null
         monitorStatus = null
         monitorRec = null
-        sideExtras = emptyList()
+        sideColumn = null
+        hiddenRec = null
+        hiddenEye = null
         infoBar = null
         infoLeft = null
         infoRight = null
@@ -1316,7 +1332,6 @@ class CameraActivity : CiakActivity() {
         panelZebra = null
         panelPeak = null
         panelTint = null
-        infoEye = null
         panel = null
         panelList = null
         panelRows.clear()
@@ -1734,10 +1749,11 @@ class CameraActivity : CiakActivity() {
     /** La striscia in basso, come quella in alto: linee, mirino, zebra, lente, zoom e suono, cioè quello che cambia solo sul telefono. */
     private var underBar: View? = null
     private val under = ArrayList<Item>()
-    /** A destra: spariscono anche loro quando si nasconde tutto (restano il pulsante rosso e l'occhio). */
-    private var sideExtras: List<View> = emptyList()
-    private var infoEye: android.widget.ImageView? = null
-    /** Tutto nascosto: resta l'immagine con le linee, il mirino e la zebra. */
+    /** La colonna a destra, che sparisce quando si nasconde tutto; allora ci sono [hiddenRec] e [hiddenEye] sopra il video. */
+    private var sideColumn: View? = null
+    private var hiddenRec: RecButton? = null
+    private var hiddenEye: View? = null
+    /** Tutto nascosto: resta l'immagine larga quanto lo schermo, con linee, mirino, zebra, esposizione e pulsante rosso. */
     private var infoHidden = false
 
     private class PanelRow(val view: View, val value: TextView)
@@ -1870,6 +1886,10 @@ class CameraActivity : CiakActivity() {
 
     /** Il menu, la ghiera, il pulsante del fuoco e il mirino stanno fra le due strisce; nascoste, tutto lo spazio è libero. */
     private fun fitStrips() {
+        // l'esposizione sta in basso a destra: sopra la striscia, o nell'angolo se è nascosta
+        if (infoHidden) (gauges?.layoutParams as? FrameLayout.LayoutParams)?.let {
+            if (it.bottomMargin != ui.dp(8)) { it.bottomMargin = ui.dp(8); gauges?.layoutParams = it }
+        }
         val above = infoBar?.height ?: return
         val below = underBar?.height ?: return
         if (above == 0 || below == 0) return
@@ -1883,7 +1903,7 @@ class CameraActivity : CiakActivity() {
         margins(panel, above, below)
         margins(monitorSelector?.root, above, below)
         margins(pills, 0, below + ui.dp(10))
-        margins(gauges, 0, below + ui.dp(10))
+        if (!infoHidden) margins(gauges, 0, below + ui.dp(10))
         monitorView?.covered = if (infoHidden) 0 else above
         monitorView?.coveredBelow = if (infoHidden) 0 else below
     }
@@ -1912,7 +1932,10 @@ class CameraActivity : CiakActivity() {
         val shown = if (infoHidden) View.GONE else View.VISIBLE
         infoBar?.visibility = shown
         underBar?.visibility = shown
-        for (view in sideExtras) view.visibility = if (infoHidden) View.INVISIBLE else View.VISIBLE
+        sideColumn?.visibility = shown
+        hiddenRec?.visibility = if (infoHidden) View.VISIBLE else View.GONE
+        hiddenEye?.visibility = if (infoHidden) View.VISIBLE else View.GONE
+        monitor?.requestApplyInsets()
         monitorView?.covered = if (infoHidden) 0 else infoBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
         monitorView?.coveredBelow = if (infoHidden) 0 else underBar?.height?.takeIf { it > 0 } ?: ui.dp(48)
         paintPill()
@@ -1924,8 +1947,7 @@ class CameraActivity : CiakActivity() {
             selecting = 0
         }
         renderSelector()
-        infoEye?.setImageResource(if (infoHidden) R.drawable.ic_eye else R.drawable.ic_eye_off)
-        infoEye?.contentDescription = if (infoHidden) "Mostra i comandi" else "Nascondi i comandi"
+        fitStrips()
     }
 
     /** Una voce di una striscia: sopra l'icona e l'etichetta, sotto il valore. */
@@ -2335,7 +2357,7 @@ class CameraActivity : CiakActivity() {
         val asking = map && SystemClock.elapsedRealtime() - screenAsked > 300
         if (asking) screenAsked = SystemClock.elapsedRealtime()
         // l'esposizione si guarda mentre si gira il diaframma: ogni due secondi sarebbe troppo tardi
-        val metering = s.prop(Ptp.MEASURED) != null && (deckShown || !infoHidden) && SystemClock.elapsedRealtime() - exposureRead > 500
+        val metering = s.prop(Ptp.MEASURED) != null && (deckShown || monitor != null) && SystemClock.elapsedRealtime() - exposureRead > 500
         if (metering) exposureRead = SystemClock.elapsedRealtime()
         val look = developing(s)
         val outline = peaking()
@@ -2624,6 +2646,7 @@ class CameraActivity : CiakActivity() {
         val recording = recording(s)
         videoRec?.recording = recording
         monitorRec?.recording = recording
+        hiddenRec?.recording = recording
         recFrame.visibility = if (recording && redFrame) View.VISIBLE else View.GONE
         stayAwake()
         val now = SystemClock.elapsedRealtime()

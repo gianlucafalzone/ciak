@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-6", "26 dicembre 2026", "Schermo intero: video più largo coi comandi nascosti", listOf(
+            "Con la Sony a schermo intero tocca l'occhio: sparisce anche la colonna di destra e il video prende tutta la larghezza del telefono. Con la lente 1,6× si vede più grande.",
+            "Restano il pulsante rosso in basso al centro (avvia e ferma), l'esposizione in basso a destra (quando la Sony la manda, col cavo) e l'occhio in alto a destra per far tornare tutto.",
+            "Il foro della fotocamera del telefono può coprire un puntino di lato: solo sullo schermo, non nel video."
+        )),
         Entry("2026-12-26-5", "26 dicembre 2026", "Snorricam: camera più vicina e un po' dal basso", listOf(
             "Nel disegno della Snorricam la camera è più vicina: viso e spalle riempiono l'inquadratura.",
             "La camera sta un po' sotto il viso e guarda in su, come quando è legata al petto: dietro si vedono più cielo, alberi e case."
