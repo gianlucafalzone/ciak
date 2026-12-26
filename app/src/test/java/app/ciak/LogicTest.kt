@@ -1304,6 +1304,14 @@ class LogicTest {
         assertTrue(Night.hidden(50.0, 50.0, 20.0, wall))
         assertTrue(!Night.hidden(50.0, 50.0, 5.0, wall))
         assertTrue(!Night.hidden(150.0, 50.0, 20.0, wall))
+        // la riga dell'anamorfica: solo da un lampione vicino o da un faro che guarda nell'obiettivo
+        assertEquals(1.0, Night.nearLamp(5.0), 1e-9)
+        assertEquals(0.0, Night.nearLamp(15.0), 1e-9)
+        val front = P3(0.0, 1.0)
+        assertEquals(1.0, Night.beam(front, P3(0.0, 0.0), P3(0.0, 10.0)), 1e-9)
+        assertEquals(0.0, Night.beam(front, P3(0.0, 0.0), P3(10.0, 10.0)), 1e-9)
+        assertEquals(0.0, Night.beam(front, P3(0.0, 0.0), P3(0.0, -10.0)), 1e-9)
+        assertEquals(0.0, Night.beam(front, P3(0.0, 0.0), P3(0.0, 80.0)), 1e-9)
     }
 
     @Test fun buses() {

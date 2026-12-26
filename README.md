@@ -41,7 +41,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   rileggono le scelte; «la registrazione più alta» si sceglie fra quelle che restano. Alla fine si rilegge e si dice
   cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
   XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
-- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo.
+- **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
 
@@ -175,7 +175,8 @@ aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`gr
 All'alba, al tramonto e di notte (con luna e stelle) la città è accesa (`Night`): lampioni in strada, nel parco e davanti al
 monumento, col loro cerchio di luce per terra, finestre e vetrine, fari e fanali, il monumento illuminato. Il colore dell'ora
 si dà a ogni cosa mentre la si disegna, così le luci restano chiare e quello che sta davanti le copre. Con «Anamorfica» (`MovePrefs.anamorphic`,
-solo nei disegni) dalle luci più forti parte la riga azzurra orizzontale (`streaks`). Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
+solo nei disegni) parte la riga azzurra orizzontale (`streaks`) solo quando una luce forte entra nell'obiettivo: un lampione
+vicino (`Night.nearLamp`), un faro che lo guarda (`Night.beam`) o il sole basso. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
 Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
 dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla
 camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono il soggetto. Le persone sono immagini vere

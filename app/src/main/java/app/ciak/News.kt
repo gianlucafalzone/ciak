@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-9", "26 dicembre 2026", "Anamorfica meno esagerata; «Falla da solo» già scelto", listOf(
+            "Nei movimenti la riga azzurra dell'anamorfica si vede solo quando una luce forte entra nell'obiettivo: un lampione vicino, il faro di un'auto che lo guarda o il sole basso.",
+            "In «Idee e richieste» una richiesta nuova parte già con «Falla da solo»; se è complessa scegli «Con me»."
+        )),
         Entry("2026-12-26-8", "26 dicembre 2026", "Nei movimenti la cittadina di notte", listOf(
             "In un movimento, sotto «Che luce c'è», ora c'è «Notte»: cielo con la luna e le stelle, lampioni che illuminano strade e parco, finestre e negozi accesi, fari delle auto e il monumento illuminato.",
             "Anche all'alba e al tramonto le luci della città restano accese.",

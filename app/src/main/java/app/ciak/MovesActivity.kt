@@ -1178,8 +1178,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /**
      * Una lampada accesa in ([x], [y]), col vetro di raggio [r]: l'alone e il punto chiaro. Fuori fuoco diventa un disco,
      * che con l'anamorfica è ovale, in piedi.
+     * [flare] dice quanto la sua luce entra forte nell'obiettivo (0: niente riga dell'anamorfica).
      */
-    private fun bulb(canvas: Canvas, x: Double, y: Double, r: Double, color: Int, depth: Double, power: Double) {
+    private fun bulb(canvas: Canvas, x: Double, y: Double, r: Double, color: Int, depth: Double, power: Double, flare: Double = 0.0) {
         val core = max(dp(0.7f).toDouble(), r)
         val strength = 0.45 + 0.55 * light.city
         glow(canvas, x, y, core * 6, core * 6, color, 0.75 * strength * (0.4 + 0.6 * power))
@@ -1195,7 +1196,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             glowPaint.color = mix(color, 0xFFFFFFFF.toInt(), 0.55)
             canvas.drawCircle(x.toFloat(), y.toFloat(), core.toFloat(), glowPaint)
         }
-        if (seenFrom == null && flaring) sources.add(Source(x, y, depth, power * strength, color))
+        if (seenFrom == null && flaring && flare > 0) sources.add(Source(x, y, depth, power * strength * flare, color))
     }
 
     /** Il chiarore attorno alle finestre accese di [path]. */
@@ -1293,11 +1294,14 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
     }
 
-    /** Il bagliore dell'anamorfica: dalle luci più forti parte una riga azzurra, sempre orizzontale. */
+    /**
+     * Il bagliore dell'anamorfica: una riga azzurra, sempre orizzontale, solo quando una luce forte entra nell'obiettivo
+     * (un lampione vicino, un faro che lo guarda, il sole basso).
+     */
     private fun streaks(canvas: Canvas, pose: Pose, w: Double, h: Double) {
         val all = ArrayList(sources)
-        // anche dal sole basso o dalla luna
-        Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h)?.let { all.add(Source(it[0], it[1], 1000.0, 1.0, light.disc)) }
+        // anche dal sole basso (la luna è troppo debole)
+        if (light != Daylight.NIGHT) Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h)?.let { all.add(Source(it[0], it[1], 1000.0, 1.0, light.disc)) }
         val strongest = all.filter { it.x in -w * 0.05..w * 1.05 && it.y in 0.0..h && !Night.hidden(it.x, it.y, it.depth, covers) }
             .sortedByDescending { it.power / (1 + it.depth / 25) }.take(9)
         if (strongest.isEmpty()) return
@@ -2399,7 +2403,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             if (!faces(pose, b.p(0.0, end, z), b.front * if (end > 0) 1.0 else -1.0)) continue
             for (s in listOf(-1.0, 1.0)) {
                 val p = Sight.project(pose, b.p(u * s, end, z), lens, w, h) ?: continue
-                bulb(canvas, p[0], p[1], Sight.focal(lens, w) * 0.11 / p[2], color, p[2], power)
+                // la riga la fanno solo i fari davanti, quando guardano nell'obiettivo
+                val flare = if (end == v) Night.beam(b.front * Math.signum(v), b.p(u * s, end, z), pose.at) else 0.0
+                bulb(canvas, p[0], p[1], Sight.focal(lens, w) * 0.11 / p[2], color, p[2], power, flare)
             }
         }
     }
@@ -2844,7 +2850,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawRect(tx - half * 2.4f, ty + max(2f, half * 1.6f), tx + half * 2.4f, ty + max(3f, half * 2.2f), paint)
                 if (light.lamps) {
                     val y = ty + max(2f, half * 1.9f)
-                    bulb(canvas, tx.toDouble(), y.toDouble(), max(dp(2.5f), half * 2.2f).toDouble(), 0xFFFFD58A.toInt(), depth, 1.0)
+                    bulb(canvas, tx.toDouble(), y.toDouble(), max(dp(2.5f), half * 2.2f).toDouble(), 0xFFFFD58A.toInt(), depth, 1.0, Night.nearLamp(depth))
                 }
             }
             Thing.Kind.BUSH -> {

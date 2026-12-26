@@ -31,6 +31,23 @@ object Night {
         }
     }
 
+    /**
+     * Quanto un lampione a [depth] metri è abbastanza vicino da fare la riga dell'anamorfica (0–1): da vicino tutta,
+     * più lontano sfuma fino a niente.
+     */
+    fun nearLamp(depth: Double) = ((11.0 - depth) / 3).coerceIn(0.0, 1.0)
+
+    /**
+     * Quanto il faro in [at], che punta verso [front] (lungo 1), guarda dentro l'obiettivo in [eye] (0–1): niente oltre
+     * i 30 gradi di lato, tutta sotto i 15, e solo entro 35 metri.
+     */
+    fun beam(front: P3, at: P3, eye: P3): Double {
+        val to = eye - at
+        val far = to.length()
+        if (far <= 0 || far > 35) return 0.0
+        return ((front.dot(to) / far - 0.866) / 0.1).coerceIn(0.0, 1.0)
+    }
+
     /** Il riquadro sullo schermo di una cosa solida, a [depth] metri. */
     class Cover(val left: Double, val top: Double, val right: Double, val bottom: Double, val depth: Double)
 

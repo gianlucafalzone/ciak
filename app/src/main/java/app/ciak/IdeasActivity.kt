@@ -229,7 +229,7 @@ class IdeasActivity : CiakActivity() {
         field.minLines = 4
         val alone = "Falla da solo"
         val together = "Con me"
-        var auto = idea?.auto ?: false
+        var auto = idea?.auto ?: true
         ui.label(box, "Chi la fa? «Falla da solo»: senza revisione. «Con me»: è complessa.")
         ui.choices(box, listOf(alone, together), if (auto) alone else together, optional = false) { auto = it == alone }
         val dialog = AlertDialog.Builder(this)
