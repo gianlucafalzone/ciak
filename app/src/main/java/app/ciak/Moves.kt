@@ -1,5 +1,6 @@
 package app.ciak
 
+import java.text.Normalizer
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
@@ -1692,4 +1693,19 @@ object Moves {
 
     fun byId(id: String?) = ALL.firstOrNull { it.id == id }
     fun byName(name: String?) = ALL.firstOrNull { it.name == name }
+
+    /**
+     * I movimenti cercati scrivendo: nel nome, nella riga in italiano e negli altri nomi. Maiuscole, accenti e trattini non
+     * contano, bastano pezzi di parola e devono esserci tutti; prima quelli che li hanno nel nome.
+     */
+    fun search(query: String): List<Move> {
+        val words = plain(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        fun has(text: String) = plain(text).let { t -> words.all { it in t } }
+        return ALL.filter { m -> has((listOf(m.name, m.italian) + m.also + listOfNotNull(m.english)).joinToString(" ")) }
+            .sortedBy { if (has(it.name)) 0 else 1 }
+    }
+
+    private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        .lowercase().replace(Regex("[^a-z0-9]+"), " ")
 }

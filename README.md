@@ -142,7 +142,9 @@ Sulla A7 IV il menu è Rete › Cnct./Remote Sht. › Remote Shoot Function (Rem
 e Rete › Network Option › Access Authen. Settings. Da provare.
 
 I movimenti di ripresa sono una sezione a parte, dalla pagina iniziale e dalla ripresa, divisa nelle parti classiche
-(`Part`: panoramiche, carrellate, verticali e aerei, camera a mano e gimbal, ottici). `Moves` li elenca con le istruzioni
+(`Part`: panoramiche, carrellate, verticali e aerei, camera a mano e gimbal, ottici). In cima all'elenco «Cerca un
+movimento» (`Moves.search`) lascia, mentre si scrive, solo quelli che corrispondono nel nome, nella riga in italiano o
+negli altri nomi, fra tutti e senza contare i filtri. `Moves` li elenca con le istruzioni
 col gimbal e a mano, e per il disegno una scena in metri (soggetto, persone, alberi, case, un paese, montagne, nuvole,
 erba) con la posa della Sony da 0 a 1: posizione, direzione, inclinazione e rollio, più la focale (`zoom`, per zoom e
 dolly zoom), il mosso (`blur`) e il tremolio a mano (`shake`). `MoveView` la disegna dall'alto, di lato o da dietro

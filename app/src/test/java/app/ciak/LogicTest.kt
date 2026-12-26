@@ -1346,6 +1346,20 @@ class LogicTest {
         }
     }
 
+    @Test fun moveSearch() {
+        assertTrue(Moves.search("").isEmpty())
+        assertTrue(Moves.search(" - ").isEmpty())
+        assertEquals("pan", Moves.search("PANORAMICA").first().id)
+        // ogni movimento si trova col suo nome, anche scritto senza trattini o maiuscole
+        for (m in Moves.ALL) assertTrue(m.id, m in Moves.search(m.name.uppercase().replace('-', ' ')))
+        // bastano pezzi di parola, in qualunque ordine, ma devono esserci tutti
+        assertTrue(Moves.search("vertic panor").any { it.name.startsWith("Panoramica") })
+        assertTrue(Moves.search("panoramica xyzzy").isEmpty())
+        // prima quelli che ce l'hanno nel nome
+        val zoom = Moves.search("zoom").map { "zoom" in it.name.lowercase() }
+        assertEquals(zoom.sortedDescending(), zoom)
+    }
+
     @Test fun issues() {
         // il titolo: la prima riga piena, al massimo 70 caratteri
         assertEquals("Il microfono", Issues.title("\n  Il microfono  \nnella ripresa"))

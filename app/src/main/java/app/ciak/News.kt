@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-4", "26 dicembre 2026", "Movimenti: ora c'è «Cerca»", listOf(
+            "In cima a «Movimenti» scrivi in «Cerca un movimento»: mentre scrivi restano solo quelli che corrispondono. Tocca quello che vuoi per aprirlo.",
+            "Cerca fra tutti, anche quelli nascosti dai filtri; vanno bene pezzi di parola e anche i nomi inglesi. Cancellando torna l'elenco intero."
+        )),
         Entry("2026-12-26-3", "26 dicembre 2026", "Parigi: le foto del posto si vedono subito", listOf(
             "Se per un posto non arrivano le foto da Wikimedia Commons, adesso compaiono da sole quelle di internet, dentro la stessa pagina: scorrile col dito e toccane una per vederla grande.",
             "Sopra c'è scritto da dove vengono e, se qualcosa è andato storto, il motivo. «Riprova» cerca di nuovo.",

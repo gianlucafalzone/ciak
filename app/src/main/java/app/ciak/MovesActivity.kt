@@ -6,15 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -27,10 +27,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.animation.AnimationUtils
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import java.net.URLEncoder
@@ -42,8 +47,8 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -88,19 +93,36 @@ object MovePrefs {
 
 /**
  * I movimenti di ripresa, divisi in parti; in cima quelli segnati «da provare». Col gimbal, a mano o col drone vale per
- * tutti: col drone restano solo quelli che col drone si fanno.
+ * tutti: col drone restano solo quelli che col drone si fanno. Scrivendo in «Cerca» restano solo i movimenti trovati,
+ * fra tutti, qualunque siano i filtri.
  */
 class MovesActivity : CiakActivity() {
 
     private lateinit var ui: Ui
     private lateinit var store: Store
     private lateinit var page: Ui.Page
+    /** Cosa si sta cercando; vuoto: l'elenco intero. */
+    private var query = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         store = Store.get(this)
+        query = savedInstanceState?.getString(QUERY).orEmpty()
         page = ui.page("Movimenti", "Come si fanno, col gimbal, a mano e col drone")
+        // la tastiera si apre solo toccando il campo
+        page.body.isFocusableInTouchMode = true
+        // con la tastiera aperta, in fondo resta il posto per scorrere fino all'ultimo movimento
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) page.body.setOnApplyWindowInsetsListener { body, insets ->
+            val bottom = max(ui.bars(insets).second, insets.getInsets(WindowInsets.Type.ime()).bottom)
+            body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24) + bottom)
+            insets
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(QUERY, query)
     }
 
     override fun onResume() {
@@ -116,8 +138,37 @@ class MovesActivity : CiakActivity() {
         val shown = { m: Move -> (rig != Rig.DRONE || m.drone != null) && (subject == null || subject in m.subjects) }
 
         DroneActivity.entry(this, ui, body)
+        val search = ui.field(ui.card(body), "Cerca un movimento", query, hint = "es. carrellata, zoom, orbit")
+        search.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        search.setOnEditorActionListener { _, _, _ ->
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(search.windowToken, 0)
+            page.body.requestFocus()
+            true
+        }
+        // sotto il campo: l'elenco intero o, cercando, i movimenti trovati
+        val whole = ui.column()
+        val found = ui.column()
+        body.addView(whole, ui.lp())
+        body.addView(found, ui.lp())
+        fun results() {
+            whole.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
+            found.removeAllViews()
+            if (query.isBlank()) return
+            val moves = Moves.search(query)
+            val card = ui.card(found, when (moves.size) { 0 -> "Nessun movimento"; 1 -> "1 movimento"; else -> "${moves.size} movimenti" })
+            if (moves.isEmpty()) card.addView(ui.text("Prova con un'altra parola, o con meno lettere.", 13f, ui.color(R.color.muted)))
+            moves.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                query = s.toString()
+                results()
+            }
+        })
         // i filtri, in ordine: come riprendi, cosa riprendi; riquadri squadrati, larghi uguali
-        val filters = ui.card(body)
+        val filters = ui.card(whole)
         ui.caption(filters, "Come riprendi")
         ui.tiles(filters, listOf(ALL_RIGS) + Rig.entries.map { it.short }, rig?.short ?: ALL_RIGS, 4) { label ->
             MovePrefs.setListRig(store, Rig.entries.firstOrNull { it.short == label })
@@ -135,21 +186,22 @@ class MovesActivity : CiakActivity() {
 
         val favorites = MovePrefs.favorites(store).mapNotNull { Moves.byId(it) }.filter(shown)
         if (favorites.isNotEmpty()) {
-            val card = ui.card(body, "★ Preferiti")
+            val card = ui.card(whole, "★ Preferiti")
             favorites.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
         val wanted = MovePrefs.wanted(store).mapNotNull { Moves.byId(it) }.filter(shown)
         if (wanted.isNotEmpty()) {
-            val card = ui.card(body, "Da provare")
+            val card = ui.card(whole, "Da provare")
             wanted.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
         for (part in Part.entries) {
             val moves = Moves.ALL.filter { it.part == part && shown(it) }
             if (moves.isEmpty()) continue
-            val card = ui.card(body, part.title)
+            val card = ui.card(whole, part.title)
             card.addView(ui.text(part.subtitle, 13f, ui.color(R.color.muted)), ui.lp(bottom = 4).apply { topMargin = -ui.dp(6) })
             moves.forEachIndexed { i, m -> row(card, m, rig, i > 0) }
         }
+        results()
     }
 
     /** Il nome corto di cosa riprendi, che sta in un riquadro. */
@@ -198,6 +250,7 @@ class MovesActivity : CiakActivity() {
     companion object {
         private const val ALL = "Tutto"
         private const val ALL_RIGS = "Tutti"
+        private const val QUERY = "cerca"
         fun levelColor(ui: Ui, level: Level) = ui.color(when (level) {
             Level.EASY -> R.color.ok
             Level.MEDIUM -> R.color.accent_text
