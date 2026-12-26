@@ -492,7 +492,7 @@ object MoveNotes {
             "Una linea ondulata e morbida, con la camera che va e viene.",
             "double-dolly" to "Un altro modo di dire sogno o distacco.",
             "crane-down" to "Scendere piano sul soggetto, come in un sogno."),
-        "snorricam" to n("Primo piano", "Altezza occhi, fisso sul viso", "La camera è legata al corpo dell'attore e lo guarda", "16–24 mm", "5–15 s",
+        "snorricam" to n("Primo piano", "Un po' sotto il viso, guarda in su", "La camera è legata al corpo dell'attore e lo guarda", "16–24 mm", "5–15 s",
             "Il viso resta fermo nel quadro e il mondo dietro si muove: sembra girare attorno a lui.",
             "«Ubriaco, Charlie attraversa il locale.»",
             "Un riquadro col viso fermo al centro e le frecce dello sfondo che si muovono.",

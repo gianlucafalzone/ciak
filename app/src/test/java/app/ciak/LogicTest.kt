@@ -223,6 +223,14 @@ class LogicTest {
             val walked = move.subject((i + 1) / 100.0).at.y - move.subject(i / 100.0).at.y
             assertTrue("$walked", walked / (seconds / 100) > 1.5 && move.subject(i / 100.0).walking)
         }
+        // la camera è vicina al viso e un po' più in basso: guarda in su, ma non troppo
+        for (i in 0..200) {
+            val pose = move.pose(i / 200.0)
+            val away = pose.at.y - move.subject(i / 200.0).at.y
+            assertTrue("$away", away > 0.6 && away < 0.85)
+            val up = Math.toDegrees(pose.pitch)
+            assertTrue("$up", up > 8 && up < 22)
+        }
         // il viso resta fermo nel quadro, anche se il corpo va su e giù, e lo sfondo sobbalza a ogni passo
         fun face(s: Double): DoubleArray {
             val who = move.subject(s)

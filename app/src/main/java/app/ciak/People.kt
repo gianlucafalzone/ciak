@@ -242,7 +242,10 @@ object People {
                     val points = listOf(0.0, 0.9, 1.75).mapNotNull { Sight.project(pose, t.at + P3(0.0, 0.0, it * k), move.mmAt(s), w, w * 9 / 16) }
                     // mai nell'inquadratura (con un margine largo, per il tremolio e il rollio)
                     if (points.none { abs(it[0] - w / 2) < w * 0.8 && abs(it[1] - w * 9 / 32) < w * 0.8 }) continue
-                    val size = Sight.focal(move.mmAt(s), w) / points.minOf { it[2] } * k
+                    // sulla Snorricam la vita è vicina ma sta in basso, quasi fuori: conta quanto è grande il viso
+                    val depth = if (move.id != "snorricam") points.minOf { it[2] }
+                        else Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
+                    val size = Sight.focal(move.mmAt(s), w) / depth * k
                     // chi si vede piccolo cambia meno da un lato all'altro
                     val coarse = if (size < 100) 3 else 1
                     val (az, el) = seen(pose.at, t)

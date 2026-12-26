@@ -178,7 +178,9 @@ per ciclo di due passi) e che corre (24), col passo più corto quando parte e qu
 corsa in 10). Il passo è in `tools/persona/gait.py`: la camminata parte dai piedi, con quello a terra piantato, e ginocchia,
 anche, bacino, schiena e braccia seguono; quanti metri fa un ciclo sta lì (`STRIDE`) e in `People.stride`, e devono
 andare insieme. La Snorricam ha la camera legata al corpo: chi la porta cammina senza fermarsi per otto cicli di passi
-esatti (`snorriWalker`), la camera segue il su e giù del busto e a ogni passo sobbalza attorno al viso. Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
+esatti (`snorriWalker`), la camera sta vicina al viso e un po' più in basso (guarda in su), segue il su e giù del busto
+e a ogni passo sobbalza attorno al viso; per le immagini della persona conta quanto è grande il viso, non la vita che
+resta quasi fuori dal quadro. Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni
 2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:

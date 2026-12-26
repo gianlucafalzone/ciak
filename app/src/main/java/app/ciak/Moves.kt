@@ -249,8 +249,10 @@ object Moves {
     private const val SNORRI_FROM = -4.0
     /** Il punto del passo da cui parte chi cammina ([People.Gaits]). */
     private const val SNORRI_FIRST = 0.28
-    /** Quanto è davanti al viso la camera: a un braccio. */
-    private const val SNORRI_AHEAD = 1.05
+    /** Quanto è davanti al viso la camera, sul rig: vicina, a meno di un braccio. */
+    private const val SNORRI_AHEAD = 0.77
+    /** Quanto sta sotto il punto che guarda: sta sul petto e riprende il viso un po' dal basso. */
+    private const val SNORRI_BELOW = 0.21
     private fun standing(x: Double = 0.0, y: Double = 0.0, facing: Double = PI) = Thing(Thing.Kind.SUBJECT, P3(x, y), 1.75, 0.5, facing)
 
     /** Un numero a caso, ma sempre lo stesso: la scena è uguale ogni volta. */
@@ -1496,16 +1498,17 @@ object Moves {
             }),
 
         Move("snorricam", "Snorricam", "La camera legata al corpo dell'attore", Part.STYLE,
-            "La camera è fissata al corpo del soggetto e lo guarda in faccia: lui cammina veloce e resta fermo nel quadro, " +
-                "il mondo gli scorre via alle spalle e sobbalza a ogni passo.",
+            "La camera è fissata al corpo del soggetto, vicina al viso e un po' più in basso: lui cammina veloce e resta fermo nel " +
+                "quadro, il mondo gli scorre via alle spalle e sobbalza a ogni passo.",
             "Il soggetto non si muove nell'inquadratura, mentre tutto dietro dondola e scorre: smarrimento, panico, ubriachezza. " +
                 "È famosa in «Requiem for a Dream» e «Mean Streets».",
             Way(Level.MEDIUM, listOf(
                 "Si imita col gimbal: il soggetto lo tiene lui, col braccio teso verso di sé, come un selfie (modalità Lock).",
-                "Grandangolo vicino al viso; lui cammina in avanti a passo svelto, deciso: è il passo che fa l'effetto.")),
+                "Grandangolo vicino al viso, un po' sotto il mento e puntato in su; lui cammina in avanti a passo svelto, deciso: è il passo che fa l'effetto.")),
             Way(Level.MEDIUM, listOf(
                 "Il rig vero è un'imbracatura col braccio che porta la camera davanti al viso; ne esistono di economiche.",
                 "Più semplice: il soggetto tiene la Sony con due mani, braccia tese, puntata verso di sé, e cammina svelto.",
+                "Tienila un po' sotto il viso, che guarda leggermente in su.",
                 "Lo schermo girato in avanti, per vedersi.")),
             listOf("Obiettivo: 16–20 mm, vicino al viso.",
                 "La Sony pesa: sul corpo serve un supporto solido, o una camera più leggera.",
@@ -1524,7 +1527,7 @@ object Moves {
                 val aim = P3(0.0, who.at.y, 1.48 + bob)
                 // di lato meno di un grado: la persona si vede sempre di fronte
                 val side = 0.015 * sin(step)
-                Pose.look(P3(SNORRI_AHEAD * sin(side), who.at.y + SNORRI_AHEAD * cos(side), aim.z - 0.12 + 0.045 * cos(2 * step)),
+                Pose.look(P3(SNORRI_AHEAD * sin(side), who.at.y + SNORRI_AHEAD * cos(side), aim.z - SNORRI_BELOW + 0.045 * cos(2 * step)),
                     aim, 0.025 * sin(step))
             }),
 
