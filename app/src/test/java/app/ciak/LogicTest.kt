@@ -94,6 +94,11 @@ class LogicTest {
         assertEquals(listOf("https://x/a.jpg", "https://x/b.jpg"), found.map { it.image })
         assertEquals("Anna & Bo · CC BY-SA 4.0", found[0].credit)
         assertTrue(Photos.parse("""{"batchcomplete":true}""").isEmpty())
+        // un errore di Commons non passa per «nessuna foto»
+        assertEquals("errore ratelimited",
+            runCatching { Photos.parse("""{"error":{"code":"ratelimited"}}""") }.exceptionOrNull()?.message)
+        // le foto da internet, quando Commons non ne dà
+        assertTrue(Photos.webUrl(ideas.first()).endsWith("&q=Eiffel+Tower+Trocad%C3%A9ro+Paris"))
 
         val many = (1..10).map { Photos.Photo("https://x/$it", "", "", "") }
         val first = Photos.merge(emptyList(), many, 4)

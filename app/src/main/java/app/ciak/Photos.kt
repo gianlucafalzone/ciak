@@ -76,9 +76,18 @@ object Photos {
             "&iiextmetadatafilter=Artist%7CLicenseShortName&gsrsearch=" +
             URLEncoder.encode("filetype:bitmap $search", "UTF-8")
 
-    /** Le foto di una risposta, nell'ordine della ricerca; niente risultati = lista vuota. */
+    /** Le foto trovate su internet, da mostrare nella pagina quando da Commons non ne arriva nessuna. */
+    fun webUrl(idea: Paris.Idea): String =
+        "https://duckduckgo.com/?iax=images&ia=images&q=" + URLEncoder.encode("${words(idea)} Paris", "UTF-8")
+
+    /**
+     * Le foto di una risposta, nell'ordine della ricerca; niente risultati = lista vuota. Un errore di Commons (arriva
+     * lo stesso con «200») non è «nessuna foto»: si segnala.
+     */
     fun parse(json: String): List<Photo> {
-        val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+        val answer = JSONObject(json)
+        answer.optJSONObject("error")?.let { error("errore ${it.optString("code")}") }
+        val pages = answer.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
         return (0 until pages.length()).mapNotNull { pages.optJSONObject(it) }
             .sortedBy { it.optInt("index") }
             .mapNotNull { page ->

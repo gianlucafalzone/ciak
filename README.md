@@ -13,7 +13,8 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   posti e riprese nei giorni del progetto, senza toccare quello che c'è già. Ogni idea dice con quale lente
   girarla (Sony 16-35 f/4 PZ o Sirui anamorfici 35 e 75 mm), con in cima i consigli per ognuna. Toccando un posto
   (`PlaceActivity`, anche da «Le foto del posto» nella sua pagina) si vedono fino a sei foto da Wikimedia Commons
-  (`Photos`), con autore e licenza; la prima volta serve internet, poi restano nella memoria del telefono.
+  (`Photos`), con autore e licenza; la prima volta serve internet, poi restano nella memoria del telefono. Se da
+  Commons non ne arriva nessuna, nella stessa pagina si apre la ricerca per immagini di DuckDuckGo.
 - **La luce** di ogni giorno in ogni posto, calcolata sul telefono senza internet (formule NOAA, circa un minuto di
   precisione): ora blu (sole da −6° a −4°), ora d'oro (da −4° a +6°), alba e tramonto con la direzione del sole,
   il sole più alto.

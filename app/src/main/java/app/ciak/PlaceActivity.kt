@@ -1,5 +1,6 @@
 package app.ciak
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -33,6 +37,9 @@ class PlaceActivity : CiakActivity() {
 
     /** Quello che sta sopra le foto e può cambiare (il pulsante «Aggiungi»). */
     private lateinit var actions: LinearLayout
+
+    /** Le foto da internet dentro la pagina, quando da Commons non ne arrivano. */
+    private var frame: WebView? = null
 
     /** Cambia quando si ricaricano le foto: quello che arriva dal giro di prima si butta. */
     @Volatile private var turn = 0
@@ -84,6 +91,7 @@ class PlaceActivity : CiakActivity() {
 
     override fun onDestroy() {
         turn++
+        frame?.destroy()
         super.onDestroy()
     }
 
@@ -96,6 +104,8 @@ class PlaceActivity : CiakActivity() {
     private fun load(list: LinearLayout) {
         val mine = ++turn
         list.removeAllViews()
+        frame?.destroy()
+        frame = null
         val status = ui.text("Cerco le foto…", 13.5f, ui.color(R.color.muted))
         list.addView(status)
         val context = applicationContext
@@ -103,11 +113,12 @@ class PlaceActivity : CiakActivity() {
             var found = emptyList<Photos.Photo>()
             var shown = 0
             var failed = false
+            var reason = ""
             for ((search, max) in Photos.searches(idea)) {
                 if (mine != turn) return@Thread
                 if (found.size >= Photos.COUNT) break
                 val more = runCatching { results(context, Photos.url(search)) }
-                    .getOrElse { failed = true; emptyList() }
+                    .getOrElse { failed = true; reason = it.message.orEmpty(); emptyList() }
                 val before = found.size
                 found = Photos.merge(found, more, max)
                 for (photo in found.drop(before)) {
@@ -115,6 +126,7 @@ class PlaceActivity : CiakActivity() {
                     val bitmap = runCatching { bitmap(context, photo.image) }.getOrNull()
                     if (bitmap == null) {
                         failed = true
+                        reason = "foto non scaricata"
                         continue
                     }
                     shown++
@@ -123,12 +135,15 @@ class PlaceActivity : CiakActivity() {
             }
             runOnUiThread {
                 if (mine != turn) return@runOnUiThread
-                status.text = when {
-                    shown > 0 -> "Foto da Wikimedia Commons. Tocca una foto per vederla grande."
-                    failed -> "Non riesco a scaricare le foto: controlla internet."
-                    else -> "Non ho trovato foto: prova «Altre foto su internet»."
+                if (shown > 0) {
+                    status.text = "Foto da Wikimedia Commons. Tocca una foto per vederla grande."
+                    return@runOnUiThread
                 }
-                if (shown == 0) list.addView(ui.soft("Riprova") { load(list) }, ui.lp(top = 8))
+                // nessuna foto da Commons: si mostrano subito quelle di internet, col motivo per poterlo segnalare
+                status.text = "Foto da internet (DuckDuckGo). Da Wikimedia Commons non ne sono arrivate" +
+                    (if (failed) ": $reason." else ".")
+                showWeb(list)
+                list.addView(ui.soft("Riprova") { load(list) }, ui.lp(top = 8))
             }
         }.start()
     }
@@ -144,6 +159,28 @@ class PlaceActivity : CiakActivity() {
         val at = list.indexOfChild(status)
         list.addView(image, at, ui.lp(top = if (at > 0) 10 else 0))
         list.addView(ui.text(photo.credit, 11f, ui.color(R.color.muted)), at + 1, ui.lp(top = 2, bottom = 2))
+    }
+
+    /** La ricerca per immagini di internet in un riquadro, che scorre per conto suo dentro la pagina. */
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun showWeb(list: LinearLayout) {
+        val view = runCatching { WebView(this) }.getOrNull() ?: return
+        frame = view
+        view.settings.javaScriptEnabled = true
+        view.settings.domStorageEnabled = true
+        view.settings.allowFileAccess = false
+        view.settings.allowContentAccess = false
+        view.webViewClient = object : WebViewClient() {
+            // si resta nella pagina; i collegamenti che aprirebbero altre app si ignorano
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest) =
+                request.url.scheme != "https"
+        }
+        view.setOnTouchListener { v, _ ->
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+        list.addView(view, ui.lp(top = 8).apply { height = ui.dp(460) })
+        view.loadUrl(Photos.webUrl(idea))
     }
 
     /** Il risultato di una ricerca: dalla memoria del telefono o da Commons. */
