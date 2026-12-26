@@ -1275,6 +1275,37 @@ class LogicTest {
         }
     }
 
+    @Test fun night() {
+        // di notte la città è tutta accesa, all'alba e al tramonto un po' meno, di giorno no
+        assertTrue(!Daylight.DAY.lamps && Daylight.DAWN.lamps && Daylight.SUNSET.lamps && Daylight.NIGHT.lamps)
+        assertTrue(Daylight.NIGHT.city > Daylight.SUNSET.city && Daylight.NIGHT.city > Daylight.DAWN.city)
+        assertEquals(1.0, Daylight.NIGHT.sun.length(), 1e-9)
+        // le finestre: sempre le stesse, qualcuna sì e qualcuna no, e chi è accesa al tramonto lo è anche di notte
+        var dawn = 0
+        var night = 0
+        for (seed in 0 until 100) for (floor in 0 until 4) for (col in 0 until 5) {
+            assertEquals(0, Night.window(seed, floor, col, Daylight.DAY))
+            assertEquals(Night.window(seed, floor, col, Daylight.NIGHT), Night.window(seed, floor, col, Daylight.NIGHT))
+            if (Night.window(seed, floor, col, Daylight.DAWN) > 0) dawn++
+            if (Night.window(seed, floor, col, Daylight.NIGHT) > 0) night++
+            if (Night.window(seed, floor, col, Daylight.SUNSET) > 0) assertTrue(Night.window(seed, floor, col, Daylight.NIGHT) > 0)
+        }
+        assertTrue("$dawn $night", dawn in 300..600 && night in 800..1150)
+        // i lampioni nel parco e davanti al monumento, mai addosso alla camera
+        val lamps = Moves.world.filter { it.kind == Thing.Kind.POLE && it.height == Moves.PARK_LAMP }
+        assertTrue("${lamps.size}", lamps.size >= 8)
+        assertTrue(lamps.count { (it.at - Moves.monument.at).length() < 14 } >= 4)
+        for (move in Moves.ALL) for (i in 0..100) {
+            val p = move.pose(i / 100.0).at
+            for (t in lamps) assertTrue("${move.id} ${t.at}", p.z > t.height + 0.3 || hypot(p.x - t.at.x, p.y - t.at.y) > 0.6)
+        }
+        // una luce dietro a un muro non fa bagliore, davanti sì
+        val wall = listOf(Night.Cover(0.0, 0.0, 100.0, 100.0, 10.0))
+        assertTrue(Night.hidden(50.0, 50.0, 20.0, wall))
+        assertTrue(!Night.hidden(50.0, 50.0, 5.0, wall))
+        assertTrue(!Night.hidden(150.0, 50.0, 20.0, wall))
+    }
+
     @Test fun buses() {
         // l'autobus non torna mai indietro e non salta, si ferma alle fermate e dopo un giro è di nuovo lì
         val route = Route(200.0, listOf(30.0, 130.0))

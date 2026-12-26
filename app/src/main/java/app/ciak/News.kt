@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-8", "26 dicembre 2026", "Nei movimenti la cittadina di notte", listOf(
+            "In un movimento, sotto «Che luce c'è», ora c'è «Notte»: cielo con la luna e le stelle, lampioni che illuminano strade e parco, finestre e negozi accesi, fari delle auto e il monumento illuminato.",
+            "Anche all'alba e al tramonto le luci della città restano accese.",
+            "Con le luci accese puoi scegliere la lente: «Anamorfica» fa sulle luci la classica riga azzurra di bagliore, «Normale» la toglie."
+        )),
         Entry("2026-12-26-7", "26 dicembre 2026", "Movimenti: una città più viva, e la Snorricam gira", listOf(
             "Nella Snorricam il soggetto a metà strada fa un giro su sé stesso e la camera gira con lui: il mondo ruota e il sole entra nell'inquadratura.",
             "Più case e palazzi, anche alti, e più gente che cammina.",

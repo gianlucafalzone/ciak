@@ -357,6 +357,9 @@ object Moves {
                      bays: List<Pair<Double, Double>> = emptyList()) =
         track.at(track.length / 2).let { (at, facing) -> Thing(Thing.Kind.ROAD, at, track.length, width, facing, road = Road(track, width, kind, seed, quiet, crossings, bays)) }
 
+    /** Quanto sono alti i lampioni del parco e della piazza. */
+    const val PARK_LAMP = 3.4
+
     /** Intorno a tutto: montagne e nuvole lontane, il monumento, alberi, un paese. Lontano, così non intralcia. */
     val world: List<Thing> = buildList {
         for (k in 0 until 9) {
@@ -424,6 +427,16 @@ object Moves {
         // i lampioni sul marciapiede di fuori
         for (y in listOf(-26.0, -12.0, 2.0, 16.0)) for (side in listOf(-1.0, 1.0)) add(Thing(Thing.Kind.POLE, bend(P3(side * 31.7, y)), 4.6, 0.13))
         for (x in listOf(-22.0, -9.0, 9.0, 22.0)) for (y in listOf(28.7, -35.7)) add(Thing(Thing.Kind.POLE, bend(P3(x, y)), 4.6, 0.13))
+        // i lampioni del parco, più bassi, sul bordo di fuori del sentiero, e quelli della piazza ai lati del monumento
+        for (k in 0 until 9) {
+            val (p, facing) = footpath.at((k + 0.35) * footpath.length / 9)
+            val side = P3(cos(facing), -sin(facing))
+            val out = if (side.dot(p - P3(0.0, -3.5)) > 0) 1.0 else -1.0
+            val at = p + side * (out * 1.75)
+            // davanti al monumento il viale resta libero
+            if (abs(at.x) > 4.5 && STOPS.none { (it.at - at).length() < 2.6 } && none { it.kind == Thing.Kind.TREE && (it.at - at).length() < 1.5 }) add(Thing(Thing.Kind.POLE, at, PARK_LAMP, 0.1))
+        }
+        for (x in listOf(-9.6, 9.6)) for (y in listOf(36.0, 43.0)) add(Thing(Thing.Kind.POLE, P3(x, y), PARK_LAMP, 0.1))
         // i cespugli: siepi e aiuole fiorite lungo il sentiero e il viale
         val hedge = street.offset(6.6)
         for (k in 0 until 64) {
@@ -431,7 +444,7 @@ object Moves {
             val out = if (k < 40) (if (k % 5 < 3) 1.9 else -1.9) else 0.0
             val at = p + P3(-cos(facing), sin(facing)) * out
             if (STOPS.any { (it.at - at).length() < 2.6 }) continue
-            if (abs(at.x) < 4 || footpath.distance(at) < 1.8 || street.distance(at) < 6 || k % 7 == 3 || any { it.kind == Thing.Kind.TREE && (it.at - at).length() < 1.2 }) continue
+            if (abs(at.x) < 4 || footpath.distance(at) < 1.8 || street.distance(at) < 6 || k % 7 == 3 || any { (it.kind == Thing.Kind.TREE || it.kind == Thing.Kind.POLE) && (it.at - at).length() < 1.2 }) continue
             add(Thing(Thing.Kind.BUSH, at, 0.6 + k * 3 % 4 * 0.14, 1.1 + k * 5 % 4 * 0.25, tone = k * 7 % 5))
         }
     }

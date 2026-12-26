@@ -70,6 +70,11 @@ object MovePrefs {
     fun setLight(store: Store, light: Daylight) = store.prefs.edit().putString(LIGHT, light.name).apply()
     private const val LIGHT = "movimentiLuce"
 
+    /** La lente nei disegni: con l'anamorfica le luci fanno la riga di bagliore. */
+    fun anamorphic(store: Store) = store.prefs.getBoolean(FLARE, true)
+    fun setAnamorphic(store: Store, on: Boolean) = store.prefs.edit().putBoolean(FLARE, on).apply()
+    private const val FLARE = "movimentiAnamorfica"
+
     /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
     fun subject(store: Store) = store.prefs.getString(SUBJECT, null)?.let { s -> Subject.entries.firstOrNull { it.name == s } }
     fun setSubject(store: Store, subject: Subject?) = store.prefs.edit().putString(SUBJECT, subject?.name).apply()
@@ -323,6 +328,14 @@ class MoveActivity : CiakActivity() {
                 MovePrefs.setLight(store, view.light)
                 renderLights()
             }
+            // con le luci accese: con che lente si guardano
+            if (!view.light.lamps) return
+            lights.addView(ui.text("Lente", 12.5f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 6))
+            ui.tiles(lights, listOf("Anamorfica", "Normale"), if (view.anamorphic) "Anamorfica" else "Normale", 2) { label ->
+                view.anamorphic = label == "Anamorfica"
+                MovePrefs.setAnamorphic(store, view.anamorphic)
+                renderLights()
+            }
         }
         renderLights()
 
@@ -560,7 +573,6 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val BALCONY = 0.7
         /** Il fianco di un'auto fino ai finestrini: avanti e in alto, dal muso in su e poi verso la coda. */
         private val CAR_SIDE = listOf(2.15 to 0.38, 2.15 to 0.68, 1.98 to 0.8, 1.0 to 0.95, -1.8 to 0.98, -2.12 to 0.88, -2.15 to 0.4, -1.95 to 0.28, 1.95 to 0.28)
-        private val MULTIPLY = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
         private val SCREEN = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
         private val SKY_STOPS = floatArrayOf(0f, 0.42f, 0.76f, 1f)
 
@@ -682,6 +694,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         set(value) {
             field = value
             leafFilters.clear()
+            invalidate()
+        }
+    /** Lente anamorfica: la riga di bagliore sulle luci. */
+    var anamorphic = MovePrefs.anamorphic(Store.get(context))
+        set(value) {
+            field = value
             invalidate()
         }
     /** Una faccia girata verso [normal]: più chiara quanto più guarda il sole. */
@@ -915,6 +933,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         // nella Snorricam, girando, il sole entra nell'inquadratura e fa riflesso nell'obiettivo
         if (move.id == "snorricam") flare(canvas, pose, w, h)
+        if (full && anamorphic && light.lamps) streaks(canvas, pose, w, h)
         // l'obiettivo scurisce un po' gli angoli
         paint.color = 0xFF000000.toInt()
         paint.shader = RadialGradient(w.toFloat() / 2, h.toFloat() / 2, (w * 0.62).toFloat(), intArrayOf(0, 0, 0x55000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
@@ -942,7 +961,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private fun flare(canvas: Canvas, pose: Pose, w: Double, h: Double) {
         val sun = Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h) ?: return
         val inside = min(min(sun[0], w - sun[0]), min(sun[1], h - sun[1])) / (w * 0.12) + 1
-        val k = ease(inside)
+        // la luna abbaglia molto meno del sole
+        val k = ease(inside) * if (light == Daylight.NIGHT) 0.35 else 1.0
         if (k <= 0) return
         paint.style = Paint.Style.FILL
         paint.color = 0xFF000000.toInt()
@@ -974,6 +994,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         lit = if (light.sun.dot(pose.right) > 0) 1f else -1f
         paint.style = Paint.Style.FILL
         paint.maskFilter = null
+        // il colore dell'ora va su ogni cosa mentre la si disegna, così le luci accese restano chiare
+        shade = if (light == Daylight.DAY) null else dim(light.filter, 0.0)
+        paint.colorFilter = shade
+        stroke.colorFilter = shade
+        lettering.colorFilter = shade
+        if (seenFrom == null) {
+            sources.clear()
+            covers.clear()
+        }
         // il cielo, più chiaro verso l'orizzonte, e il sole se è davanti
         paint.shader = LinearGradient(0f, horizon - hf * light.skyHigh, 0f, horizon, light.skyBefore, SKY_STOPS, Shader.TileMode.CLAMP)
         canvas.drawRect(-big, -big, wf + big, horizon, paint)
@@ -985,8 +1014,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.drawCircle(x, y, halo, paint)
             paint.shader = null
             paint.color = light.disc
-            canvas.drawCircle(x, y, (w * if (light == Daylight.DAY) 0.018 else 0.026).toFloat(), paint)
+            if (light == Daylight.NIGHT) {
+                // la luna, col suo colore
+                unshaded {
+                    canvas.drawCircle(x, y, (w * 0.017).toFloat(), paint)
+                    paint.color = 0x50A9B4D6
+                    canvas.drawCircle(x - (w * 0.004).toFloat(), y - (w * 0.003).toFloat(), (w * 0.005).toFloat(), paint)
+                    canvas.drawCircle(x + (w * 0.005).toFloat(), y + (w * 0.004).toFloat(), (w * 0.0035).toFloat(), paint)
+                }
+            } else canvas.drawCircle(x, y, (w * if (light == Daylight.DAY) 0.018 else 0.026).toFloat(), paint)
         }
+        if (light == Daylight.NIGHT) sky(canvas, pose, w, h, horizon, big)
         // il prato
         paint.shader = LinearGradient(0f, horizon, 0f, horizon + hf, light.groundFar, light.groundNear, Shader.TileMode.CLAMP)
         canvas.drawRect(-big, horizon, wf + big, hf + big, paint)
@@ -1038,6 +1076,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.maskFilter = if (full) blurOf(3f) else null
         canvas.drawPath(shadows, paint)
         paint.maskFilter = null
+        // la luce dei lampioni e dei fari per terra
+        if (light.lamps) for ((t, depth) in things) if (depth < 80) pool(canvas, pose, t, w, h)
         val subject = things.firstOrNull { it.first == target }?.second ?: 3.0
         for ((t, depth) in things) {
             haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth * light.mist)
@@ -1047,6 +1087,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.maskFilter = filter
             stroke.maskFilter = filter
             softness = soft
+            if (full && light.lamps && seenFrom == null) cover(pose, t, depth, w, h)
+            // col tempo lungo il bagliore lo fanno i fari di metà scatto, non quelli di tutti gli istanti
+            flaring = t !in moving || t in middle
             if (t !in moving) thing(canvas, pose, t, depth, w, h)
             else if (t.kind == Thing.Kind.PERSON || t.kind == Thing.Kind.PET) {
                 ghost = GHOST
@@ -1061,8 +1104,215 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.maskFilter = null
             stroke.maskFilter = null
         }
-        if (light != Daylight.DAY) grade(canvas, pose, w, h, big)
+        shade = null
+        paint.colorFilter = null
+        stroke.colorFilter = null
+        lettering.colorFilter = null
+        // le stelle e la luna non mettono bagliore caldo nell'obiettivo
+        if (light == Daylight.DAWN || light == Daylight.SUNSET) grade(canvas, pose, w, h)
         canvas.restore()
+    }
+
+    // ---- le luci della città
+
+    /** Il colore dell'ora sulle cose che si stanno disegnando; null di giorno. */
+    private var shade: ColorMatrixColorFilter? = null
+    /** Una luce accesa vista sullo schermo, per il bagliore dell'anamorfica. */
+    private class Source(val x: Double, val y: Double, val depth: Double, val power: Double, val color: Int)
+    private val sources = ArrayList<Source>()
+    /** La cosa che si sta disegnando può fare bagliore? */
+    private var flaring = true
+    private val covers = ArrayList<Night.Cover>()
+    private val glows = HashMap<Int, RadialGradient>()
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** Il filtro che moltiplica per [color], lasciato andare verso il bianco di [spared]. */
+    private fun dim(color: Int, spared: Double): ColorMatrixColorFilter {
+        val c = mix(color, 0xFFFFFFFF.toInt(), spared)
+        return ColorMatrixColorFilter(ColorMatrix().apply { setScale(((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f, (c and 0xFF) / 255f, 1f) })
+    }
+
+    /** I colori di un'immagine ([matrix]) e poi quello dell'ora. */
+    private fun hourly(matrix: ColorMatrix, spared: Double): ColorMatrixColorFilter {
+        if (light != Daylight.DAY) {
+            val c = mix(light.filter, 0xFFFFFFFF.toInt(), spared)
+            matrix.postConcat(ColorMatrix().apply { setScale(((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f, (c and 0xFF) / 255f, 1f) })
+        }
+        return ColorMatrixColorFilter(matrix)
+    }
+
+    /** Disegna [draw] coi suoi colori, senza quello dell'ora (se [on]): sono cose accese. */
+    private inline fun unshaded(on: Boolean = true, draw: () -> Unit) {
+        if (!on) return draw()
+        val before = shade
+        val far = haze
+        shade = null
+        paint.colorFilter = null
+        // una luce lontana si spegne meno nell'aria scura
+        haze *= 0.3
+        draw()
+        haze = far
+        shade = before
+        paint.colorFilter = before
+    }
+
+    /** Il colore di una stanza accesa: un po' di foschia, niente colore dell'ora. */
+    private fun glowing(c: Int) = mix(c, light.air, haze * 0.3)
+
+    /** Il numero di una casa, dal suo posto. */
+    private fun seed(at: P3) = Math.floorMod((at.x * 11).roundToInt() * 131 + (at.y * 7).roundToInt() * 17, 100003)
+
+    /** Un alone tondo di [color], che si somma a quello che c'è sotto. */
+    private fun glow(canvas: Canvas, x: Double, y: Double, rx: Double, ry: Double, color: Int, opacity: Double) {
+        glowPaint.shader = glows.getOrPut(color) { RadialGradient(0f, 0f, 1f, intArrayOf(alpha(color, 0xFF), alpha(color, 0x55), alpha(color, 0)), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP) }
+        glowPaint.alpha = (255 * opacity).toInt().coerceIn(0, 255)
+        glowPaint.xfermode = SCREEN
+        canvas.save()
+        canvas.translate(x.toFloat(), y.toFloat())
+        canvas.scale(rx.toFloat(), ry.toFloat())
+        canvas.drawCircle(0f, 0f, 1f, glowPaint)
+        canvas.restore()
+    }
+
+    /**
+     * Una lampada accesa in ([x], [y]), col vetro di raggio [r]: l'alone e il punto chiaro. Fuori fuoco diventa un disco,
+     * che con l'anamorfica è ovale, in piedi.
+     */
+    private fun bulb(canvas: Canvas, x: Double, y: Double, r: Double, color: Int, depth: Double, power: Double) {
+        val core = max(dp(0.7f).toDouble(), r)
+        val strength = 0.45 + 0.55 * light.city
+        glow(canvas, x, y, core * 6, core * 6, color, 0.75 * strength * (0.4 + 0.6 * power))
+        val soft = softness
+        glowPaint.shader = null
+        glowPaint.xfermode = SCREEN
+        if (full && soft > 1.5) {
+            val wide = core + soft * if (anamorphic) 0.9 else 1.3
+            val tall = core + soft * if (anamorphic) 1.7 else 1.3
+            glowPaint.color = alpha(color, (110 * strength).toInt())
+            canvas.drawOval((x - wide).toFloat(), (y - tall).toFloat(), (x + wide).toFloat(), (y + tall).toFloat(), glowPaint)
+        } else {
+            glowPaint.color = mix(color, 0xFFFFFFFF.toInt(), 0.55)
+            canvas.drawCircle(x.toFloat(), y.toFloat(), core.toFloat(), glowPaint)
+        }
+        if (seenFrom == null && flaring) sources.add(Source(x, y, depth, power * strength, color))
+    }
+
+    /** Il chiarore attorno alle finestre accese di [path]. */
+    private fun halo(canvas: Canvas, path: Path, color: Int, wide: Double) {
+        haloPaint.color = alpha(color, (60 * light.city).toInt())
+        haloPaint.xfermode = SCREEN
+        haloPaint.strokeWidth = wide.toFloat()
+        haloPaint.maskFilter = blurOf(wide.toFloat().coerceAtMost(24f) / 2)
+        canvas.drawPath(path, haloPaint)
+    }
+
+    /** Le finestre accese di un palazzo lontano: solo i quadratini di luce. */
+    private fun farWindows(canvas: Canvas, pose: Pose, t: Thing, side: Side, eave: Double, w: Double, h: Double) {
+        parts[Piece.WARM.ordinal].reset()
+        val floors = floors(eave)
+        val n = columns(side.half, side.main)
+        val step = 2 * side.half / n
+        val seed = seed(t.at) + (side.normal.x * 7 + side.normal.y * 13).roundToInt()
+        for (i in 0 until floors) for (k in 0 until n) if (Night.window(seed, i, k, light) > 0) {
+            val x = -side.half + (k + 0.5) * step
+            val z = (i + 0.4) * eave / floors
+            piece(pose, side, Piece.WARM, x - step * 0.26, x + step * 0.26, z, z + eave / floors * 0.4, w, h)
+        }
+        paint.colorFilter = null
+        paint.color = glowing(0xFFFFC66A.toInt())
+        canvas.drawPath(parts[Piece.WARM.ordinal], paint)
+        paint.colorFilter = shade
+    }
+
+    /** La luce di una vetrina sul marciapiede, da [x0] a [x1] della facciata [on]. */
+    private fun spill(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, normal: P3, x0: Double, x1: Double, w: Double, h: Double) {
+        glowPaint.shader = null
+        glowPaint.xfermode = SCREEN
+        for (reach in listOf(2.4, 1.2)) {
+            face.reset()
+            if (!polygon(face, pose, listOf(on(x0, 0.01), on(x1, 0.01), on(x1 + 0.5, 0.01) + normal * reach, on(x0 - 0.5, 0.01) + normal * reach), w, h)) continue
+            glowPaint.color = alpha(0xFFFFC66A.toInt(), (34 * light.city).toInt())
+            canvas.drawPath(face, glowPaint)
+        }
+    }
+
+    /** Per terra: il cerchio di luce di un lampione, o il fascio dei fari di un'auto. */
+    private fun pool(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        glowPaint.shader = null
+        glowPaint.xfermode = SCREEN
+        fun patch(points: List<P3>, color: Int, opacity: Int) {
+            face.reset()
+            if (!polygon(face, pose, points, w, h)) return
+            glowPaint.color = alpha(color, (opacity * light.city).toInt())
+            canvas.drawPath(face, glowPaint)
+        }
+        when (t.kind) {
+            // tanti cerchi leggeri uno sull'altro: la luce sfuma senza gradini
+            Thing.Kind.POLE -> for (k in 1..11) {
+                val r = t.height * 0.105 * k
+                patch(List(20) { i -> t.at + P3(cos(i * PI / 10) * r, sin(i * PI / 10) * r, 0.008) }, 0xFFFFC870.toInt(), 11)
+            }
+            Thing.Kind.CAR, Thing.Kind.BUS -> {
+                val b = Basis(t.at, t.facing)
+                val from = if (t.kind == Thing.Kind.BUS) Moves.BUS_LENGTH / 2 else 2.2
+                for (k in 1..3) patch(listOf(b.p(-0.7, from, 0.008), b.p(0.7, from, 0.008), b.p(0.6 + k * 0.35, from + k * 3.2, 0.008), b.p(-0.6 - k * 0.35, from + k * 3.2, 0.008)), 0xFFFFEDC0.toInt(), 24)
+            }
+            else -> {}
+        }
+    }
+
+    /** Ricorda dov'è sullo schermo una cosa solida: le luci che ha dietro non fanno bagliore. */
+    private fun cover(pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
+        val points = when (t.kind) {
+            Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.BUS, Thing.Kind.CAR -> corners(t)
+            Thing.Kind.SUBJECT, Thing.Kind.PERSON -> Basis(t.at, t.facing).let { b -> listOf(-0.18, 0.18).flatMap { listOf(b.p(it, 0.0, 0.0), b.p(it, 0.0, t.height)) } }
+            else -> null
+        } ?: return
+        val seen = points.map { Sight.project(pose, it, lens, w, h) ?: return }
+        covers.add(Night.Cover(seen.minOf { it[0] }, seen.minOf { it[1] }, seen.maxOf { it[0] }, seen.maxOf { it[1] }, depth))
+    }
+
+    /** Di notte: le stelle e il chiarore della città sopra i tetti. */
+    private fun sky(canvas: Canvas, pose: Pose, w: Double, h: Double, horizon: Float, big: Float) {
+        unshaded {
+            paint.shader = null
+            val f = Sight.focal(lens, w)
+            for ((dir, bright) in Night.stars) {
+                val c = Sight.local(pose, pose.at + dir * 1000.0)
+                if (c.z <= 0) continue
+                val x = w / 2 + f * c.x / c.z
+                val y = h / 2 - f * c.y / c.z
+                if (x < -w * 0.2 || x > w * 1.2 || y < -h * 0.5 || y > horizon) continue
+                paint.color = alpha(0xFFE8EEFF.toInt(), (60 + 190 * bright).toInt())
+                canvas.drawCircle(x.toFloat(), y.toFloat(), dp(0.35f) + dp(0.55f) * (bright * bright).toFloat(), paint)
+            }
+            paint.shader = LinearGradient(0f, horizon - (h * 0.22).toFloat(), 0f, horizon, 0x00E09A60, 0x55E09A60, Shader.TileMode.CLAMP)
+            canvas.drawRect(-big, horizon - (h * 0.22).toFloat(), w.toFloat() + big, horizon, paint)
+            paint.shader = null
+        }
+    }
+
+    /** Il bagliore dell'anamorfica: dalle luci più forti parte una riga azzurra, sempre orizzontale. */
+    private fun streaks(canvas: Canvas, pose: Pose, w: Double, h: Double) {
+        val all = ArrayList(sources)
+        // anche dal sole basso o dalla luna
+        Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h)?.let { all.add(Source(it[0], it[1], 1000.0, 1.0, light.disc)) }
+        val strongest = all.filter { it.x in -w * 0.05..w * 1.05 && it.y in 0.0..h && !Night.hidden(it.x, it.y, it.depth, covers) }
+            .sortedByDescending { it.power / (1 + it.depth / 25) }.take(9)
+        if (strongest.isEmpty()) return
+        val cos = cos(-pose.roll)
+        val sin = sin(-pose.roll)
+        for (s in strongest) {
+            // la scena è girata col rollio, la riga resta quella del sensore
+            val x = w / 2 + (s.x - w / 2) * cos - (s.y - h / 2) * sin
+            val y = h / 2 + (s.x - w / 2) * sin + (s.y - h / 2) * cos
+            val near = s.power / (1 + s.depth.coerceAtMost(60.0) / 40)
+            val long = w * (0.18 + 0.38 * near)
+            glow(canvas, x, y, long, max(dp(1f).toDouble(), w * 0.008), 0xFF2F7BFF.toInt(), 0.95 * near.coerceAtMost(1.0))
+            glow(canvas, x, y, long * 0.55, max(dp(0.6f).toDouble(), w * 0.0028), 0xFFA8D4FF.toInt(), near.coerceAtMost(1.0))
+            glow(canvas, x, y, w * 0.02, w * 0.032, s.color, 0.4 * near.coerceAtMost(1.0))
+        }
     }
 
     private fun alongside(pose: Pose, t: Thing): Double {
@@ -1080,12 +1330,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         return box
     }
 
-    /** La luce dell'alba e del tramonto su tutto: il colore caldo, e il bagliore del sole che entra nell'obiettivo. */
-    private fun grade(canvas: Canvas, pose: Pose, w: Double, h: Double, big: Float) {
+    /** Il bagliore del sole basso che entra nell'obiettivo. */
+    private fun grade(canvas: Canvas, pose: Pose, w: Double, h: Double) {
         paint.shader = null
-        paint.color = light.filter
-        paint.xfermode = MULTIPLY
-        canvas.drawRect(-big, -big, w.toFloat() + big, h.toFloat() + big, paint)
         Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h)?.let { sun ->
             val r = (w * 0.75).toFloat()
             paint.color = 0xFF000000.toInt()
@@ -1320,7 +1567,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     private class Side(val half: Double, val normal: P3, val main: Boolean, val on: (Double, Double) -> P3)
 
     /** I pezzi di una facciata, dal basso in alto nell'ordine in cui si disegnano: ognuno un colore solo, così si disegna in una volta. */
-    private enum class Piece { STONE, PANEL, DOOR, FRAME, GLASS, SKY, SHUTTER, BARS, SILL }
+    private enum class Piece { STONE, PANEL, DOOR, FRAME, GLASS, SKY, WARM, COOL, SHUTTER, BARS, SILL }
     private val parts = Array(Piece.entries.size) { Path() }
     private val partColors = IntArray(Piece.entries.size)
     private val lettering = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -1360,7 +1607,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         for (side in sides) {
             val c = side.half
             val outline = listOf(side.on(-c, 0.0), side.on(c, 0.0), side.on(c, eave), side.on(-c, eave))
-            if (face(canvas, pose, outline, side.normal, wall, w, h) && px > 6) facade(canvas, pose, t, side, tone, eave, px, w, h)
+            if (face(canvas, pose, outline, side.normal, wall, w, h)) {
+                if (px > 6) facade(canvas, pose, t, side, tone, eave, px, w, h)
+                else if (light.lamps && px > 0.8) farWindows(canvas, pose, t, side, eave, w, h)
+            }
         }
         if (style == Thing.House.ATTIC) {
             // la soletta, il terrazzo e il parapetto di vetro: prima il lato dietro, poi l'attico, poi il lato davanti
@@ -1424,7 +1674,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             at.side * -1.0 to { x: Double, z: Double -> at.p(-ha - 0.01, x * hd, z) })
         for ((normal, on) in walls) if (px > 5 && faces(pose, on(0.0, floor), normal)) {
             panel(canvas, pose, on, -0.82, 0.82, floor + 0.05, top - 0.45, 0xFF3A3F45.toInt(), w, h)
-            for (k in 0 until 3) panel(canvas, pose, on, -0.79 + k * 0.54, -0.29 + k * 0.54, floor + 0.12, top - 0.52, glaze, w, h)
+            for (k in 0 until 3) {
+                val on3 = light.lamps && Night.window(seed(b.at), 9, k, light) > 0
+                unshaded(on3) { panel(canvas, pose, on, -0.79 + k * 0.54, -0.29 + k * 0.54, floor + 0.12, top - 0.52, if (on3) glaze else 0xFF2B3D50.toInt(), w, h) }
+            }
         }
         band(canvas, pose, at, oa, od, top - 0.15, top, roof, w, h)
         if (pose.at.z > top) face(canvas, pose, listOf(at.p(-oa, -od, top), at.p(oa, -od, top), at.p(oa, od, top), at.p(-oa, od, top)), UP, roof, w, h)
@@ -1499,6 +1752,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         if (!matrix.setPolyToPoly(src, 0, dst, 0, 4)) return
         lettering.color = tint(if (light.lamps) 0xFFFFE7B0.toInt() else 0xFFFFFFFF.toInt())
+        lettering.colorFilter = if (light.lamps) null else shade
         lettering.maskFilter = paint.maskFilter
         lettering.textScaleX = 1f
         lettering.textSize = tall * 0.78f
@@ -1507,6 +1761,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.concat(matrix)
         canvas.drawText(name, wide / 2, tall * 0.78f, lettering)
         canvas.restore()
+        lettering.colorFilter = shade
     }
 
     private fun shopColor(name: String) = when (name) {
@@ -1535,8 +1790,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             val cut = if (k == 0) x0 + (x1 - x0) * 0.34 else x1 - (x1 - x0) * 0.34
             val show = if (k == 0) cut to x1 - 0.12 else x0 + 0.12 to cut
             val door = if (k == 0) x0 + 0.12 to cut - 0.1 else cut + 0.1 to x1 - 0.12
-            panel(canvas, pose, side.on, show.first, show.second, 0.4, 2.15, glaze, w, h)
-            panel(canvas, pose, side.on, door.first, door.second, 0.04, 2.15, glaze, w, h)
+            unshaded(light.lamps) {
+                panel(canvas, pose, side.on, show.first, show.second, 0.4, 2.15, glaze, w, h)
+                panel(canvas, pose, side.on, door.first, door.second, 0.04, 2.15, glaze, w, h)
+            }
+            // la vetrina accesa illumina il marciapiede
+            if (light.lamps) spill(canvas, pose, side.on, side.normal, show.first, show.second, w, h)
             if (px < 14 || softness > 5) return@forEachIndexed
             // la merce su due ripiani
             val step = (show.second - show.first) / 6
@@ -1573,10 +1832,11 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         color(Piece.PANEL, intArrayOf(0xFFB5654A.toInt(), 0xFF3F6470.toInt(), 0xFFC99A45.toInt(), 0xFF5A626C.toInt())[tone])
         color(Piece.DOOR, 0xFF2F343B.toInt())
         color(Piece.FRAME, 0xFF3A3F45.toInt())
-        // all'alba e al tramonto in qualche casa la luce è accesa, le altre rispecchiano il cielo
-        val home = light.lamps && Math.floorMod((t.at.x * 5 + t.at.y * 3).toInt(), 3) == 0
-        color(Piece.GLASS, if (home) 0xFFFFC86E.toInt() else 0xFF2B3D50.toInt(), false)
-        color(Piece.SKY, if (home) 0xFFFFDFA0.toInt() else mix(0xFF7E99B2.toInt(), light.sky[2], if (light.lamps) 0.6 else 0.0), false)
+        color(Piece.GLASS, 0xFF2B3D50.toInt(), false)
+        color(Piece.SKY, mix(0xFF7E99B2.toInt(), light.sky[2], if (light.lamps) 0.6 else 0.0), false)
+        // le stanze accese: luce calda, o quella fredda di una televisione; il colore dell'ora non le tocca
+        partColors[Piece.WARM.ordinal] = glowing(0xFFFFC66A.toInt())
+        partColors[Piece.COOL.ordinal] = glowing(0xFFCFE4FF.toInt())
         color(Piece.SHUTTER, 0xFFBFC3C6.toInt())
         color(Piece.BARS, 0xFF3A3F45.toInt())
         color(Piece.SILL, 0xFFE4E1DA.toInt())
@@ -1615,6 +1875,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 piece(pose, side, Piece.DOOR, x - 0.62, x + 0.62, 0.06, top, w, h)
                 piece(pose, side, Piece.GLASS, x - 0.5, x - 0.06, 0.2, top - 0.15, w, h)
                 piece(pose, side, Piece.GLASS, x + 0.06, x + 0.5, 0.2, top - 0.15, w, h)
+                // l'androne è sempre acceso
+                if (light.lamps) for (e in listOf(-0.5, 0.06)) piece(pose, side, Piece.WARM, x + e, x + e + 0.44, 0.2, top - 0.15, w, h)
                 piece(pose, side, Piece.FRAME, x - 0.9, x + 0.9, top + 0.06, top + 0.18, w, h)
                 if (fine) piece(pose, side, Piece.SILL, x - 0.85, x + 0.85, 0.0, 0.12, w, h)
                 continue
@@ -1626,12 +1888,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // ogni tanto la tapparella è un po' abbassata
             val blind = Math.floorMod(i * 7 + k * 3 + tone + (n.x * 5).toInt(), 4).let { if (it < 2) it * 0.2 else 0.0 }
             opening(pose, side, x, sill, high, half, blind, fine, w, h)
+            when (if (light.lamps) Night.window(seed(t.at) + (n.x * 7 + n.y * 13).roundToInt(), i, k, light) else 0) {
+                1 -> piece(pose, side, Piece.WARM, x - half, x + half, sill + 0.03, high - 0.02, w, h)
+                2 -> piece(pose, side, Piece.COOL, x - half, x + half, sill + 0.03, high - 0.02, w, h)
+            }
         }
         for (part in Piece.entries) {
             val path = parts[part.ordinal]
             if (path.isEmpty) continue
             paint.color = partColors[part.ordinal]
+            val on = part == Piece.WARM || part == Piece.COOL
+            if (on) paint.colorFilter = null
             canvas.drawPath(path, paint)
+            // il chiarore attorno alla finestra
+            if (on && full && fine) halo(canvas, path, paint.color, max(2.0, px * 0.18))
+            if (on) paint.colorFilter = shade
         }
         val seed = Math.floorMod((t.at.x * 11).roundToInt() * 5 + (t.at.y * 7).roundToInt() * 3 + (n.x * 3 + n.y * 9).roundToInt(), 997)
         if (mural != null && wholeSide) mural(canvas, pose, side.on, -c + 0.25, c - 0.25, 0.4, eave - 0.45, mural, w, h)
@@ -1741,6 +2012,22 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             }
         }
         for ((from, draw) in floors) if (from < pose.at.z) draw()
+        // i fari ai piedi delle colonne e le lanterne ai lati dell'arco
+        for (k in listOf(-1.0, 1.0)) {
+            if (!faces(pose, b.p(0.0, d * k, 0.0), b.front * k)) continue
+            for (x in listOf(-0.93, -0.43, 0.43, 0.93)) Sight.project(pose, b.p(x * a, (d + 0.95) * k, 0.2), lens, w, h)?.let {
+                if (light.lamps) bulb(canvas, it[0], it[1], Sight.focal(lens, w) * 0.11 / it[2], 0xFFFFE0A0.toInt(), it[2], 0.7)
+            }
+            for (x in listOf(-0.68, 0.68)) lantern(canvas, pose, Basis(b.p(x * a, (d + 0.25) * k, 0.0), t.facing), z * 0.39, w, h)
+        }
+    }
+
+    /** Una lanterna all'altezza [z]: di giorno il suo vetro, con le luci accese fa chiaro. */
+    private fun lantern(canvas: Canvas, pose: Pose, b: Basis, z: Double, w: Double, h: Double) {
+        box(canvas, pose, b, 0.16, 0.16, z - 0.06, z, 0xFF2F343B.toInt(), w, h)
+        unshaded(light.lamps) { box(canvas, pose, b, 0.11, 0.11, z, z + 0.32, if (light.lamps) 0xFFFFD58A.toInt() else 0xFFB9C6CF.toInt(), w, h) }
+        box(canvas, pose, b, 0.17, 0.17, z + 0.32, z + 0.4, 0xFF2F343B.toInt(), w, h)
+        if (light.lamps) Sight.project(pose, b.p(0.0, 0.0, z + 0.16), lens, w, h)?.let { bulb(canvas, it[0], it[1], Sight.focal(lens, w) * 0.14 / it[2], 0xFFFFD58A.toInt(), it[2], 0.8) }
     }
 
     /** L'attico dell'arco, con l'iscrizione: da [z0], per un monumento alto [z]. */
@@ -1861,7 +2148,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         return leafFilters.getOrPut(a * 1000 + s) {
             val keep = (1 - a / 100f) * s / 100f
             fun ch(shift: Int) = ((light.air shr shift) and 0xFF) * a / 100f
-            ColorMatrixColorFilter(ColorMatrix(floatArrayOf(keep, 0f, 0f, 0f, ch(16), 0f, keep, 0f, 0f, ch(8), 0f, 0f, keep, 0f, ch(0), 0f, 0f, 0f, 1f, 0f)))
+            hourly(ColorMatrix(floatArrayOf(keep, 0f, 0f, 0f, ch(16), 0f, keep, 0f, 0f, ch(8), 0f, 0f, keep, 0f, ch(0), 0f, 0f, 0f, 1f, 0f)), 0.0)
         }
     }
 
@@ -2106,18 +2393,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     /** Il bagliore dei fari accesi, col sole basso. */
     private fun headlights(canvas: Canvas, pose: Pose, b: Basis, v: Double, u: Double, z: Double, w: Double, h: Double) {
-        if (!light.lamps || !faces(pose, b.p(0.0, v, z), b.front)) return
-        val filter = paint.maskFilter
-        paint.maskFilter = null
-        for (s in listOf(-1.0, 1.0)) {
-            val at = b.p(u * s, v, z)
-            val p = Sight.project(pose, at, lens, w, h) ?: continue
-            val r = max(3.0, Sight.focal(lens, w) * 0.5 / p[2]).toFloat()
-            paint.shader = RadialGradient(p[0].toFloat(), p[1].toFloat(), r, intArrayOf(0xC8FFF0C0.toInt(), 0x40FFD880, 0x00FFD880), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawCircle(p[0].toFloat(), p[1].toFloat(), r, paint)
-            paint.shader = null
+        if (!light.lamps) return
+        // davanti i fari bianchi, dietro i fanali rossi
+        for ((end, color, power) in listOf(Triple(v, 0xFFFFF0C8.toInt(), 0.9), Triple(-v, 0xFFFF3B30.toInt(), 0.35))) {
+            if (!faces(pose, b.p(0.0, end, z), b.front * if (end > 0) 1.0 else -1.0)) continue
+            for (s in listOf(-1.0, 1.0)) {
+                val p = Sight.project(pose, b.p(u * s, end, z), lens, w, h) ?: continue
+                bulb(canvas, p[0], p[1], Sight.focal(lens, w) * 0.11 / p[2], color, p[2], power)
+            }
         }
-        paint.maskFilter = filter
     }
 
     /**
@@ -2199,7 +2483,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         for (s in near) {
             val on = { v: Double, z: Double -> b.p((half + 0.004) * s, v, z) }
             panel(canvas, pose, on, -l + 0.05, l - 0.05, 2.55, 2.95, 0xFFEDEBE4.toInt(), w, h)
-            panel(canvas, pose, on, -l + 0.2, l - 0.2, 1.25, 2.45, window, w, h)
+            unshaded(light.lamps) { panel(canvas, pose, on, -l + 0.2, l - 0.2, 1.25, 2.45, window, w, h) }
             var v = -l + 0.2
             while (v <= l - 0.1) {
                 panel(canvas, pose, on, v - 0.05, v + 0.05, 1.25, 2.45, body, w, h)
@@ -2217,12 +2501,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         // davanti il parabrezza, il numero della linea e i fari; dietro il lunotto e i fanali
         val front = l + 0.006
-        end(canvas, pose, b, front, -half + 0.1, half - 0.1, 1.1, 2.4, window, w, h)
+        unshaded(light.lamps) { end(canvas, pose, b, front, -half + 0.1, half - 0.1, 1.1, 2.4, window, w, h) }
         end(canvas, pose, b, front + 0.004, -0.03, 0.03, 1.1, 2.4, 0xFF1E2126.toInt(), w, h)
         end(canvas, pose, b, front, -0.8, 0.8, 2.52, 2.86, 0xFF16181B.toInt(), w, h)
         // la linea 1 o 2, a luci arancio
         for (x in if (t.tone % 2 == 0) listOf(0.0) else listOf(-0.12, 0.12)) end(canvas, pose, b, front + 0.004, x - 0.04, x + 0.04, 2.57, 2.81, 0xFFFFB43C.toInt(), w, h)
-        end(canvas, pose, b, -front, -half + 0.3, half - 0.3, 1.5, 2.45, window, w, h)
+        unshaded(light.lamps) { end(canvas, pose, b, -front, -half + 0.3, half - 0.3, 1.5, 2.45, window, w, h) }
         for (s in listOf(-1.0, 1.0)) {
             end(canvas, pose, b, front, 0.68 * s, 1.05 * s, 0.66, 0.84, 0xFFF4F0DC.toInt(), w, h)
             end(canvas, pose, b, -front, 0.85 * s, 1.1 * s, 0.7, 1.25, 0xFFB3262A.toInt(), w, h)
@@ -2243,6 +2527,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         for (u in listOf(-0.8, 0.8)) box(canvas, pose, Basis(b.p(u, -0.08, 0.0), t.facing), 0.04, 0.12, 0.0, 0.45, metal, w, h)
         box(canvas, pose, Basis(b.p(0.0, -0.08, 0.0), t.facing), 1.05, 0.18, 0.45, 0.52, 0xFF9A6B42.toInt(), w, h)
         box(canvas, pose, b, 1.7, 0.55, 2.4, 2.5, metal, w, h)
+        // la luce sotto la tettoia
+        if (light.lamps) Sight.project(pose, b.p(0.0, 0.0, 2.34), lens, w, h)?.let { bulb(canvas, it[0], it[1], Sight.focal(lens, w) * 0.1 / it[2], 0xFFE8F4FF.toInt(), it[2], 0.5) }
         box(canvas, pose, Basis(b.p(1.95, 0.25, 0.0), t.facing), 0.04, 0.04, 0.0, 2.3, metal, w, h)
         box(canvas, pose, Basis(b.p(1.95, 0.25, 0.0), t.facing), 0.04, 0.26, 2.3, 2.85, 0xFFF2C230.toInt(), w, h)
     }
@@ -2476,6 +2762,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         box(canvas, pose, b, r * 1.3, r * 1.3, 0.0, 0.25, scale(stone, 0.92), w, h)
         box(canvas, pose, b, r, r, 0.25, t.height - 0.3, stone, w, h)
         box(canvas, pose, b, r * 1.3, r * 1.3, t.height - 0.3, t.height, scale(stone, 1.04), w, h)
+        // in cima la sua lanterna
+        lantern(canvas, pose, b, t.height + 0.06, w, h)
     }
 
     private fun thing(canvas: Canvas, pose: Pose, t: Thing, depth: Double, w: Double, h: Double) {
@@ -2483,7 +2771,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         paint.shader = null
         when (t.kind) {
             Thing.Kind.HOUSE -> return house(canvas, pose, t, depth, w, h)
-            Thing.Kind.MONUMENT -> return monument(canvas, pose, t, depth, w, h)
+            Thing.Kind.MONUMENT -> {
+                // con le luci accese il monumento è illuminato dai fari, color miele
+                if (light.lamps) shade = dim(mix(light.filter, 0xFFFFD596.toInt(), light.city * 0.85), 0.0)
+                paint.colorFilter = shade
+                monument(canvas, pose, t, depth, w, h)
+                shade = if (light == Daylight.DAY) null else dim(light.filter, 0.0)
+                paint.colorFilter = shade
+                return
+            }
             Thing.Kind.TREE -> return tree(canvas, pose, t, w, h)
             Thing.Kind.WALL -> return wall(canvas, pose, t, depth, w, h)
             Thing.Kind.COLUMN -> return column(canvas, pose, t, w, h)
@@ -2547,13 +2843,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 paint.color = alpha(0xFFFFF3C8.toInt(), 0xCC)
                 canvas.drawRect(tx - half * 2.4f, ty + max(2f, half * 1.6f), tx + half * 2.4f, ty + max(3f, half * 2.2f), paint)
                 if (light.lamps) {
-                    val filter = paint.maskFilter
-                    paint.maskFilter = null
-                    val r = max(4f, half * 9)
-                    paint.shader = RadialGradient(tx, ty + half * 2, r, intArrayOf(0xE6FFE3A0.toInt(), 0x50FFC060, 0x00FFC060), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
-                    canvas.drawCircle(tx, ty + half * 2, r, paint)
-                    paint.shader = null
-                    paint.maskFilter = filter
+                    val y = ty + max(2f, half * 1.9f)
+                    bulb(canvas, tx.toDouble(), y.toDouble(), max(dp(2.5f), half * 2.2f).toDouble(), 0xFFFFD58A.toInt(), depth, 1.0)
                 }
             }
             Thing.Kind.BUSH -> {
@@ -2723,8 +3014,10 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         fit = center.coerceIn(span, 1.7 - span) to span
         val m = spriteMatrix(pose, t, shown, k, right, ahead, bitmap, w, h) ?: return
         // col sole basso davanti all'obiettivo la persona è un po' in controluce
-        val shade = if (light == Daylight.DAY) 1.0 else 1 - 0.3 * light.sun.dot(pose.forward).coerceIn(0.0, 1.0)
-        sprite.colorFilter = if (haze > 0.01 || shade < 1) hazeFilter(haze, shade) else null
+        val dark = if (light == Daylight.DAY || light == Daylight.NIGHT) 1.0 else 1 - 0.3 * light.sun.dot(pose.forward).coerceIn(0.0, 1.0)
+        // il soggetto prende un po' più di luce da quello che ha attorno
+        val spared = if (t.kind == Thing.Kind.SUBJECT) 0.4 * light.city else 0.15 * light.city
+        sprite.colorFilter = if (haze > 0.01 || dark < 1 || light != Daylight.DAY) hazeFilter(haze, dark, spared) else null
         sprite.alpha = ghost
         val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
         if (blur <= 1f) {
@@ -2830,21 +3123,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val (r, r0) = row(16)
         val (g, g0) = row(8)
         val (b, b0) = row(0)
-        ColorMatrixColorFilter(ColorMatrix(floatArrayOf(r, 0f, 0f, 0f, r0, 0f, g, 0f, 0f, g0, 0f, 0f, b, 0f, b0, 0f, 0f, 0f, 1f, 0f)))
+        hourly(ColorMatrix(floatArrayOf(r, 0f, 0f, 0f, r0, 0f, g, 0f, 0f, g0, 0f, 0f, b, 0f, b0, 0f, 0f, 0f, 1f, 0f)), 0.0)
     }
 
     private val cloudFilters = HashMap<Daylight, ColorMatrixColorFilter>()
 
     /** I colori verso quello dell'aria di [amount] (0–1), come [tint]; [shade] più scuri, controluce. */
-    private fun hazeFilter(amount: Double, shade: Double): ColorMatrixColorFilter {
+    private fun hazeFilter(amount: Double, shade: Double, spared: Double): ColorMatrixColorFilter {
         val a = amount.toFloat().coerceIn(0f, 1f)
         val keep = (1 - a) * shade.toFloat()
         fun ch(shift: Int) = ((light.air shr shift) and 0xFF) * a
-        return ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+        return hourly(ColorMatrix(floatArrayOf(
             keep, 0f, 0f, 0f, ch(16),
             0f, keep, 0f, 0f, ch(8),
             0f, 0f, keep, 0f, ch(0),
-            0f, 0f, 0f, 1f, 0f)))
+            0f, 0f, 0f, 1f, 0f)), spared)
     }
 
     /** Come cammina chi si muove, adesso. */

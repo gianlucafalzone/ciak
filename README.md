@@ -170,9 +170,12 @@ pensilina, palina e riquadro giallo) e riparte; le auto dietro rifanno la sua st
 parco cani e gatti, e qualche cane va a spasso coi passanti (`Moves.pets`, `MoveView.pet`: tratti tondi fra punti veri; fermi
 solo dove non stanno fra camera e soggetto). Le case in più file, fino ai palazzi in fondo, i muri un po' consumati
 (`wear`), le scritte e i murales (`Moves.tag`, `Moves.mural`, dalla posizione: sempre gli stessi; test `lived`). Le auto sono berline, due volumi e SUV (`CarShape`).
-**Giorno, Alba o Tramonto** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
-aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano,
-e si accendono lampioni e finestre. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
+**Giorno, Alba, Tramonto o Notte** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
+aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano.
+All'alba, al tramonto e di notte (con luna e stelle) la città è accesa (`Night`): lampioni in strada, nel parco e davanti al
+monumento, col loro cerchio di luce per terra, finestre e vetrine, fari e fanali, il monumento illuminato. Il colore dell'ora
+si dà a ogni cosa mentre la si disegna, così le luci restano chiare e quello che sta davanti le copre. Con «Anamorfica» (`MovePrefs.anamorphic`,
+solo nei disegni) dalle luci più forti parte la riga azzurra orizzontale (`streaks`). Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
 Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
 dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla
 camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono il soggetto. Le persone sono immagini vere
