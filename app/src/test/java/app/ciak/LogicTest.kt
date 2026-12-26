@@ -76,6 +76,31 @@ class LogicTest {
         assertTrue(!Paris.missingLenses(filled))
     }
 
+    /** Le foto dei posti: ogni posto ha le sue ricerche e la risposta di Commons si legge in ordine. */
+    @Test
+    fun photos() {
+        val ideas = Paris.DAYS.flatMap { it.ideas }
+        for (i in ideas) {
+            assertEquals(i, Photos.ideaAt(i.place.uppercase())!!.second)
+            assertTrue(i.place, Photos.words(i).isNotBlank() && Photos.searches(i).last().second == Photos.COUNT)
+        }
+        assertNull(Photos.ideaAt("Casa mia"))
+        assertTrue(Photos.url("Pont des Arts").endsWith("gsrsearch=filetype%3Abitmap+Pont+des+Arts"))
+
+        fun page(index: Int, name: String, mime: String = "image/jpeg") =
+            """{"index":$index,"imageinfo":[{"mime":"$mime","thumburl":"https://x/$name.jpg","descriptionurl":"https://x/$name",
+                "extmetadata":{"Artist":{"value":"<a href=\"u\">Anna &amp; Bo</a>"},"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]}"""
+        val found = Photos.parse("""{"query":{"pages":[${page(2, "b")},${page(1, "a")},${page(3, "c", "image/png")}]}}""")
+        assertEquals(listOf("https://x/a.jpg", "https://x/b.jpg"), found.map { it.image })
+        assertEquals("Anna & Bo · CC BY-SA 4.0", found[0].credit)
+        assertTrue(Photos.parse("""{"batchcomplete":true}""").isEmpty())
+
+        val many = (1..10).map { Photos.Photo("https://x/$it", "", "", "") }
+        val first = Photos.merge(emptyList(), many, 4)
+        assertEquals(4, first.size)
+        assertEquals(many.take(6), Photos.merge(first, many, 6))
+    }
+
     /** I movimenti: tutti completi, e i disegni fanno quello che dicono. */
     @Test
     fun moves() {

@@ -1,7 +1,6 @@
 package app.ciak
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -42,7 +41,7 @@ class ParisActivity : CiakActivity() {
         val page = ui.page("Parigi in 4 giorni", "A mano libera, per viaggiare leggeri · ${project.name}")
         val body = page.body
         val days = project.days()
-        body.addView(ui.text("Tocca un posto per leggere come riprenderlo e aggiungerlo al progetto. " +
+        body.addView(ui.text("Tocca un posto per vedere le foto, leggere come riprenderlo e aggiungerlo al progetto. " +
             if (days.isEmpty()) "Metti le date al progetto per avere le ore della luce."
             else "Le ore della luce sono quelle dei giorni del progetto.", 14f, ui.color(R.color.muted)), ui.lp(bottom = 12))
         val lenses = ui.card(body, "Le tue lenti")
@@ -67,7 +66,7 @@ class ParisActivity : CiakActivity() {
                 ui.menuRow(card, idea.place, "${light(project, index, idea)}\n${idea.what}\n${idea.glass}",
                     if (added) R.drawable.ic_check else R.drawable.ic_place, divider = i > 0,
                     tint = if (added) ui.color(R.color.ok) else Rows.lightColor(ui, idea.light)) {
-                    show(project, index, idea)
+                    PlaceActivity.open(this, projectId, idea.place)
                 }
             }
             if (d.ideas.any { !Paris.has(project, it) })
@@ -89,18 +88,6 @@ class ParisActivity : CiakActivity() {
         val date = project.days().getOrNull(index) ?: return idea.light.label
         val from = Sun.day(date, idea.lat, idea.lon, project.zoneId()).window(idea.light)?.first ?: return idea.light.label
         return "${idea.light.label} · dalle ${Dates.hm(from)}"
-    }
-
-    private fun show(project: Project, index: Int, idea: Paris.Idea) {
-        val move = Moves.byId(idea.move)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(idea.place)
-            .setMessage("${light(project, index, idea)}\n\n${idea.what}.\n\n" +
-                "${idea.framing}${move?.let { " · ${it.name}" } ?: ""}\n${idea.glass}\n\n${idea.tip}")
-            .setNegativeButton("Chiudi", null)
-        if (!Paris.has(project, idea)) dialog.setPositiveButton("Aggiungi") { _, _ -> add(index, listOf(idea)) }
-        if (move != null) dialog.setNeutralButton("Come si fa") { _, _ -> MoveActivity.open(this, move.id) }
-        dialog.show()
     }
 
     private fun add(index: Int, ideas: List<Paris.Idea>) {

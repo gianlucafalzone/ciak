@@ -93,6 +93,11 @@ class SpotActivity : CiakActivity() {
                     .onFailure { Toast.makeText(this, "Nessuna app di mappe.", Toast.LENGTH_SHORT).show() }
             }
         }
+        if (Photos.ideaAt(spot.name) != null) {
+            ui.menuRow(where, "Le foto del posto", "Com'è, prima di andarci", R.drawable.ic_eye, divider = divider()) {
+                PlaceActivity.open(this, projectId, spot.name)
+            }
+        }
         ui.menuRow(where, if (spot.located) "Cambia la posizione" else "Segna la posizione",
             if (locating) "Cerco dove sei…" else "Dove sei adesso, coordinate o un link di Google Maps",
             R.drawable.ic_my_location, divider = divider(),

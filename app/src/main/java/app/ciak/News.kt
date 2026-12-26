@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-2", "26 dicembre 2026", "Parigi: le foto di ogni posto", listOf(
+            "In «Dove girare a Parigi» tocca un posto: si apre la sua pagina con le foto, per capire com'è e se ti va di andarci.",
+            "Sotto ci sono la ripresa da fare, «Aggiungi al progetto» e «Come si fa»; «Altre foto su internet» apre la ricerca nel browser.",
+            "Per i posti già nel progetto c'è «Le foto del posto» nella loro pagina.",
+            "La prima volta serve internet; le foto viste restano sul telefono."
+        )),
         Entry("2026-12-26-1", "26 dicembre 2026", "Snorricam: ora si vede che cammina veloce", listOf(
             "Nel disegno della Snorricam il soggetto cammina svelto in avanti, senza mai fermarsi.",
             "Il viso resta fermo al centro, mentre alberi e viale scorrono via alle spalle e sobbalzano a ogni passo.",
