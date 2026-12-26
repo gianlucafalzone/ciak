@@ -157,7 +157,10 @@ class Clock(val cycle: Long = 5600L, val from: Double = 0.14, val to: Double = 0
     }
 
     /** Quanto movimento passa al secondo al punto [t] del giro. */
-    fun rate(t: Double) = (progress(t + 0.002) - progress(t - 0.002)) / 0.004 / (cycle / 1000.0)
+    fun rate(t: Double) = if (endless) 1000.0 / cycle else (progress(t + 0.002) - progress(t - 0.002)) / 0.004 / (cycle / 1000.0)
+
+    /** Va sempre, senza fermarsi né all'inizio né alla fine: la velocità è la stessa anche lì. */
+    private val endless get() = even && from <= 0.0 && to >= 1.0
 }
 
 /** Le parti della sezione, come si dividono i movimenti al cinema. */
@@ -233,6 +236,20 @@ object Moves {
     private fun lerp(a: Double, b: Double, s: Double) = a + (b - a) * s
     private fun lerp(a: P3, b: P3, s: Double) = a + (b - a) * s
     private fun moving(s: Double) = s > 0.0 && s < 1.0
+
+    /**
+     * Chi porta la Snorricam: cammina svelto (1,7 m/s) senza fermarsi mai, per otto cicli di due passi giusti, così quando
+     * il disegno ricomincia le gambe non saltano.
+     */
+    private fun snorriWalker(s: Double): Thing {
+        val who = Thing(Thing.Kind.SUBJECT, P3(0.0, SNORRI_FROM), 1.75, 0.5, facing = 0.0, walking = true)
+        return who.copy(at = P3(0.0, SNORRI_FROM + 8 * People.stride(who) * s))
+    }
+    private const val SNORRI_FROM = -4.0
+    /** Il punto del passo da cui parte chi cammina ([People.Gaits]). */
+    private const val SNORRI_FIRST = 0.28
+    /** Quanto è davanti al viso la camera: a un braccio. */
+    private const val SNORRI_AHEAD = 1.05
     private fun standing(x: Double = 0.0, y: Double = 0.0, facing: Double = PI) = Thing(Thing.Kind.SUBJECT, P3(x, y), 1.75, 0.5, facing)
 
     /** Un numero a caso, ma sempre lo stesso: la scena è uguale ogni volta. */
@@ -1478,27 +1495,36 @@ object Moves {
             }),
 
         Move("snorricam", "Snorricam", "La camera legata al corpo dell'attore", Part.STYLE,
-            "La camera è fissata al corpo del soggetto e lo guarda in faccia: lui resta fermo, il mondo gli ondeggia attorno.",
+            "La camera è fissata al corpo del soggetto e lo guarda in faccia: lui cammina veloce e resta fermo nel quadro, " +
+                "il mondo gli scorre via alle spalle e sobbalza a ogni passo.",
             "Il soggetto non si muove nell'inquadratura, mentre tutto dietro dondola e scorre: smarrimento, panico, ubriachezza. " +
                 "È famosa in «Requiem for a Dream» e «Mean Streets».",
             Way(Level.MEDIUM, listOf(
                 "Si imita col gimbal: il soggetto lo tiene lui, col braccio teso verso di sé, come un selfie (modalità Lock).",
-                "Grandangolo vicino al viso; lui cammina normalmente.")),
+                "Grandangolo vicino al viso; lui cammina in avanti a passo svelto, deciso: è il passo che fa l'effetto.")),
             Way(Level.MEDIUM, listOf(
                 "Il rig vero è un'imbracatura col braccio che porta la camera davanti al viso; ne esistono di economiche.",
-                "Più semplice: il soggetto tiene la Sony con due mani, braccia tese, puntata verso di sé.",
+                "Più semplice: il soggetto tiene la Sony con due mani, braccia tese, puntata verso di sé, e cammina svelto.",
                 "Lo schermo girato in avanti, per vedersi.")),
             listOf("Obiettivo: 16–20 mm, vicino al viso.",
                 "La Sony pesa: sul corpo serve un supporto solido, o una camera più leggera.",
                 "Fuoco: AF-C col volto, o manuale a 60–80 cm."),
             listOf("La camera che si muove rispetto al viso: deve essere rigida.",
+                "Camminare piano: lo sfondo non scorre e sembra un ritratto fermo.",
                 "Usarla a lungo: stanca."),
-            20.0, extras = avenue,
-            subject = { s -> Thing(Thing.Kind.SUBJECT, P3(0.0, lerp(0.0, 4.0, s)), 1.75, 0.5, facing = 0.0, walking = moving(s)) },
+            20.0, extras = avenue, clock = Clock(6800L, 0.0, 1.0, even = true),
+            subject = { s -> snorriWalker(s) },
+            // la camera va col busto: segue il su e giù del corpo, così il viso resta fermo, e a ogni passo sobbalza
+            // attorno a lui, così è lo sfondo a saltare
             pose = { s ->
-                val y = lerp(0.0, 4.0, s)
-                val sway = if (moving(s)) sin(s * 2 * PI * 9) else 0.0
-                Pose.look(P3(0.03 * sway, y + 0.75, 1.36), P3(0.0, y, 1.56), 0.035 * sway)
+                val who = snorriWalker(s)
+                val step = 2 * PI * (SNORRI_FIRST + (who.at.y - SNORRI_FROM) / People.stride(who))
+                val bob = 0.021 * People.scale(who) * cos(2 * step - 4 * PI * 0.31)
+                val aim = P3(0.0, who.at.y, 1.48 + bob)
+                // di lato meno di un grado: la persona si vede sempre di fronte
+                val side = 0.015 * sin(step)
+                Pose.look(P3(SNORRI_AHEAD * sin(side), who.at.y + SNORRI_AHEAD * cos(side), aim.z - 0.12 + 0.045 * cos(2 * step)),
+                    aim, 0.025 * sin(step))
             }),
 
         Move("robot-arm", "Braccio robotico", "Robotic arm: velocissimo e preciso", Part.STYLE,

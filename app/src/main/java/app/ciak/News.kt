@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-1", "26 dicembre 2026", "Snorricam: ora si vede che cammina veloce", listOf(
+            "Nel disegno della Snorricam il soggetto cammina svelto in avanti, senza mai fermarsi.",
+            "Il viso resta fermo al centro, mentre alberi e viale scorrono via alle spalle e sobbalzano a ogni passo.",
+            "La camera è un po' più in là, così si vedono anche le spalle e le braccia."
+        )),
         Entry("2026-12-25-7", "25 dicembre 2026", "Nei movimenti una cittadina moderna, coi negozi", listOf(
             "Al piano terra di tanti palazzi ci sono i negozi: vetrine con la merce, porte a vetri, tende colorate e insegne (bar, pane, fiori, libri, farmacia, gelati…).",
             "Le case adesso sono moderne: tetto piano, finestre larghe, balconi di vetro e attici col terrazzo.",

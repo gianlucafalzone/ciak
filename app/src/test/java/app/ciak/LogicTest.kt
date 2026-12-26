@@ -182,6 +182,33 @@ class LogicTest {
         assertEquals(0.0, Sight.blur(50.0, 2.0, 3.6, 3.6, 1000.0), 0.0)
     }
 
+    @Test fun snorricam() {
+        val move = Moves.byId("snorricam")!!
+        val (w, h) = 1000.0 to 562.5
+        fun on(s: Double, p: P3) = Sight.project(move.pose(s), p, move.mmAt(s), w, h)!!
+        // cammina in avanti svelto e senza fermarsi: più di un metro e mezzo al secondo, tutto il tempo
+        val seconds = move.clock.cycle / 1000.0
+        for (i in 0 until 100) {
+            assertEquals(i / 100.0, move.clock.progress(i / 100.0), 1e-9)
+            val walked = move.subject((i + 1) / 100.0).at.y - move.subject(i / 100.0).at.y
+            assertTrue("$walked", walked / (seconds / 100) > 1.5 && move.subject(i / 100.0).walking)
+        }
+        // il viso resta fermo nel quadro, anche se il corpo va su e giù, e lo sfondo sobbalza a ogni passo
+        fun face(s: Double): DoubleArray {
+            val who = move.subject(s)
+            val step = 2 * Math.PI * (0.28 + (who.at.y - move.subject(0.0).at.y) / People.stride(who))
+            val bob = 0.021 * People.scale(who) * cos(2 * step - 4 * Math.PI * 0.31)
+            return on(s, P3(0.0, who.at.y, 1.48 + bob))
+        }
+        val far = (0..200).map { i -> val s = i / 200.0; on(s, P3(0.0, move.subject(s).at.y - 6, 1.5))[1] }
+        for (i in 0..200) assertEquals(w / 2, face(i / 200.0)[0], w * 0.02)
+        for (i in 0..200) assertEquals(h / 2, face(i / 200.0)[1], h * 0.02)
+        assertTrue("${far.max() - far.min()}", far.max() - far.min() > h * 0.04)
+        // finito il giro, le gambe sono allo stesso punto del passo: ricomincia senza saltare
+        val strides = (move.subject(1.0).at.y - move.subject(0.0).at.y) / People.stride(move.subject(0.0))
+        assertEquals(Math.round(strides).toDouble(), strides, 1e-9)
+    }
+
     private fun near(expected: String, actual: LocalTime?, minutes: Int = 3) {
         assertNotNull("manca $expected", actual)
         val diff = abs(LocalTime.parse(expected).toSecondOfDay() - actual!!.toSecondOfDay()) / 60
@@ -1053,7 +1080,7 @@ class LogicTest {
                 val turned = after.phase(to) - gait.phase(from)
                 val amount = (gait.amount + after.amount) / 2
                 assertEquals("${move.id} $a", (to.at - from.at).length(), turned * gait.stride * amount, 0.003)
-                val seconds = Clock().let { (it.cycleAt(b) - it.cycleAt(a)) * it.cycle } / 1000
+                val seconds = move.clock.let { (it.cycleAt(b) - it.cycleAt(a)) * it.cycle } / 1000
                 assertTrue("${move.id} $a: ${turned * 2 / seconds * 60}", turned * 2 / seconds * 60 < 145)
             }
         }
