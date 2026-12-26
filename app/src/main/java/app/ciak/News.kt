@@ -11,7 +11,7 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
-        Entry("2026-12-26-2", "26 dicembre 2026", "Snorricam: camera più vicina e un po' dal basso", listOf(
+        Entry("2026-12-26-5", "26 dicembre 2026", "Snorricam: camera più vicina e un po' dal basso", listOf(
             "Nel disegno della Snorricam la camera è più vicina: viso e spalle riempiono l'inquadratura.",
             "La camera sta un po' sotto il viso e guarda in su, come quando è legata al petto: dietro si vedono più cielo, alberi e case."
         )),
