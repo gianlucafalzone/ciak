@@ -223,10 +223,11 @@ class LogicTest {
             val walked = move.subject((i + 1) / 100.0).at.y - move.subject(i / 100.0).at.y
             assertTrue("$walked", walked / (seconds / 100) > 1.5 && move.subject(i / 100.0).walking)
         }
-        // la camera è vicina al viso e un po' più in basso: guarda in su, ma non troppo
+        // la camera è vicina al viso e un po' più in basso: guarda in su, ma non troppo; gli sta sempre davanti
         for (i in 0..200) {
             val pose = move.pose(i / 200.0)
-            val away = pose.at.y - move.subject(i / 200.0).at.y
+            val who = move.subject(i / 200.0)
+            val away = (pose.at - who.at).dot(P3(Math.sin(who.facing), cos(who.facing)))
             assertTrue("$away", away > 0.6 && away < 0.85)
             val up = Math.toDegrees(pose.pitch)
             assertTrue("$up", up > 8 && up < 22)
@@ -238,13 +239,64 @@ class LogicTest {
             val bob = 0.021 * People.scale(who) * cos(2 * step - 4 * Math.PI * 0.31)
             return on(s, P3(0.0, who.at.y, 1.48 + bob))
         }
-        val far = (0..200).map { i -> val s = i / 200.0; on(s, P3(0.0, move.subject(s).at.y - 6, 1.5))[1] }
+        // un punto sei metri alle sue spalle, dovunque sia girato
+        val far = (0..200).map { i -> val s = i / 200.0; val who = move.subject(s); on(s, who.at - P3(Math.sin(who.facing), cos(who.facing)) * 6.0 + P3(0.0, 0.0, 1.5))[1] }
         for (i in 0..200) assertEquals(w / 2, face(i / 200.0)[0], w * 0.02)
         for (i in 0..200) assertEquals(h / 2, face(i / 200.0)[1], h * 0.02)
         assertTrue("${far.max() - far.min()}", far.max() - far.min() > h * 0.04)
         // finito il giro, le gambe sono allo stesso punto del passo: ricomincia senza saltare
         val strides = (move.subject(1.0).at.y - move.subject(0.0).at.y) / People.stride(move.subject(0.0))
         assertEquals(Math.round(strides).toDouble(), strides, 1e-9)
+        // gira una volta intera su sé stesso, senza scatti, e la camera con lui
+        assertEquals(0.0, move.subject(0.0).facing, 1e-9)
+        assertEquals(2 * Math.PI, move.subject(1.0).facing, 1e-9)
+        assertEquals(Math.PI, move.subject(0.5).facing, 1e-9)
+        for (i in 0 until 200) {
+            val turned = move.subject((i + 1) / 200.0).facing - move.subject(i / 200.0).facing
+            assertTrue("$i $turned", turned >= 0.0 && turned < 0.08)
+        }
+        // girando, il sole entra nell'inquadratura: con tutte le luci c'è quando è fuori e quando è dentro
+        for (light in Daylight.entries) {
+            val seen = (0..200).map { i ->
+                val pose = move.pose(i / 200.0)
+                val sun = Sight.project(pose, pose.at + light.sun * 1000.0, move.mm, w, h)
+                sun != null && sun[0] in 0.0..w && sun[1] in 0.0..h
+            }
+            assertTrue("$light", seen.any { it } && seen.any { !it })
+        }
+    }
+
+    @Test fun lived() {
+        // alle fermate c'è gente che aspetta, sotto la pensilina e non in strada
+        assertTrue(Moves.waiting.size >= 10)
+        for (stop in Moves.STOPS) assertTrue(Moves.waiting.count { (it.first.at - stop.at).length() < 3.0 } >= 3)
+        for ((who, gait) in Moves.waiting) {
+            assertTrue(!who.walking && who.tone in 1..People.PASSERS.size)
+            assertEquals("walk20", gait.pose(who))
+            for (r in Moves.world.mapNotNull { it.road }) assertTrue("${who.at}", r.track.distance(who.at) > r.width / 2 + 0.5)
+        }
+        // tanta gente a piedi
+        assertTrue(Moves.passers(Moves.byId("orbit")!!, 0.0).size >= 30)
+        // nel parco cani e gatti, mai fra la camera e il soggetto né addosso
+        val pets = Moves.ALL.map { move -> move to Moves.pets(move, 12.0) }
+        assertTrue(pets.count { (_, all) -> all.any { !it.walking && it.height < 0.4 } } > Moves.ALL.size / 3)
+        assertTrue(pets.count { (_, all) -> all.any { it.walking } } > Moves.ALL.size / 3)
+        for ((move, all) in pets) for (pet in all) if (!pet.walking) for (i in 0..40) {
+            assertTrue("${move.id}", (pet.at - move.subject(i / 40.0).at).length() > 2.0)
+        }
+        // murales e scritte: qualche casa sì, qualcuna no
+        val houses = Moves.world.filter { it.kind == Thing.Kind.HOUSE }
+        assertTrue(houses.count { Moves.mural(it) != null } in 5..houses.size / 2)
+        assertTrue(houses.count { Moves.tag(it) != null } in 8..houses.size * 2 / 3)
+        assertTrue(houses.none { Moves.mural(it) != null && Moves.tag(it) != null })
+        assertTrue(houses.mapNotNull { Moves.mural(it) }.all { it in 0 until Moves.MURALS })
+        // tante case e palazzi, alcuni alti, e la camera non ci finisce dentro
+        assertTrue("${houses.size}", houses.size >= 60)
+        assertTrue(houses.any { it.height > 14 })
+        for (move in Moves.ALL) for (i in 0..40) {
+            val p = move.pose(i / 40.0).at
+            for (t in houses) assertTrue("${move.id} ${t.at}", p.z > t.height + 0.3 || hypot(p.x - t.at.x, p.y - t.at.y) > t.width / 2 + 0.3)
+        }
     }
 
     private fun near(expected: String, actual: LocalTime?, minutes: Int = 3) {

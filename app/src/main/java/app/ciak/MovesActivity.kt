@@ -639,6 +639,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
         }
 
+        /** I colori delle bombolette. */
+        private val SPRAYS = intArrayOf(0xFFFF4D6D.toInt(), 0xFF38C6F4.toInt(), 0xFFFFD23F.toInt(), 0xFF8BE04E.toInt(), 0xFFB983FF.toInt(), 0xFFF4F2EC.toInt())
+
         /** Il contorno convesso di punti per terra, in senso antiorario. */
         private fun hull(points: List<P3>): List<P3> {
             val sorted = points.sortedWith(compareBy({ it.x }, { it.y }))
@@ -910,6 +913,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 lens = move.mmAt(s)
             }
         }
+        // nella Snorricam, girando, il sole entra nell'inquadratura e fa riflesso nell'obiettivo
+        if (move.id == "snorricam") flare(canvas, pose, w, h)
         // l'obiettivo scurisce un po' gli angoli
         paint.color = 0xFF000000.toInt()
         paint.shader = RadialGradient(w.toFloat() / 2, h.toFloat() / 2, (w * 0.62).toFloat(), intArrayOf(0, 0, 0x55000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
@@ -931,6 +936,27 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.drawRect(0f, h.toFloat() - dp(3f), (w * s).toFloat(), h.toFloat(), paint)
         }
         canvas.restore()
+    }
+
+    /** Il riflesso del sole nell'obiettivo: l'alone e qualche cerchio dalla parte opposta, che salgono piano da fuori campo. */
+    private fun flare(canvas: Canvas, pose: Pose, w: Double, h: Double) {
+        val sun = Sight.project(pose, pose.at + light.sun * 1000.0, lens, w, h) ?: return
+        val inside = min(min(sun[0], w - sun[0]), min(sun[1], h - sun[1])) / (w * 0.12) + 1
+        val k = ease(inside)
+        if (k <= 0) return
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF000000.toInt()
+        paint.xfermode = SCREEN
+        val r = (w * 0.4).toFloat()
+        paint.shader = RadialGradient(sun[0].toFloat(), sun[1].toFloat(), r, intArrayOf(alpha(0xFFFFFFFF.toInt(), (230 * k).toInt()), alpha(light.glow, (90 * k).toInt()), alpha(light.glow, 0)),
+            floatArrayOf(0f, 0.18f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(sun[0].toFloat(), sun[1].toFloat(), r, paint)
+        paint.shader = null
+        for ((along, size, color) in listOf(Triple(0.55, 0.025, 0xFFFFD9A0), Triple(1.3, 0.05, 0xFF9AD0FF), Triple(1.7, 0.018, 0xFFC8FFB0))) {
+            paint.color = alpha(color.toInt(), (38 * k).toInt())
+            canvas.drawCircle((sun[0] + (w / 2 - sun[0]) * along).toFloat(), (sun[1] + (h / 2 - sun[1]) * along).toFloat(), (w * size).toFloat(), paint)
+        }
+        paint.xfermode = null
     }
 
     private fun aperture() = move.aperture.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
@@ -981,14 +1007,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         // col tempo lungo chi si muove si disegna in tanti istanti dello scatto, ognuno leggero: viene mosso
         val instants = Moves.instants(move, air).let { if (full) it else it.take(1) }
         val passers = if (full) instants.flatMap { Moves.passers(move, it) } else emptyList()
-        gaits = walkers.at(s) + passers
+        // chi aspetta l'autobus e gli animali: nelle miniature niente
+        val still = if (full) Moves.waiting else emptyList()
+        val pets = if (full) Moves.pets(move, air) else emptyList()
+        gaits = walkers.at(s) + passers + still
         val cars = instants.map { Moves.traffic(move, it) }
         val moving = if (instants.size > 1) HashSet<Thing>(passers.map { it.first } + cars.flatten()) else emptySet<Thing>()
         // per terra resta solo l'ombra di metà scatto
         val middle = if (instants.size > 1) instants[instants.size / 2].let { t ->
             HashSet<Thing>(Moves.passers(move, t).map { it.first } + cars[instants.size / 2])
         } else emptySet<Thing>()
-        val all = move.things(s) + passers.map { it.first } + cars.flatten()
+        val all = move.things(s) + passers.map { it.first } + still.map { it.first } + pets + cars.flatten()
         streets(canvas, pose, all.mapNotNull { it.road }, w, h)
         // i ciuffi dopo le strade: quelli sul bordo del sentiero lo coprono un po'
         if (full) for (t in tufts) tuft(canvas, pose, t, f, w, h)
@@ -1019,7 +1048,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             stroke.maskFilter = filter
             softness = soft
             if (t !in moving) thing(canvas, pose, t, depth, w, h)
-            else if (t.kind == Thing.Kind.PERSON) {
+            else if (t.kind == Thing.Kind.PERSON || t.kind == Thing.Kind.PET) {
                 ghost = GHOST
                 thing(canvas, pose, t, depth, w, h)
                 ghost = 255
@@ -1559,6 +1588,15 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val step = 2 * c / n0
         val half = min(0.85, step * 0.37)
         val shops = style == Thing.House.SHOPS && side.main
+        // cosa c'è dipinto qui: il murale sul fianco, o davanti al piano terra da un lato; la scritta sul fianco o davanti
+        val mural = Moves.mural(t)
+        val word = Moves.tag(t)
+        // di quanto il lato sta a destra o a sinistra: zero davanti e dietro, mezza casa sui fianchi
+        val aside = (side.on(0.0, 0.0) - t.at).dot(P3(cos(t.facing), -sin(t.facing)))
+        val flank = abs(aside) > 0.1
+        val wholeSide = mural != null && flank
+        val tagged = word != null && flank && aside * (if (tone % 2 == 0) 1 else -1) > 0
+        val front = side.main && style != Thing.House.SHOPS && (mural != null || word != null)
         // lo zoccolo
         piece(pose, side, Piece.STONE, -c, c, 0.0, 0.35, w, h)
         // il riquadro colorato che sale su un lato della facciata
@@ -1567,6 +1605,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         for (i in 1 until floors) piece(pose, side, Piece.SILL, -c, c, i * storey - 0.1, i * storey + 0.05, w, h)
         for (i in 0 until floors) for (k in 0 until n0) {
             if (i == 0 && shops) continue
+            // dove c'è il dipinto niente finestre
+            if (wholeSide || i == 0 && (tagged || front && k == if (mural != null) 0 else n0 - 1)) continue
             val x = -c + (k + 0.5) * step
             val z = i * storey
             if (i == 0 && side.main && k == n0 / 2) {
@@ -1593,7 +1633,32 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             paint.color = partColors[part.ordinal]
             canvas.drawPath(path, paint)
         }
+        val seed = Math.floorMod((t.at.x * 11).roundToInt() * 5 + (t.at.y * 7).roundToInt() * 3 + (n.x * 3 + n.y * 9).roundToInt(), 997)
+        if (mural != null && wholeSide) mural(canvas, pose, side.on, -c + 0.25, c - 0.25, 0.4, eave - 0.45, mural, w, h)
+        if (mural != null && front) mural(canvas, pose, side.on, -c + 0.12, -c + step - 0.1, 0.4, storey - 0.2, mural, w, h)
+        if (px > 9) wear(canvas, pose, side, seed, eave, fine, w, h)
+        if (tagged) spray(canvas, pose, side.on, -c + 0.35, c - 0.35, 0.7, 2.1, word!!, seed, w, h)
+        if (word != null && front) spray(canvas, pose, side.on, c - step + 0.1, c - 0.1, 0.6, 1.7, word, seed, w, h)
         if (shops) shopfronts(canvas, pose, t, side, px, w, h)
+    }
+
+    /** Il tempo sul muro, appena un accenno: lo sporco in basso, le colature sotto il tetto e qualche rappezzo dell'intonaco. */
+    private fun wear(canvas: Canvas, pose: Pose, side: Side, seed: Int, eave: Double, fine: Boolean, w: Double, h: Double) {
+        val c = side.half
+        fun roll(i: Int, n: Int) = Math.floorMod(seed * 37 + i * 101 + i * i * 13, n)
+        // lo sporco che risale dal marciapiede
+        for (i in 0 until 3) stain(canvas, pose, side.on, -c + (i + 0.5) * 2 * c / 3, 0.35, c / 2.6, 0.3 + roll(i, 4) * 0.08, seed + i, 0x30382A18, w, h)
+        // il rappezzo, più chiaro o più scuro
+        stain(canvas, pose, side.on, (roll(7, 100) / 100.0 - 0.5) * c * 1.5, 1.0 + roll(8, 100) / 100.0 * (eave - 2.0).coerceAtLeast(0.0),
+            0.35 + roll(9, 4) * 0.12, 0.25 + roll(10, 4) * 0.1, seed, if (seed % 2 == 0) 0x3CF4EBD8 else 0x2C403428, w, h)
+        if (!fine) return
+        // le colature dal parapetto, più strette in fondo
+        for (i in 0 until 5) {
+            val x = -c * 0.94 + roll(i + 20, 100) / 100.0 * c * 1.88
+            val long = 0.35 + roll(i + 30, 9) * 0.14
+            panel(canvas, pose, side.on, x, x + 0.11, eave - long * 0.5, eave, 0x2A302A20, w, h)
+            panel(canvas, pose, side.on, x + 0.03, x + 0.08, eave - long, eave, 0x26302A20, w, h)
+        }
     }
 
     /** Una finestra larga al centro [x] di una facciata, dal davanzale [z0] a [z1], larga due volte [half]: telaio scuro, vetro col cielo e tapparella [blind]. */
@@ -1858,9 +1923,22 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val d = 0.14
         val brick = if (Math.floorMod((t.at.y * 2).toInt(), 2) == 0) 0xFFA0644A.toInt() else 0xFF99604A.toInt()
         box(canvas, pose, b, a, d, 0.0, t.height, brick, w, h)
+        val tag = Moves.tag(t)
+        // consumato: in basso lo sporco, qua e là l'intonaco rimasto e qualche mattone più scuro
+        fun wear() {
+            for (k in listOf(1.0, -1.0)) {
+                if (!faces(pose, b.p(0.0, d * k, 0.0), b.front * k)) continue
+                val on = { x: Double, z: Double -> b.p(x, (d + 0.008) * k, z) }
+                val dice = Math.floorMod((t.at.y * 10).roundToInt() * 7 + (t.at.x * 10).roundToInt(), 97)
+                panel(canvas, pose, on, -a, a, 0.0, 0.18 + dice % 4 * 0.05, 0x3A2A1C10, w, h)
+                panel(canvas, pose, on, -a + dice % 5 * 0.06, -a + dice % 5 * 0.06 + 0.24, 0.48 + dice % 7 * 0.24, 0.6 + dice % 7 * 0.24, 0x40200E08, w, h)
+                if (dice % 3 == 0) stain(canvas, pose, on, 0.0, 1.2 + dice % 4 * 0.2, a * 0.8, 0.25, dice, 0x38D9CCBA, w, h)
+                if (tag != null) spray(canvas, pose, on, -a * 0.95 * k, a * 0.95 * k, 1.05, 1.55, tag, dice, w, h)
+            }
+        }
         // le righe compaiono piano avvicinandosi, e le più fini spariscono piano sfocandosi
         val rows = ((Sight.focal(lens, w) / depth * 0.12 - 2.5) / 3).coerceIn(0.0, 1.0)
-        if (rows == 0.0) return
+        if (rows == 0.0) return wear()
         stroke.strokeWidth = max(1f, (Sight.focal(lens, w) / depth * 0.012).toFloat())
         val joints = if (full) rows * (1 - softness / 0.4).coerceIn(0.0, 1.0) else 0.0
         for (k in listOf(1.0, -1.0)) {
@@ -1882,6 +1960,97 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 }
                 z += 0.12
                 row++
+            }
+        }
+        wear()
+    }
+
+    /** Una macchia irregolare su una faccia, attorno a [x], [z], larga [rx] per [rz]: la forma la decide [seed]. */
+    private fun stain(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x: Double, z: Double, rx: Double, rz: Double, seed: Int, color: Int, w: Double, h: Double) {
+        face.reset()
+        val points = List(14) { i ->
+            val a = i * 2 * PI / 14
+            val r = 0.76 + Math.floorMod(seed * 31 + i * 17 + i * i * 7, 9) * 0.03
+            on(x + cos(a) * rx * r, z + sin(a) * rz * r)
+        }
+        if (!polygon(face, pose, points, w, h)) return
+        paint.color = tint(color)
+        canvas.drawPath(face, paint)
+    }
+
+    /** Una scritta a bomboletta su una faccia, da [x0] a [x1] (che chi legge ha a sinistra) e da [z0] a [z1], un po' storta, col bordo scuro. */
+    private fun spray(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x0: Double, x1: Double, z0: Double, z1: Double, word: String, seed: Int, w: Double, h: Double) {
+        if (softness > 6) return
+        // in alto a sinistra, in alto a destra, in basso a destra, in basso a sinistra di chi legge
+        val corners = listOf(on(x1, z1), on(x0, z1), on(x0, z0), on(x1, z0)).map { Sight.project(pose, it, lens, w, h) ?: return }
+        val wide = (abs(x1 - x0) * 100).toFloat()
+        val tall = ((z1 - z0) * 100).toFloat()
+        floatArrayOf(0f, 0f, wide, 0f, wide, tall, 0f, tall).copyInto(src)
+        corners.forEachIndexed { i, p ->
+            dst[i * 2] = p[0].toFloat()
+            dst[i * 2 + 1] = p[1].toFloat()
+        }
+        // da troppo lontano non si legge
+        if (abs(dst[2] - dst[0]) < 8f || !matrix.setPolyToPoly(src, 0, dst, 0, 4)) return
+        val color = SPRAYS[Math.floorMod(seed, SPRAYS.size)]
+        lettering.maskFilter = paint.maskFilter
+        lettering.textScaleX = 1f
+        lettering.textSize = tall * 0.7f
+        lettering.textSkewX = -0.25f
+        lettering.textScaleX = min(1.4f, wide * 0.86f / lettering.measureText(word))
+        canvas.save()
+        canvas.concat(matrix)
+        canvas.rotate((Math.floorMod(seed, 7) - 3) * 1.5f, wide / 2, tall / 2)
+        lettering.style = Paint.Style.STROKE
+        lettering.strokeWidth = tall * 0.1f
+        lettering.color = tint(0xE61C1A22.toInt())
+        canvas.drawText(word, wide / 2, tall * 0.74f, lettering)
+        lettering.style = Paint.Style.FILL
+        lettering.color = tint(color)
+        canvas.drawText(word, wide / 2, tall * 0.74f, lettering)
+        canvas.restore()
+        lettering.textSkewX = 0f
+    }
+
+    /** Un murale dipinto su una faccia, da [x0] a [x1] e da [z0] a [z1]: il tramonto, le onde, le forme o il fiore. */
+    private fun mural(canvas: Canvas, pose: Pose, on: (Double, Double) -> P3, x0: Double, x1: Double, z0: Double, z1: Double, which: Int, w: Double, h: Double) {
+        fun shape(color: Long, vararg points: Pair<Double, Double>) {
+            face.reset()
+            if (!polygon(face, pose, points.map { (u, v) -> on(x0 + (x1 - x0) * u, z0 + (z1 - z0) * v) }, w, h)) return
+            paint.color = tint(color.toInt())
+            canvas.drawPath(face, paint)
+        }
+        fun all(color: Long) = shape(color, 0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0)
+        fun round(color: Long, u: Double, v: Double, ru: Double, rv: Double) =
+            shape(color, *Array(12) { u + ru * cos(it * PI / 6) to v + rv * sin(it * PI / 6) })
+        when (which) {
+            0 -> {
+                all(0xFFF08A4B)
+                round(0xFFFFD76A, 0.6, 0.55, 0.2, 0.26)
+                shape(0xFF7A4A8C, 0.0 to 0.0, 0.0 to 0.35, 0.25 to 0.55, 0.55 to 0.22, 0.8 to 0.42, 1.0 to 0.3, 1.0 to 0.0)
+                shape(0xFF3D2B5A, 0.0 to 0.0, 0.0 to 0.14, 0.45 to 0.32, 1.0 to 0.1, 1.0 to 0.0)
+            }
+            1 -> {
+                all(0xFF8FD0E8)
+                for ((i, color) in listOf(0xFF3A93C4, 0xFF236A9E, 0xFF174A73).withIndex()) {
+                    val top = 0.62 - i * 0.2
+                    shape(color, 0.0 to 0.0, 0.0 to top, 0.17 to top + 0.14, 0.34 to top, 0.5 to top + 0.14, 0.67 to top, 0.84 to top + 0.14, 1.0 to top, 1.0 to 0.0)
+                }
+                round(0xFFFFF4D6, 0.78, 0.82, 0.08, 0.1)
+            }
+            2 -> {
+                all(0xFFF2E9D8)
+                shape(0xFFE0483E, 0.04 to 0.05, 0.3 to 0.92, 0.56 to 0.05)
+                round(0xFF2D7DD2, 0.68, 0.62, 0.22, 0.3)
+                shape(0xFFF4B731, 0.45 to 0.05, 0.96 to 0.05, 0.96 to 0.4, 0.45 to 0.4)
+                shape(0xFF2E9E6B, 0.0 to 0.62, 0.62 to 0.0, 0.72 to 0.0, 0.0 to 0.74)
+            }
+            else -> {
+                all(0xFF2E5E4E)
+                shape(0xFF8FC46A, 0.47 to 0.0, 0.53 to 0.0, 0.53 to 0.55, 0.47 to 0.55)
+                round(0xFF8FC46A, 0.36, 0.24, 0.13, 0.07)
+                for (i in 0 until 6) round(0xFFE86FA0, 0.5 + 0.17 * cos(i * PI / 3), 0.62 + 0.21 * sin(i * PI / 3), 0.11, 0.14)
+                round(0xFFFFD447, 0.5, 0.62, 0.09, 0.12)
             }
         }
     }
@@ -2322,6 +2491,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             Thing.Kind.BUS -> return bus(canvas, pose, t, depth, w, h)
             Thing.Kind.STOP -> return shelter(canvas, pose, t, w, h)
             Thing.Kind.ROAD -> return
+            Thing.Kind.PET -> return pet(canvas, pose, t, w, h)
             else -> {}
         }
         // le nuvole scorrono piano
@@ -2369,7 +2539,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 canvas.drawBitmap(image, null, crownBox, sprite)
                 sprite.alpha = 255
             }
-            Thing.Kind.TREE, Thing.Kind.MONUMENT, Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.BUS, Thing.Kind.STOP, Thing.Kind.ROAD -> {}
+            Thing.Kind.TREE, Thing.Kind.MONUMENT, Thing.Kind.HOUSE, Thing.Kind.WALL, Thing.Kind.COLUMN, Thing.Kind.CAR, Thing.Kind.BUS, Thing.Kind.STOP, Thing.Kind.ROAD, Thing.Kind.PET -> {}
             Thing.Kind.POLE -> {
                 paint.color = tint(0xFF3B414C.toInt())
                 canvas.drawRect(bx - max(1f, half), ty, bx + max(1f, half), by, paint)
@@ -2408,6 +2578,61 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             }
             Thing.Kind.SUBJECT, Thing.Kind.PERSON -> person(canvas, pose, t, w, h)
         }
+    }
+
+    /**
+     * Un cane o un gatto: il corpo, la testa, le zampe e la coda come tratti tondi fra punti veri, così si vede bene da ogni
+     * lato. Chi va a spasso muove le zampe; chi sta fermo è seduto e ogni tanto muove la coda.
+     */
+    private fun pet(canvas: Canvas, pose: Pose, t: Thing, w: Double, h: Double) {
+        val b = Basis(t.at, t.facing)
+        val cat = t.height < 0.4
+        // la misura: un cane alto 55 cm
+        val k = t.height / if (cat) 0.5 else 0.55
+        val coats = if (cat) intArrayOf(0xFF8A8F96.toInt(), 0xFFD08A45.toInt(), 0xFF2E2B2A.toInt())
+            else intArrayOf(0xFF8B5A33.toInt(), 0xFFD8B47A.toInt(), 0xFF2B2724.toInt(), 0xFFE9E4DA.toInt(), 0xFF6B6660.toInt())
+        val coat = coats[t.tone % coats.size]
+        stroke.strokeCap = Paint.Cap.ROUND
+        fun bone(u0: Double, v0: Double, z0: Double, u1: Double, v1: Double, z1: Double, thick: Double, color: Int) {
+            val from = b.p(u0 * k, v0 * k, z0 * k)
+            val to = b.p(u1 * k, v1 * k, z1 * k)
+            val depth = Sight.local(pose, (from + to) * 0.5).z
+            if (depth < Sight.NEAR * 2) return
+            stroke.strokeWidth = max(1f, (thick * k * Sight.focal(lens, w) / depth).toFloat())
+            stroke.color = alpha(tint(color), ghost)
+            line(canvas, pose, from, to, w, h)
+        }
+        val walks = t.walking
+        val swing = if (walks) 0.09 * sin(air * 9 + t.tone) else 0.0
+        val wag = 0.07 * sin(air * if (cat) 2.0 else 6.0 + t.tone)
+        // il petto e il bacino: seduto il dietro è per terra
+        val chest = 0.42
+        val hip = if (walks) 0.42 else 0.16
+        val back = if (walks) -0.26 else -0.18
+        val legs = scale(coat, 0.8)
+        fun front() { for (u in listOf(-0.08, 0.08)) bone(u, 0.2, chest - 0.08, u, 0.22 + if (u < 0) swing else -swing, 0.02, 0.065, legs) }
+        fun rear() {
+            for (u in listOf(-0.1, 0.1)) if (walks) bone(u, back, hip - 0.04, u, back + if (u < 0) -swing else swing, 0.02, 0.07, legs)
+            else {
+                bone(u, back, hip, u, back + 0.2, 0.09, 0.14, coat)
+                bone(u, back + 0.18, 0.05, u, back + 0.3, 0.03, 0.065, legs)
+            }
+        }
+        // prima le zampe e la coda dalla parte lontana, poi il corpo e la testa
+        rear()
+        front()
+        val tail = if (walks) doubleArrayOf(back - 0.16, hip + 0.22) else doubleArrayOf(back - 0.26, if (cat) 0.14 else 0.07)
+        bone(0.0, back - 0.04, hip + 0.04, wag, tail[0], tail[1], if (cat) 0.06 else 0.07, coat)
+        bone(0.0, back, hip + 0.03, 0.0, 0.14, chest, if (cat) 0.24 else 0.25, coat)
+        bone(0.0, 0.16, chest + 0.04, 0.0, 0.29, 0.6, 0.13, coat)
+        bone(0.0, 0.3, 0.63, 0.0, 0.34, 0.63, if (cat) 0.24 else 0.19, coat)
+        if (cat) for (u in listOf(-0.07, 0.07)) bone(u, 0.31, 0.72, u * 1.25, 0.31, 0.81, 0.055, coat)
+        else {
+            bone(0.0, 0.38, 0.61, 0.0, 0.48, 0.59, 0.1, coat)
+            bone(0.0, 0.5, 0.6, 0.0, 0.5, 0.6, 0.05, 0xFF1A1614.toInt())
+            for (u in listOf(-0.09, 0.09)) bone(u, 0.3, 0.7, u * 1.3, 0.3, 0.56, 0.07, scale(coat, 0.65))
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
     }
 
     /** L'immagine di una persona da mostrare: quale, e se basta aprirla a metà grandezza ([half]) perché si vede piccola. */

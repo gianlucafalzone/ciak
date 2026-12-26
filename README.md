@@ -166,7 +166,10 @@ auto e gli autobus (`Moves.traffic`) e i passanti (`Moves.passers`) girano su pe
 e non col movimento, così nessuno compare o sparisce; il test `streets` controlla che non vadano addosso alla camera o al
 soggetto. In ogni corsia un autobus (`Route`, in `Vehicles.kt`) frena, sta fermo con le porte aperte alle fermate (`Moves.STOPS`:
 pensilina, palina e riquadro giallo) e riparte; le auto dietro rifanno la sua strada in ritardo, così si mettono in coda (test
-`buses`). Le auto sono berline, due volumi e SUV (`CarShape`).
+`buses`). Sotto le pensiline c'è gente che aspetta (`Moves.waiting`: ferma, con l'immagine del passo a piedi vicini), nel
+parco cani e gatti, e qualche cane va a spasso coi passanti (`Moves.pets`, `MoveView.pet`: tratti tondi fra punti veri; fermi
+solo dove non stanno fra camera e soggetto). Le case in più file, fino ai palazzi in fondo, i muri un po' consumati
+(`wear`), le scritte e i murales (`Moves.tag`, `Moves.mural`, dalla posizione: sempre gli stessi; test `lived`). Le auto sono berline, due volumi e SUV (`CarShape`).
 **Giorno, Alba o Tramonto** (`Daylight`, scelto sotto il disegno, in `MovePrefs`): da dove viene il sole, i colori di cielo,
 aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano,
 e si accendono lampioni e finestre. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
@@ -177,7 +180,8 @@ camera `tree` sceglie solo quelli stretti o con la chioma alta, che non coprono 
 per ciclo di due passi) e che corre (24), col passo più corto quando parte e quando arriva (la camminata in 20 gradini, la
 corsa in 10). Il passo è in `tools/persona/gait.py`: la camminata parte dai piedi, con quello a terra piantato, e ginocchia,
 anche, bacino, schiena e braccia seguono; quanti metri fa un ciclo sta lì (`STRIDE`) e in `People.stride`, e devono
-andare insieme. La Snorricam ha la camera legata al corpo: chi la porta cammina senza fermarsi per otto cicli di passi
+andare insieme. La Snorricam ha la camera legata al corpo: chi la porta, a metà strada, fa un giro su sé stesso (la camera
+con lui, e il sole entra nel quadro col suo riflesso, `flare`), e cammina senza fermarsi per otto cicli di passi
 esatti (`snorriWalker`), la camera sta vicina al viso e un po' più in basso (guarda in su), segue il su e giù del busto
 e a ogni passo sobbalza attorno al viso; per le immagini della persona conta quanto è grande il viso, non la vita che
 resta quasi fuori dal quadro. Non da tutti i lati, ma lungo i percorsi che la camera fa nei movimenti (`People.needed`), ogni

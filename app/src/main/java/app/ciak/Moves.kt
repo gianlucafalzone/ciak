@@ -42,12 +42,12 @@ data class Pose(val at: P3, val yaw: Double, val pitch: Double = 0.0, val roll: 
 
 /**
  * Una cosa della scena: in piedi su [at], alta [height] e larga [width]; una persona guarda verso [facing] (come lo yaw).
- * Un'auto e un autobus ([doors]: con le porte aperte) vanno verso [facing], la pensilina di una fermata guarda la strada. Una strada è una [road], lunga [height]. Un albero è un [tree], una casa è in stile [house].
+ * Un'auto e un autobus ([doors]: con le porte aperte) vanno verso [facing], la pensilina di una fermata guarda la strada. Una strada è una [road], lunga [height]. Un animale ([PET]) sotto i 40 cm è un gatto, se no un cane; fermo è seduto. Un albero è un [tree], una casa è in stile [house].
  * [tone]: quale, fra quelli uguali (il colore di un'auto o di un cespuglio, chi è un passante: 0 non lo è).
  */
 data class Thing(val kind: Kind, val at: P3, val height: Double, val width: Double, val facing: Double = PI, val walking: Boolean = false,
                  val tree: Tree = Tree.OAK, val house: House = House.FLATS, val tone: Int = 0, val road: Road? = null, val doors: Boolean = false) {
-    enum class Kind { SUBJECT, PERSON, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, BUS, STOP, ROAD }
+    enum class Kind { SUBJECT, PERSON, PET, TREE, COLUMN, POLE, BUSH, PLANT, HOUSE, MONUMENT, WALL, MOUNTAIN, CLOUD, CAR, BUS, STOP, ROAD }
 
     /**
      * I tipi di albero: [wide] quanto è larga la chioma rispetto a un albero qualsiasi, [from] da che parte dell'altezza
@@ -243,10 +243,14 @@ object Moves {
      * il disegno ricomincia le gambe non saltano.
      */
     private fun snorriWalker(s: Double): Thing {
-        val who = Thing(Thing.Kind.SUBJECT, P3(0.0, SNORRI_FROM), 1.75, 0.5, facing = 0.0, walking = true)
+        // a metà strada fa un giro intero su sé stesso; la camera, legata al corpo, gira con lui
+        val turn = 2 * PI * smooth((s - SNORRI_SPIN) / (1 - 2 * SNORRI_SPIN))
+        val who = Thing(Thing.Kind.SUBJECT, P3(0.0, SNORRI_FROM), 1.75, 0.5, facing = turn, walking = true)
         return who.copy(at = P3(0.0, SNORRI_FROM + 8 * People.stride(who) * s))
     }
     private const val SNORRI_FROM = -4.0
+    /** La parte del giro in cui va dritto, prima e dopo aver girato su sé stesso. */
+    private const val SNORRI_SPIN = 0.14
     /** Il punto del passo da cui parte chi cammina ([People.Gaits]). */
     private const val SNORRI_FIRST = 0.28
     /** Quanto è davanti al viso la camera, sul rig: vicina, a meno di un braccio. */
@@ -392,6 +396,22 @@ object Moves {
         // la seconda fila, per le riprese dall'alto
         for ((k, p) in listOf(P3(-50.0, -20.0), P3(-51.0, 2.0), P3(-48.0, 38.0), P3(49.0, -26.0), P3(51.0, -4.0), P3(47.0, 39.0), P3(-20.0, -54.0), P3(16.0, -55.0)).withIndex())
             add(bend(p).let { house(it.x, it.y, 5.4 + k % 3 * 0.8, 8.0 + k % 2, Thing.House.entries[k % 3]) })
+        // altre case in prima fila, ai lati del monumento, e più indietro palazzine e palazzi alti dove c'è posto
+        for ((k, x) in listOf(-10.0, 10.0).withIndex()) add(row(P3(x, 31.6), PI, 4.8 + k * 0.6, 6.0, k * 2))
+        for (k in 0 until 120) {
+            // tre giri, sempre più alti
+            val tier = k / 40
+            val a = Math.toRadians(k % 40 * 9.0 + tier * 4.0 + 3)
+            val d = listOf(52.0, 92.0, 108.0)[tier] + k * 7 % 5 * 1.5
+            val p = P3(d * sin(a), d * cos(a) - 3.5)
+            val w = 8.0 + k % 3
+            // non sulla strada di campagna, davanti al monumento o addosso alle altre
+            if (p.x in 55.0..88.0 || abs(p.x) < 16 && p.y > 0 && p.y < 62 || tier == 0 && busy(p, w * 0.75)) continue
+            if (listOf(west, east).any { it.distance(p) < 5.4 + w }) continue
+            if (any { it.kind == Thing.Kind.HOUSE && (it.at - p).length() < (it.width + w) / 2 + 2.5 }) continue
+            if (any { it.kind == Thing.Kind.TREE && (it.at - p).length() < w * 0.75 }) continue
+            add(house(p.x, p.y, listOf(5.6, 7.6, 9.2)[tier] + k * 3 % 4 * 0.7, w, Thing.House.entries[(k * 2 + tier) % 3]))
+        }
         // il viale alberato attorno al prato, e gli alberi fuori dal paese
         for (k in -3..3) for (side in listOf(-1.0, 1.0)) add(bend(P3(side * 21.4, k * 7.0 - 4)).let { tree(it.x, it.y, 6.4 + (k + 3) % 3 * 0.7, 3.2, if (k % 2 == 0) Thing.Tree.OAK else Thing.Tree.BIRCH) })
         for (x in listOf(-17.0, -10.0, 10.0, 17.0)) add(bend(P3(x, -25.6)).let { tree(it.x, it.y, 6.6, 3.2, Thing.Tree.OAK) })
@@ -474,7 +494,7 @@ object Moves {
         val crossed = crossed(move)
         for ((i, loop) in sidewalks.withIndex()) {
             if (i == 0 && crossed) continue
-            val n = listOf(5, 11, 9)[i]
+            val n = listOf(8, 18, 15)[i]
             for (k in 0 until n) {
                 val speed = 1.2 + (k * 7 % 5) * 0.07
                 val walked = time * speed + loop.length * (k + 0.3 * (k * 3 % 4) / 4) / n
@@ -488,6 +508,60 @@ object Moves {
             }
         }
     }
+
+    /**
+     * Chi aspetta l'autobus: sotto ogni pensilina e accanto alla palina, rivolto alla strada, qualcuno un po' girato. Sono
+     * fermi: l'immagine è quella del passo coi piedi vicini.
+     */
+    val waiting: List<Pair<Thing, People.Gait>> by lazy {
+        // di lato e in avanti rispetto alla pensilina (metri), e quanto è girato
+        val spots = listOf(Triple(-1.0, 0.3, 0.2), Triple(-0.3, 0.45, -0.4), Triple(0.9, 0.25, 0.7), Triple(2.4, 0.3, -1.1))
+        STOPS.flatMapIndexed { i, stop ->
+            val front = P3(sin(stop.facing), cos(stop.facing))
+            val side = P3(cos(stop.facing), -sin(stop.facing))
+            // non tutte le fermate hanno la stessa gente
+            spots.filterIndexed { k, _ -> (i + k) % 4 != 1 }.mapIndexed { k, (u, v, turn) ->
+                val who = Thing(Thing.Kind.PERSON, stop.at + side * u + front * v, listOf(1.66, 1.8, 1.76)[(i + k) % 3], 0.5, stop.facing + turn, tone = 1 + (i + k) % 3)
+                who to People.Gait(1.0, false, People.stride(who), STANDING)
+            }
+        }
+    }
+    /** Il punto del passo coi piedi più vicini: per chi sta fermo. */
+    private const val STANDING = 20.2 / People.WALK
+
+    private fun dog(at: P3, facing: Double, tone: Int, walking: Boolean) = Thing(Thing.Kind.PET, at, 0.5 + tone % 3 * 0.09, 0.8, facing, walking, tone = tone)
+    private fun cat(at: P3, facing: Double, tone: Int) = Thing(Thing.Kind.PET, at, 0.3, 0.45, facing, tone = tone)
+
+    /** Cani e gatti che stanno nel parco, sul prato dentro il sentiero. */
+    private val resting by lazy {
+        listOf(dog(P3(-7.0, 5.5), 2.1, 0, false), cat(P3(6.0, 6.5), 3.7, 1), dog(P3(7.5, -8.0), -0.8, 2, false),
+            cat(P3(-6.0, -8.5), 0.7, 2), dog(P3(-4.0, 11.5), 2.9, 4, false), dog(P3(8.5, 2.0), -1.9, 3, false))
+    }
+    private val quiet = HashMap<String, List<Thing>>()
+
+    /** Quelli del parco che qui non danno fastidio: lontani da camera e soggetto, e mai in mezzo. */
+    private fun park(move: Move) = quiet.getOrPut(move.id) {
+        resting.filter { pet ->
+            (0..40).all { i ->
+                val from = move.pose(i / 40.0).at
+                val to = move.subject(i / 40.0).at
+                val d = to - from
+                val k = (((pet.at.x - from.x) * d.x + (pet.at.y - from.y) * d.y) / (d.x * d.x + d.y * d.y).coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
+                hypot(from.x + d.x * k - pet.at.x, from.y + d.y * k - pet.at.y) > 2.5
+            }
+        }
+    }
+
+    /**
+     * Gli animali a [time] secondi: quelli fermi nel parco e qualche cane a spasso accanto a chi cammina [walkers] sul
+     * sentiero e sul marciapiede. Nelle foto col tempo lungo solo quelli fermi.
+     */
+    fun pets(move: Move, time: Double): List<Thing> = park(move) + if (move.photos > 0) emptyList() else
+        passers(move, time).filterIndexed { i, _ -> i % 7 == 3 }.mapIndexed { k, (owner, _) ->
+            val front = P3(sin(owner.facing), cos(owner.facing))
+            val side = P3(cos(owner.facing), -sin(owner.facing))
+            dog(owner.at + side * 0.5 + front * 0.45, owner.facing, k % 5, true)
+        }
 
     /**
      * Il traffico a [time] secondi: in ogni corsia, sulla sua destra, un autobus con le sue fermate e dietro quattro auto, che
@@ -549,6 +623,24 @@ object Moves {
         val first = pick(t.at.x, t.at.y, TRADES.size)
         return listOf(TRADES[first], TRADES[(first + 3) % TRADES.size])
     }
+    private val TAGS = listOf("CIAK!", "AMA", "PACE", "LUNA", "SOGNA", "CIAO", "VIVA IL CINEMA", "TI AMO", "ZERO", "RESTA")
+    /** Quanti sono i disegni dei murales. */
+    const val MURALS = 4
+
+    /** Il murale di una casa (quale, da 0 a [MURALS] - 1), o null: una palazzina su tre ce l'ha. */
+    fun mural(t: Thing): Int? = if (t.kind != Thing.Kind.HOUSE || t.house == Thing.House.SHOPS || art(t, 3) != 0) null else art(t, MURALS * 3) / 3
+
+    /** La scritta sul muro di una casa o di un pezzo di muro, o null. */
+    fun tag(t: Thing): String? = when (t.kind) {
+        Thing.Kind.HOUSE -> if (mural(t) != null || art(t, 5) > 2) null else TAGS[art(t, TAGS.size)]
+        // i muri sono fatti a pezzi stretti: solo parole corte, ogni tanto
+        Thing.Kind.WALL -> if (art(t, 6) == 0) listOf("AMA", "CIAO", "LUNA")[art(t, 3)] else null
+        else -> null
+    }
+
+    /** Un numero dalla posizione, per quello che è dipinto sui muri: diverso da quello che sceglie la casa. */
+    private fun art(t: Thing, n: Int) = Math.floorMod((t.at.x * 13).roundToInt() * 31 + (t.at.y * 17).roundToInt() * 11, 997) % n
+
     private val square = listOf(tree(-3.2, 2.5), tree(3.6, 3.4, 5.0, 2.6), tree(-5.6, -1.6), tree(5.4, -4.2, 3.8, 2.0))
     /** Il viale di cipressi con la ghiaia in mezzo: dritto dove si cammina, poi piega. Dove passa il sentiero si apre e finisce. */
     private fun lane(y: Double) = if (y > 5) 0.02 * (y - 5) * (y - 5) else if (y < -4) -0.03 * (y + 4) * (y + 4) else 0.0
@@ -1498,18 +1590,20 @@ object Moves {
             }),
 
         Move("snorricam", "Snorricam", "La camera legata al corpo dell'attore", Part.STYLE,
-            "La camera è fissata al corpo del soggetto, vicina al viso e un po' più in basso: lui cammina veloce e resta fermo nel " +
-                "quadro, il mondo gli scorre via alle spalle e sobbalza a ogni passo.",
+            "La camera è fissata al corpo del soggetto, vicina al viso e un po' più in basso: lui cammina veloce, gira su sé stesso " +
+                "e resta fermo nel quadro, mentre il mondo gli ruota attorno e sobbalza a ogni passo.",
             "Il soggetto non si muove nell'inquadratura, mentre tutto dietro dondola e scorre: smarrimento, panico, ubriachezza. " +
                 "È famosa in «Requiem for a Dream» e «Mean Streets».",
             Way(Level.MEDIUM, listOf(
                 "Si imita col gimbal: il soggetto lo tiene lui, col braccio teso verso di sé, come un selfie (modalità Lock).",
-                "Grandangolo vicino al viso, un po' sotto il mento e puntato in su; lui cammina in avanti a passo svelto, deciso: è il passo che fa l'effetto.")),
+                "Grandangolo vicino al viso, un po' sotto il mento e puntato in su; lui cammina in avanti a passo svelto, deciso: è il passo che fa l'effetto.",
+                "A metà fagli fare un giro intero su sé stesso, senza muovere il braccio: il mondo gli ruota attorno e il sole entra nell'inquadratura.")),
             Way(Level.MEDIUM, listOf(
                 "Il rig vero è un'imbracatura col braccio che porta la camera davanti al viso; ne esistono di economiche.",
                 "Più semplice: il soggetto tiene la Sony con due mani, braccia tese, puntata verso di sé, e cammina svelto.",
                 "Tienila un po' sotto il viso, che guarda leggermente in su.",
-                "Lo schermo girato in avanti, per vedersi.")),
+                "Lo schermo girato in avanti, per vedersi.",
+                "Mentre cammina può girare su sé stesso: la camera gira con lui. Scegli il posto perché, girando, il sole entri nel quadro.")),
             listOf("Obiettivo: 16–20 mm, vicino al viso.",
                 "La Sony pesa: sul corpo serve un supporto solido, o una camera più leggera.",
                 "Fuoco: AF-C col volto, o manuale a 60–80 cm."),
@@ -1525,8 +1619,8 @@ object Moves {
                 val step = 2 * PI * (SNORRI_FIRST + (who.at.y - SNORRI_FROM) / People.stride(who))
                 val bob = 0.021 * People.scale(who) * cos(2 * step - 4 * PI * 0.31)
                 val aim = P3(0.0, who.at.y, 1.48 + bob)
-                // di lato meno di un grado: la persona si vede sempre di fronte
-                val side = 0.015 * sin(step)
+                // di lato meno di un grado: la persona si vede sempre di fronte, anche mentre gira
+                val side = who.facing + 0.015 * sin(step)
                 Pose.look(P3(SNORRI_AHEAD * sin(side), who.at.y + SNORRI_AHEAD * cos(side), aim.z - SNORRI_BELOW + 0.045 * cos(2 * step)),
                     aim, 0.025 * sin(step))
             }),
