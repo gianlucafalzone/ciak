@@ -865,6 +865,16 @@ class LogicTest {
         assertEquals(listOf("Normale", "1,33×", "1,6×"), Anamorphic.LENSES.map { Anamorphic.label(it) })
         assertEquals(2.364f, Anamorphic.aspect(1920, 1080, 1.33f), 0.001f)
         assertEquals(2.844f, Anamorphic.aspect(1920, 1080, 1.6f), 0.001f)
+        assertEquals(listOf("16:9", "2,37:1", "2,84:1"), Anamorphic.LENSES.map { Anamorphic.ratio(it) })
+        // nei movimenti: con la focale divisa per quanto stringe, di lato entra di più e in altezza lo stesso
+        val pose = Pose(P3(0.0, 0.0, 1.5), 0.0, 0.0)
+        val plain = Sight.project(pose, P3(1.0, 10.0, 2.0), 50.0, 1600.0, 900.0)!!
+        for (squeeze in Anamorphic.LENSES) {
+            val w = 900.0 * Anamorphic.aspect(16, 9, squeeze)
+            val p = Sight.project(pose, P3(1.0, 10.0, 2.0), 50.0 / squeeze, w, 900.0)!!
+            assertEquals(plain[1], p[1], 0.01)
+            assertEquals(plain[0] - 800, p[0] - w / 2, 0.01)
+        }
         // più largo dello spazio: bande sopra e sotto; più stretto: ai lati
         val wide = Anamorphic.fit(2000f, 1000f, 2.5f)
         assertEquals(2000f, wide.first, 0.01f); assertEquals(800f, wide.second, 0.01f)

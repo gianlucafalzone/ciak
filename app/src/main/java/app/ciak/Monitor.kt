@@ -36,6 +36,13 @@ object Anamorphic {
     /** Larghezza su altezza dell'immagine allargata. */
     fun aspect(width: Int, height: Int, squeeze: Float): Float = width * squeeze / height
 
+    /** Le proporzioni di un video 16:9 allargato, come si scrivono: «2,37:1» (la 1,33× è un terzo in più: 64/27). */
+    fun ratio(squeeze: Float): String = when (squeeze) {
+        1f -> "16:9"
+        1.33f -> "2,37:1"
+        else -> "%.2f:1".format(java.util.Locale.ITALY, aspect(16, 9, squeeze))
+    }
+
     /** La misura più grande con quelle proporzioni che sta in [maxWidth] × [maxHeight]. */
     fun fit(maxWidth: Float, maxHeight: Float, aspect: Float): Pair<Float, Float> =
         if (maxWidth / aspect <= maxHeight) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight

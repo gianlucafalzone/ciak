@@ -174,8 +174,9 @@ solo dove non stanno fra camera e soggetto). Le case in più file, fino ai palaz
 aria, nuvole e ombre, un filtro caldo su tutto e il bagliore nell'obiettivo (`grade`); col sole basso le ombre si allungano.
 All'alba, al tramonto e di notte (con luna e stelle) la città è accesa (`Night`): lampioni in strada, nel parco e davanti al
 monumento, col loro cerchio di luce per terra, finestre e vetrine, fari e fanali, il monumento illuminato. Il colore dell'ora
-si dà a ogni cosa mentre la si disegna, così le luci restano chiare e quello che sta davanti le copre. Con «Anamorfica» (`MovePrefs.anamorphic`,
-solo nei disegni) parte la riga azzurra orizzontale (`streaks`) solo quando una luce forte entra nell'obiettivo: un lampione
+si dà a ogni cosa mentre la si disegna, così le luci restano chiare e quello che sta davanti le copre. In ogni movimento
+si sceglie la lente (`MovePrefs.squeeze`, solo nei disegni: 16:9, 1,33× in 2,37:1, 1,6× in 2,84:1; `MoveView.squeeze`): l'anamorfica tiene
+l'altezza e allarga il campo di lato. Il video va da un bordo all'altro dello schermo, o a schermo intero (`MoveFullActivity`). Con l'anamorfica parte la riga azzurra orizzontale (`streaks`) solo quando una luce forte entra nell'obiettivo: un lampione
 vicino (`Night.nearLamp`), un faro che lo guarda (`Night.beam`) o il sole basso. Cespugli e nuvole sono immagini fatte dall'app come le chiome (`Trees`).
 Gli alberi sono di sei tipi (`Thing.Tree`): tronco e rami in 3D (`trunk`) e la chioma, un'immagine fatta
 dall'app foglia per foglia una volta sola, a parte (`Trees`), con le copie già sfocate per il fuori fuoco. Vicino alla

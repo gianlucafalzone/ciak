@@ -70,10 +70,10 @@ object MovePrefs {
     fun setLight(store: Store, light: Daylight) = store.prefs.edit().putString(LIGHT, light.name).apply()
     private const val LIGHT = "movimentiLuce"
 
-    /** La lente nei disegni: con l'anamorfica le luci fanno la riga di bagliore. */
-    fun anamorphic(store: Store) = store.prefs.getBoolean(FLARE, true)
-    fun setAnamorphic(store: Store, on: Boolean) = store.prefs.edit().putBoolean(FLARE, on).apply()
-    private const val FLARE = "movimentiAnamorfica"
+    /** La lente nei disegni, una di [Anamorphic.LENSES]: vale per tutti i movimenti (il video dal vivo ha la sua). */
+    fun squeeze(store: Store) = store.prefs.getFloat(SQUEEZE, 1f).takeIf { it in Anamorphic.LENSES } ?: 1f
+    fun setSqueeze(store: Store, squeeze: Float) = store.prefs.edit().putFloat(SQUEEZE, squeeze).apply()
+    private const val SQUEEZE = "movimentiLente"
 
     /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
     fun subject(store: Store) = store.prefs.getString(SUBJECT, null)?.let { s -> Subject.entries.firstOrNull { it.name == s } }
@@ -265,7 +265,8 @@ class MovesActivity : CiakActivity() {
 }
 
 /**
- * Un movimento: il disegno che si muove, a cosa serve, come si fa (col gimbal, a mano, col drone se si può: a mano il
+ * Un movimento: il video d'esempio largo quanto lo schermo (e a schermo intero, [MoveFullActivity]), con che lente, dove
+ * si muove la Sony, a cosa serve, come si fa (col gimbal, a mano, col drone se si può: a mano il
  * video trema un po'), la riga in scaletta, la sceneggiatura e lo storyboard, la Sony, gli errori, con cosa si abbina.
  */
 class MoveActivity : CiakActivity() {
@@ -307,16 +308,42 @@ class MoveActivity : CiakActivity() {
         paintStar()
         val body = page.body
 
-        val stage = ui.column().apply {
+        // il video va da un bordo all'altro dello schermo, oltre i margini della pagina
+        body.clipToPadding = false
+        view = MoveView(this, move, full = true, show = MoveView.Show.PLAYER).apply {
+            handheld = rig == Rig.HAND
+            squeeze = MovePrefs.squeeze(store)
+        }
+        body.addView(view, ui.lp().apply { leftMargin = -ui.dp(16); rightMargin = -ui.dp(16) })
+        val under = ui.row()
+        under.addView(ui.text("Tocca per fermare, trascina di lato per andare avanti e indietro.", 12f, ui.color(R.color.muted)),
+            LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(10) })
+        under.addView(ui.soft("Schermo intero") { MoveFullActivity.open(this, move.id, rig == Rig.HAND) })
+        body.addView(under, ui.lp(top = 8, bottom = 12))
+
+        // la lente cambia le proporzioni del video, e quanto si vede di lato
+        val lenses = ui.column()
+        ui.card(body).apply { ui.caption(this, "Lente") }.addView(lenses, ui.lp())
+        fun renderLenses() {
+            lenses.removeAllViews()
+            ui.tiles(lenses, Anamorphic.LENSES.map(::lensName), lensName(view.squeeze), Anamorphic.LENSES.size, lines = 2) { label ->
+                view.squeeze = Anamorphic.LENSES.first { lensName(it) == label }
+                MovePrefs.setSqueeze(store, view.squeeze)
+                renderLenses()
+            }
+        }
+        renderLenses()
+
+        // sotto, nello stesso momento: dove sta la Sony e dove va
+        body.addView(ui.column().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.color(R.color.stage_start), ui.color(R.color.stage_end)))
                 .apply { cornerRadius = ui.dpf(22f) }
             setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
-        }
-        view = MoveView(this, move, full = true).apply { handheld = rig == Rig.HAND }
-        stage.addView(view, ui.lp())
-        stage.addView(ui.text("Tocca per fermare, trascina di lato per andare avanti e indietro.", 12f, ui.color(R.color.on_header_muted)),
-            ui.lp(top = 8).apply { leftMargin = ui.dp(4) })
-        body.addView(stage, ui.lp(bottom = 12))
+            addView(MoveView(this@MoveActivity, move, full = true, show = MoveView.Show.PLAN).apply {
+                follow = view
+                contentDescription = "${move.name}: dove sta la camera e dove va"
+            }, ui.lp())
+        }, ui.lp(bottom = 12))
 
         // l'ora del giorno: la luce cambia in tutti i disegni
         val lights = ui.column()
@@ -326,14 +353,6 @@ class MoveActivity : CiakActivity() {
             ui.tiles(lights, Daylight.entries.map { it.label }, view.light.label, Daylight.entries.size) { label ->
                 view.light = Daylight.entries.first { it.label == label }
                 MovePrefs.setLight(store, view.light)
-                renderLights()
-            }
-            // con le luci accese: con che lente si guardano
-            if (!view.light.lamps) return
-            lights.addView(ui.text("Lente", 12.5f, ui.color(R.color.muted)), ui.lp(top = 4, bottom = 6))
-            ui.tiles(lights, listOf("Anamorfica", "Normale"), if (view.anamorphic) "Anamorfica" else "Normale", 2) { label ->
-                view.anamorphic = label == "Anamorfica"
-                MovePrefs.setAnamorphic(store, view.anamorphic)
                 renderLights()
             }
         }
@@ -383,6 +402,10 @@ class MoveActivity : CiakActivity() {
         body.addView(want, ui.lp(top = 4))
         renderWant()
     }
+
+    /** Il nome di una lente, e sotto le proporzioni del video finito: «Anamorfica 1,33×», «2,37:1». */
+    private fun lensName(squeeze: Float) =
+        (if (squeeze == 1f) "Normale" else "Anamorfica ${Anamorphic.label(squeeze)}") + "\n" + Anamorphic.ratio(squeeze)
 
     private fun renderHow() {
         how.removeAllViews()
@@ -520,20 +543,74 @@ class MoveActivity : CiakActivity() {
 }
 
 /**
- * Il disegno di un movimento, che si ripete: sopra la scena dall'alto (di lato per l'altezza, da dietro per la rotazione
- * sull'asse) con la Sony, il soggetto e il percorso; sotto quello che vede la Sony, calcolato con la prospettiva
- * dell'obiettivo ([Sight]): sole e foschia, ombre, l'erba che corre, la sfocatura del diaframma, il mosso e, a mano
- * ([handheld]), il tremolio. [full] false: solo quello che vede, piccolo e più semplice, per gli elenchi. [show]: tutti e
- * due i disegni, o uno solo (nella guida al drone quello che vede sta nello schermo del radiocomando).
+ * Il video d'esempio di un movimento a schermo intero, col telefono sdraiato: il più grande che ci sta, con la lente e la
+ * luce scelte nella pagina. Si tocca per fermarlo; indietro (o la X) torna alla pagina.
  */
-class MoveView(context: Context, private val move: Move, private val full: Boolean, private val show: Show = Show.BOTH) : View(context) {
-    enum class Show { BOTH, SCENE, PLAN }
+class MoveFullActivity : CiakActivity() {
+
+    companion object {
+        private const val ID = "movimento"
+        private const val HAND = "mano"
+        fun open(activity: Activity, id: String, handheld: Boolean) =
+            activity.startActivity(Intent(activity, MoveFullActivity::class.java).putExtra(ID, id).putExtra(HAND, handheld))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val move = Moves.byId(intent.getStringExtra(ID)) ?: run {
+            finish()
+            return
+        }
+        val ui = Ui(this)
+        ui.edgeToEdge()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // anche accanto al foro della fotocamera del telefono
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        root.addView(MoveView(this, move, full = true, show = MoveView.Show.PLAYER).apply {
+            handheld = intent.getBooleanExtra(HAND, false)
+            squeeze = MovePrefs.squeeze(Store.get(this@MoveFullActivity))
+        }, android.widget.FrameLayout.LayoutParams(ui.match, ui.match))
+        root.addView(ui.iconButton(R.drawable.ic_close, 0xFFFFFFFF.toInt(), 0x66000000) { finish() }.apply { contentDescription = "Chiudi lo schermo intero" },
+            android.widget.FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), android.view.Gravity.TOP or android.view.Gravity.END).apply {
+                topMargin = ui.dp(12)
+                rightMargin = ui.dp(16)
+            })
+        setContentView(root)
+    }
+
+    /** Le barre di Android spariscono: tornano un momento strisciando dal bordo. */
+    @Suppress("DEPRECATION")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) window.insetsController?.run {
+            systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(android.view.WindowInsets.Type.systemBars())
+        } else window.decorView.let {
+            it.systemUiVisibility = it.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+    }
+}
+
+/**
+ * Il disegno di un movimento, che si ripete: la scena dall'alto (di lato per l'altezza, da dietro per la rotazione
+ * sull'asse) con la Sony, il soggetto e il percorso, oppure quello che vede la Sony, calcolato con la prospettiva
+ * dell'obiettivo ([Sight]): sole e foschia, ombre, l'erba che corre, la sfocatura del diaframma, il mosso e, a mano
+ * ([handheld]), il tremolio. [full] false: solo quello che vede, piccolo e più semplice, per gli elenchi. [show]: quale dei
+ * due disegni; PLAYER è quello che vede la Sony coi dati e la riga del tempo, da toccare (nella guida al drone, SCENE, sta
+ * nello schermo del radiocomando). Le proporzioni le dà la lente ([squeeze]).
+ */
+class MoveView(context: Context, private val move: Move, private val full: Boolean, private val show: Show = Show.SCENE) : View(context) {
+    enum class Show { PLAYER, SCENE, PLAN }
 
     companion object {
         private const val CAMERA = 0xFF3DA9FF.toInt()
         private const val SUBJECT = 0xFFFF7A59.toInt()
         private const val PLAN = 0xFF111A27.toInt()
-        private const val GAP = 10
         /** Quanto prima si aprono le immagini delle persone (millesimi). */
         private const val LOOK_AHEAD = 400L
         /** L'opacità di un istante di uno scatto lungo: dove ci sono tutti si arriva a circa l'85%. */
@@ -696,12 +773,21 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             leafFilters.clear()
             invalidate()
         }
-    /** Lente anamorfica: la riga di bagliore sulle luci. */
-    var anamorphic = MovePrefs.anamorphic(Store.get(context))
+    /**
+     * Quanto stringe la lente (1: normale). L'anamorfica tiene la stessa altezza e fa entrare più mondo di lato: il
+     * video finito è più largo e basso, e le luci fanno la riga di bagliore.
+     */
+    var squeeze = 1f
         set(value) {
             field = value
+            requestLayout()
             invalidate()
         }
+    private val anamorphic get() = squeeze != 1f
+    /** Il disegno dall'alto ha la lente del video che segue. */
+    private val press get() = follow?.squeeze ?: squeeze
+    /** La focale che dà lo stesso campo di lato senza anamorfica: con questa si disegna tutto. */
+    private fun mmAt(s: Double) = move.mmAt(s) / press
     /** Una faccia girata verso [normal]: più chiara quanto più guarda il sole. */
     private fun lighten(c: Int, normal: P3) = scale(c, 0.6 + 0.45 * max(0.0, normal.dot(light.sun)))
 
@@ -726,7 +812,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** La foschia della cosa che si sta disegnando (0–1) e da che parte arriva il sole (+1 da destra). */
     private var haze = 0.0
     private var lit = 1f
-    /** La focale adesso: cambia con lo zoom. */
+    /** La focale adesso, di lato ([mmAt]): cambia con lo zoom. */
     private var lens = move.mm
     /** Il prato due volte, a scale diverse, perché non si veda dove si ripete. */
     private val lawns = List(2) { spread(grass) }
@@ -785,44 +871,52 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        val frame = w * 9 / 16
-        val h = when {
-            !full || show == Show.SCENE -> frame
-            show == Show.PLAN -> planHeight(w)
-            else -> planHeight(w) + dp(GAP.toFloat()).toInt() + frame
+        val frame = (w / Anamorphic.aspect(16, 9, squeeze)).roundToInt()
+        val h = when (show) {
+            Show.PLAN -> (w * 0.6f).toInt()
+            Show.SCENE -> frame
+            // col telefono sdraiato il video intero deve starci in altezza
+            Show.PLAYER -> min(frame, (resources.displayMetrics.heightPixels * 0.85f).toInt())
         }
         setMeasuredDimension(w, resolveSize(h, heightSpec))
     }
 
-    private fun planHeight(w: Int) = (w * 0.6f).toInt()
-
-    override fun onDraw(canvas: Canvas) {
+    /** Passa a questo fotogramma. Lo chiama anche il disegno che lo segue, quando questo è fuori dallo schermo. */
+    private fun tick() {
         val frame = AnimationUtils.currentAnimationTimeMillis()
         if (held == null) clock += (frame - now).coerceIn(0, 100) / 1000.0
         now = frame
+    }
+
+    /** Dove sta il video: il più grande che ci sta con le sue proporzioni, al centro. */
+    private fun picture(): RectF {
+        val (w, h) = Anamorphic.fit(width.toFloat(), height.toFloat(), Anamorphic.aspect(16, 9, squeeze))
+        // un pixel di arrotondamento non deve lasciare un filo ai bordi
+        if (width - w < 2 && height - h < 2) return RectF(0f, 0f, width.toFloat(), height.toFloat())
+        return RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        follow?.tick()
+        tick()
         val s = progress()
         // tutte le immagini da qui al prossimo disegno, non solo una: a ogni disegno il passo può avanzare di più di una
         if (held == null && show != Show.PLAN) for (i in 0..2) prepare(move.clock.progress(cycle(LOOK_AHEAD + i * 6)), passing = i == 0)
-        lens = move.mmAt(s)
-        val w = width.toFloat()
-        if (full && show != Show.SCENE) {
-            val top = planHeight(width).toFloat()
-            val area = RectF(0f, 0f, w, top)
+        lens = mmAt(s)
+        if (show == Show.PLAN) {
+            val area = RectF(0f, 0f, width.toFloat(), height.toFloat())
             when (move.diagram) {
                 Diagram.TOP -> plan(canvas, area, s)
                 Diagram.SIDE -> side(canvas, area, s)
                 Diagram.BACK -> back(canvas, area, s)
             }
-            if (show == Show.BOTH) frame(canvas, RectF(0f, top + dp(GAP.toFloat()), w, height.toFloat()), s)
-        } else {
-            frame(canvas, RectF(0f, 0f, w, height.toFloat()), s)
-        }
+        } else frame(canvas, picture(), s)
         // si muove solo quando si vede
         if (held == null && getGlobalVisibleRect(seen)) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!full || show != Show.BOTH) return false
+        if (show != Show.PLAYER) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -898,9 +992,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         canvas.translate(r.left, r.top)
         val w = r.width().toDouble()
         val h = r.height().toDouble()
-        path.reset()
-        path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), if (full && show == Show.BOTH) dp(12f) else 0f, if (full && show == Show.BOTH) dp(12f) else 0f, Path.Direction.CW)
-        canvas.clipPath(path)
+        canvas.clipRect(0f, 0f, w.toFloat(), h.toFloat())
         // a foto, tutto il fotogramma è quello del momento dello scatto
         val at = if (move.photos > 0) Moves.photo(s, move.photos).toDouble() / move.photos else s
         val pose = shaken(at)
@@ -923,12 +1015,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 for (i in 1..steps) {
                     val layer = canvas.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), 255 / (i + 1))
                     val earlier = (s - i * trail / steps).coerceAtLeast(0.0)
-                    lens = move.mmAt(earlier)
+                    lens = mmAt(earlier)
                     scene(canvas, move.pose(earlier), earlier, w, h)
                     canvas.restoreToCount(layer)
                 }
                 seenFrom = null
-                lens = move.mmAt(s)
+                lens = mmAt(s)
             }
         }
         // nella Snorricam, girando, il sole entra nell'inquadratura e fa riflesso nell'obiettivo
@@ -947,8 +1039,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         }
         paint.shader = null
-        if (full && show == Show.BOTH) {
-            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens)} mm · f/${aperture()}" + if (move.photos > 0) (if (move.exposure > 0) " · ${move.exposure.roundToInt()}″ con ND" else "") + " · foto ${max(1, Moves.photo(s, move.photos))}/${move.photos}" else "", dp(10f), dp(10f), dark = true)
+        if (show == Show.PLAYER) {
+            label(canvas, "COSA VEDE LA SONY · ${Math.round(lens * squeeze)} mm · f/${aperture()}" + if (move.photos > 0) (if (move.exposure > 0) " · ${move.exposure.roundToInt()}″ con ND" else "") + " · foto ${max(1, Moves.photo(s, move.photos))}/${move.photos}" else "", dp(10f), dp(10f), dark = true)
             paint.color = 0x66000000
             canvas.drawRect(0f, h.toFloat() - dp(3f), w.toFloat(), h.toFloat(), paint)
             paint.color = CAMERA
@@ -1082,7 +1174,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         for ((t, depth) in things) {
             haze = if (t.kind == Thing.Kind.CLOUD) 0.15 else Sight.haze(depth * light.mist)
             // la sfocatura: il fuoco è sul soggetto
-            val soft = if (full && t.kind != Thing.Kind.CLOUD) (Sight.blur(mm, move.aperture, subject, depth, w) / 2).coerceAtMost(w * 0.02) else 0.0
+            val soft = if (full && t.kind != Thing.Kind.CLOUD) (Sight.blur(mm * squeeze, move.aperture, subject, depth, w / squeeze) / 2).coerceAtMost(w / squeeze * 0.02) else 0.0
             val filter = if (soft > 0.4) blurOf(soft.toFloat()) else null
             paint.maskFilter = filter
             stroke.maskFilter = filter
@@ -2957,16 +3049,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** Apre le immagini delle persone che serviranno a [s], fra poco: arrivano prima che servano, e il passo non salta. */
     private fun prepare(s: Double, passing: Boolean) {
         val pose = move.pose(s)
+        val wide = picture().width().toDouble()
         val gaits = walkers.at(s)
         for (t in listOf(move.subject(s)) + move.crowd(s) + move.extras) {
             if (t.kind != Thing.Kind.SUBJECT && t.kind != Thing.Kind.PERSON) continue
-            val size = sizeOf(pose, t, move.mmAt(s), width.toDouble()) ?: continue
+            val size = sizeOf(pose, t, mmAt(s), wide) ?: continue
             look(pose, t, gaits[t], size)?.let { Sprites.load(context, it.sprite.file, it.half) }
         }
         // i passanti in campo, con la posa che avranno
         val ahead = if (move.photos > 0) Moves.instants(move, time(s)) else listOf(clock + LOOK_AHEAD / 1000.0)
         if (full && passing) for ((t, gait) in ahead.flatMap { Moves.passers(move, it) }) {
-            if (sizeOf(pose, t, move.mmAt(s), width.toDouble()) == null || !inView(pose, t, width.toDouble())) continue
+            if (sizeOf(pose, t, mmAt(s), wide) == null || !inView(pose, t, wide)) continue
             People.passer(Sprites.passers(context).getOrNull(t.tone - 1) ?: continue, pose.at, t, gait)?.let { Sprites.load(context, it.file) }
         }
     }
@@ -3427,7 +3520,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         }
         canvas.rotate(-Math.toDegrees(pitch).toFloat())
         if (move.flown) canvas.scale(0.55f, 0.55f)
-        wedge(canvas, Sight.vfov(lens) / 2, if (move.flown) dp(90f) else min(2.2f * k, dp(90f)), a)
+        wedge(canvas, Sight.vfov(lens * press) / 2, if (move.flown) dp(90f) else min(2.2f * k, dp(90f)), a)
         canvas.restore()
     }
 

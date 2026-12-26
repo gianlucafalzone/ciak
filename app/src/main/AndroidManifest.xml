@@ -96,6 +96,11 @@
         <activity
             android:name=".MoveActivity"
             android:exported="false" />
+        <activity
+            android:name=".MoveFullActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
 
         <activity
             android:name=".DroneActivity"

@@ -449,25 +449,25 @@ class Ui(val activity: Activity) {
 
     /**
      * Una scelta a riquadri squadrati, [columns] per riga, larghi uguali: scritte in maiuscolo piccolo, il bordo azzurro
-     * su quello scelto. Più ordinata dei bottoni tondi, anche con le etichette lunghe (la scritta si stringe se serve).
+     * su quello scelto; [lines] righe di scritta in ogni riquadro. Più ordinata dei bottoni tondi, anche con le etichette lunghe (la scritta si stringe se serve).
      */
-    fun tiles(parent: LinearLayout, options: List<String>, selected: String, columns: Int, onPick: (String) -> Unit) {
+    fun tiles(parent: LinearLayout, options: List<String>, selected: String, columns: Int, lines: Int = 1, onPick: (String) -> Unit) {
         options.chunked(columns).forEachIndexed { r, line ->
             val row = row()
             for (c in 0 until columns) {
                 val o = line.getOrNull(c)
-                val params = LinearLayout.LayoutParams(0, dp(36), 1f).apply { if (c > 0) leftMargin = dp(6) }
+                val params = LinearLayout.LayoutParams(0, dp(if (lines > 1) 50 else 36), 1f).apply { if (c > 0) leftMargin = dp(6) }
                 if (o == null) { row.addView(View(activity), params); continue }
                 val on = o == selected
                 row.addView(caps(text(o, 11f, bold = true)).apply {
                     gravity = Gravity.CENTER
-                    maxLines = 1
+                    maxLines = lines
                     setPadding(dp(4), 0, dp(4), 0)
                     setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                     paintTile(this, on)
                     isClickable = true
                     isFocusable = true
-                    contentDescription = o
+                    contentDescription = o.replace("\n", ", ")
                     setOnClickListener { if (!on) onPick(o) }
                 }, params)
             }

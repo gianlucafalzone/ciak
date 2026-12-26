@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-26-10", "26 dicembre 2026", "Movimenti: tre lenti e video più grandi", listOf(
+            "In ogni movimento, sotto il video, scegli la lente: Normale (16:9), Anamorfica 1,33× (2,37:1) o Anamorfica 1,6× (2,84:1). La scelta resta per tutti i movimenti.",
+            "Con l'anamorfica il video diventa più largo e basso, e di lato si vede di più. Con le luci accese c'è anche la riga azzurra.",
+            "Il video ora prende tutta la larghezza dello schermo. Tocca «Schermo intero» per vederlo ancora più grande, col telefono sdraiato."
+        )),
         Entry("2026-12-26-9", "26 dicembre 2026", "Anamorfica meno esagerata; «Falla da solo» già scelto", listOf(
             "Nei movimenti la riga azzurra dell'anamorfica si vede solo quando una luce forte entra nell'obiettivo: un lampione vicino, il faro di un'auto che lo guarda o il sole basso.",
             "In «Idee e richieste» una richiesta nuova parte già con «Falla da solo»; se è complessa scegli «Con me»."
