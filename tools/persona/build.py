@@ -1,5 +1,5 @@
 # Crea la persona con MPFB (MakeHuman) e la salva in un .blend: blender -b -P build.py -- <out.blend> <suit> <shoes> <hair> <skin> [woman] [subject]
-# «subject»: è un soggetto che prende il posto dell'uomo nei disegni (la donna coi capelli lunghi): occhi alla stessa altezza,
+# «subject»: è un soggetto che prende il posto dell'uomo nei disegni (la donna coi capelli lunghi, vedi donna.py): occhi alla stessa altezza,
 # passo lungo uguale e niente pelle che buca i jeans alle caviglie.
 import bpy, sys, os
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
@@ -18,8 +18,8 @@ macro = {"gender": 0.0 if woman else 1.0, "age": 0.5, "muscle": 0.55, "weight": 
 base = HumanService.create_human(macro_detail_dict=macro)
 if "subject" in args[5:]:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import face
-    face.feminine(base)
+    import donna
+    donna.face(base)
 HumanService.add_builtin_rig(base, "game_engine")
 HumanService.set_character_skin(os.path.join(data, "skins", skin, skin + ".mhmat"), base, skin_type="ENHANCED_SSS")
 
@@ -36,7 +36,8 @@ for kind, folder, asset in [("eyes", "high-poly", "Eyes"), ("eyebrows", "eyebrow
         HumanService.add_mhclo_asset(mhclo(kind, folder), base, asset_type=asset, subdiv_levels=0)
     except Exception as e:
         print("SKIP", kind, e)
-HumanService.add_mhclo_asset(mhclo("hair", hair), base, asset_type="Hair", subdiv_levels=0)
+if hair != "fili":  # «fili»: i capelli veri di donna.py
+    HumanService.add_mhclo_asset(mhclo("hair", hair), base, asset_type="Hair", subdiv_levels=0)
 HumanService.add_mhclo_asset(mhclo("clothes", suit), base, asset_type="Clothes", subdiv_levels=1)
 HumanService.add_mhclo_asset(mhclo("clothes", shoes), base, asset_type="Clothes", subdiv_levels=1)
 
@@ -75,13 +76,8 @@ if "subject" in args[5:]:
     left = [eyes.matrix_world @ v.co for v in eyes.data.vertices if v.co.x > 0]
     c = [(max(p[i] for p in left) + min(p[i] for p in left)) / 2 for i in range(3)]
     print("EYE", round(k, 4), [round(v, 4) for v in c])
-
-if "subject" in args[5:]:
-    # al posto delle lamine di long01, i capelli veri, filo per filo
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import hair as strands
-    bpy.data.objects.remove(next(o for o in bpy.data.objects if o.name.endswith(hair)), do_unlink=True)
-    strands.grow(rig, base)
+    folder = os.path.join(data, "skins", skin)
+    donna.finish(base, rig, os.path.join(folder, next(f for f in os.listdir(folder) if f.endswith(".png"))))
 
 for o in bpy.data.objects:
     print("OBJ", o.name, o.type, [m.type for m in o.modifiers] if hasattr(o, "modifiers") else "")

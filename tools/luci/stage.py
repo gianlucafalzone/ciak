@@ -97,7 +97,9 @@ for o in list(scene.objects):
         bpy.data.objects.remove(o, do_unlink=True)
 r = scene.render
 r.engine = "CYCLES"
-scene.cycles.device = "CPU"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "persona"))
+import gait
+gait.device(scene)
 scene.cycles.samples = int(os.environ.get("SAMPLES", "16"))
 scene.cycles.use_denoising = True
 scene.cycles.transparent_max_bounces = 64

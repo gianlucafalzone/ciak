@@ -1,12 +1,12 @@
 # Dove Blender e i siti di MakeHuman non si raggiungono (le sessioni cloud): al posto delle risorse ufficiali, quelle CC0
 # di MakeHuman ripubblicate nel pacchetto npm «ara3d-data», rimesse nel formato di MPFB (.mhclo, .obj, .mhmat). Serve solo
-# per la donna. Passi:
+# per la donna. Questi passi rifanno quella di prima, in maglietta blu e coi capelli a lamine: quella di adesso (donna.py)
+# si fa con ../make.sh; qui servirebbe anche la giacca (male_casualsuit05). Passi:
 #   uv venv -p python3.11 venv && uv pip install -p venv/bin/python 'bpy==4.5.*' numpy
 #   copiare src/mpfb di github.com/makehumancommunity/mpfb2 in ~/.config/blender/4.5/extensions/user_default/mpfb
 #   npm pack ara3d-data@1.4.0 && tar -xzf ara3d-data-1.4.0.tgz
 #   venv/bin/python conv.py ~/.config/blender/4.5/extensions/.user/user_default/mpfb/data package/assets
 #   venv/bin/python bl.py - ../donna_tex.py <data>/clothes/female_casualsuit01/outfit_female_casualsuit01.jpg
-#   venv/bin/python bl.py - ../pelle.py <data>/skins/young_caucasian_female/skin_young_caucasian_female.jpg <data>/eyes/high-poly/eyes_brown.png   (una volta sola)
 #   venv/bin/python bl.py - ../build.py <cartella>/donna.blend female_casualsuit01 shoes01 long01 young_caucasian_female woman subject
 #   venv/bin/python bl.py donna.blend ../render_set.py <assets/persona> wm 640 80 m.list     (e le altre come in ../make.sh)
 import json, os, shutil, sys, numpy as np, mhp

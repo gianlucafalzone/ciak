@@ -8,6 +8,19 @@ from mathutils import Vector, Matrix, Quaternion
 TWIST = {}  # quanto girare ogni osso attorno a se stesso, in gradi (per il palmo verso la coscia)
 
 
+def device(scene):
+    """Su cosa calcola Cycles: il processore, o la scheda grafica con DEVICE=ONEAPI (Intel), OPTIX, CUDA, HIP, METAL."""
+    import os
+    kind = os.environ.get("DEVICE", "CPU")
+    scene.cycles.device = "CPU" if kind == "CPU" else "GPU"
+    if kind != "CPU":
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        prefs.compute_device_type = kind
+        prefs.get_devices()
+        for d in prefs.devices:
+            d.use = d.type == kind
+
+
 def bump(p, mu, s):
     d = p - mu
     d -= round(d)

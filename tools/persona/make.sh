@@ -19,21 +19,14 @@ if [ ! -f "$B" ]; then
   # la maglietta bianca senza il logo di MakeHuman
   T=$DATA/clothes/male_casualsuit06/male_casualsuit06_diffuse.png
   $B -b --factory-startup -P "$HERE/clean_tex.py" -- "$(cygpath -w $T)" "$(cygpath -w $T)" 380,220,630,340 880,180,1300,440 1460,290,1560,400
-  $B -b --factory-startup -P "$HERE/donna_tex.py" -- "$(cygpath -w $DATA/clothes/female_casualsuit01/female_casualsuit01_diffuse.png)"
 fi
 cp "$HERE"/*.py .
 W="$(cygpath -w "$PWD")"
-# la pelle della donna più calda e gli occhi castano scuro (una volta sola: ritocca le immagini scaricate)
-D=blender-4.2.23-windows-x64/portable/extensions/.user/user_default/mpfb/data
-if [ ! -f pelle.fatta ]; then
-  $B -b --factory-startup -P pelle.py -- "$(cygpath -w "$(find $D/skins/young_caucasian_female -name '*diffuse*' | head -1)")" "$(cygpath -w "$(find $D/eyes -name '*brown*.png' | head -1)")"
-  touch pelle.fatta
-fi
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
 # il soggetto donna, coi capelli lunghi («subject»: alta come serve perché gli occhi stiano dove quelli dell'uomo)
-$B -b -P build.py -- "$W\\donna.blend" female_casualsuit01 shoes01 long01 young_caucasian_female woman subject
+$B -b -P build.py -- "$W\\donna.blend" male_casualsuit05 shoes01 fili young_caucasian_female woman subject
 # i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
 $B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman
 $B -b -P build.py -- "$W\\q.blend" male_elegantsuit01 shoes03 short03 middleage_caucasian_male
@@ -55,12 +48,12 @@ echo "stand 0 0" > front.list
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 front.list
 SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0311,1.7107 $B -b subject.blend -P render_set.py -- "$S" e 1000 88 front.list
 # la donna: le stesse viste dell'uomo (il suo occhio sinistro è un filo più in là)
-for s in "m 640 80" "l 1280 80" "n 1800 80"; do
-  set -- $s
-  $B -b donna.blend -P render_set.py -- "$S" w$1 $2 $3 "$L\\$1.list"
-done
+# (HAIRS: da lontano basta una parte dei capelli; con DEVICE=ONEAPI, OPTIX… calcola la scheda grafica, vedi gait.device)
+HAIRS=0.25 $B -b donna.blend -P render_set.py -- "$S" wm 640 80 "$L\\m.list"
+HAIRS=0.5 $B -b donna.blend -P render_set.py -- "$S" wl 1280 80 "$L\\l.list"
+$B -b donna.blend -P render_set.py -- "$S" wn 1800 80 "$L\\n.list"
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b donna.blend -P render_set.py -- "$S" wf 2400 85 front.list
-SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0325,1.7107 $B -b donna.blend -P render_set.py -- "$S" we 1000 88 front.list
+SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0290,1.7107 $B -b donna.blend -P render_set.py -- "$S" we 1000 88 front.list
 # le immagini che non servono più
 for g in m l n c d wm wl wn; do
   for f in "$OUT/$g"/*.webp; do

@@ -20,18 +20,19 @@ os.makedirs(folder, exist_ok=True)
 
 scene = bpy.context.scene
 rig = next(o for o in scene.objects if o.type == "ARMATURE")
-strands = any(o.type == "CURVES" for o in scene.objects)
 SPAN = float(os.environ.get("SPAN", "2.3"))  # metri di altezza dell'immagine intera
 # CENTER "x,z": l'immagine centrata su quel punto (per il viso e l'occhio, solo di fronte) invece che coi piedi in basso
 CENTER = [float(v) for v in os.environ["CENTER"].split(",")] if "CENTER" in os.environ else None
 width = int(height * float(os.environ.get("ASPECT", "0.8")))
 
 scene.render.engine = "CYCLES"
-scene.cycles.device = "CPU"
+gait.device(scene)
+if "HAIRS" in os.environ:  # da lontano basta una parte dei capelli della donna, più spessi: si fa molto prima
+    import donna
+    donna.thin(float(os.environ["HAIRS"]))
 scene.cycles.samples = samples
 scene.cycles.use_denoising = True
 scene.render.film_transparent = True
-scene.cycles_curves.shape = "RIBBONS"
 scene.render.use_persistent_data = True  # la scena resta pronta fra un'immagine e l'altra: molto più svelto
 scene.cycles.transparent_max_bounces = 64  # i capelli sono tante lamine trasparenti: con poche, macchie nere
 scene.render.resolution_y = height
@@ -90,17 +91,9 @@ def frame():
     m = np.array(cam.matrix_world.inverted())
     low, high, top = np.full(2, 1e9), np.full(2, -1e9), 0.0
     for o in scene.objects:
-        if o.type not in ("MESH", "CURVES") or not o.visible_get():
+        if o.type != "MESH" or not o.visible_get():
             continue
         e = o.evaluated_get(dg)
-        if o.type == "CURVES":  # i capelli filo per filo
-            co = np.empty(len(e.data.points) * 3, dtype=np.float32)
-            e.data.attributes["position"].data.foreach_get("vector", co)
-            world_co = np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ np.array(e.matrix_world).T
-            top = max(top, world_co[:, 2].max())
-            seen = (world_co @ m.T)[:, :2]
-            low, high = np.minimum(low, seen.min(axis=0)), np.maximum(high, seen.max(axis=0))
-            continue
         mesh = e.to_mesh()
         co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
         mesh.vertices.foreach_get("co", co)
@@ -158,8 +151,8 @@ with open(index, "w") as fh:
         y0, y1 = max(0, rows[0] - 1), min(height, rows[-1] + 2)
         x0, x1 = max(0, cols[0] - 1), min(width, cols[-1] + 2)
         crop = px[y0:y1, x0:x1].copy()
-        if not strands:
-            holes.clear(crop)  # le macchie nere delle lamine dei capelli; coi capelli veri non ce ne sono
+        if "capelli" not in bpy.data.objects:  # i capelli fatti di fili non lasciano macchie, e la sua giacca è nera
+            holes.clear(crop)
         h, w = crop.shape[:2]
         out_img = bpy.data.images.new("ritaglio", w, h, alpha=True)
         out_img.pixels.foreach_set(crop[::-1].ravel())
