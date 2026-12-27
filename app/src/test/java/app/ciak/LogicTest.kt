@@ -920,7 +920,7 @@ class LogicTest {
         val soft = Placed(Lamp.ALMC, hue = 30, sat = 40)
         assertEquals(40, Placed.parse(soft.text())?.sat)
         // quello salvato prima dello spettro resta un colore pieno
-        assertEquals(100, Placed.parse(soft.text().substringBeforeLast(",").substringBeforeLast(","))?.sat)
+        assertEquals(100, Placed.parse(soft.text().substringBeforeLast(",").substringBeforeLast(",").substringBeforeLast(","))?.sat)
         assertEquals("bianco", Spectrum.name(215, 0))
         assertEquals("blu · 100%", Spectrum.name(215, 100))
         assertEquals("1/50 · f/2.8 · ISO 100", LightMath.setting(1000.0))
