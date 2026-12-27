@@ -987,13 +987,13 @@ class LogicTest {
         // si rilegge anche un set salvato prima della lente
         // la griglia della P60x: solo sul softbox, meno luce, sullo sfondo uno spot più stretto del softbox
         assertEquals(listOf(Lamp.P60X), Lamp.entries.filter { it.gridLux != null })
-        val soft = LightSet.START.withBackground(Lamp.P60X).lights.first { it.lamp == Lamp.P60X }.copy(box = true)
-        val grid = soft.copy(grid = true)
-        assertTrue(grid.strength < soft.strength)
-        assertTrue(Stage.wallLux(grid, -0.6, 0.0) / Stage.wallLux(grid, 0.0, 0.0) < Stage.wallLux(soft, -0.6, 0.0) / Stage.wallLux(soft, 0.0, 0.0) * 0.7)
-        assertFalse(grid.copy(box = false).gridded)
-        assertEquals(grid, Placed.parse(grid.text()))
-        val held = LightSet(LightSet.START.lights.map { if (it.lamp == Lamp.P60X) grid.copy(wall = false) else it }).withBackground(Lamp.P60X)
+        val boxed = LightSet.START.withBackground(Lamp.P60X).lights.first { it.lamp == Lamp.P60X }.copy(box = true)
+        val gridded = boxed.copy(grid = true)
+        assertTrue(gridded.strength < boxed.strength)
+        assertTrue(Stage.wallLux(gridded, -0.6, 0.0) / Stage.wallLux(gridded, 0.0, 0.0) < Stage.wallLux(boxed, -0.6, 0.0) / Stage.wallLux(boxed, 0.0, 0.0) * 0.7)
+        assertFalse(gridded.copy(box = false).gridded)
+        assertEquals(gridded, Placed.parse(gridded.text()))
+        val held = LightSet(LightSet.START.lights.map { if (it.lamp == Lamp.P60X) gridded.copy(wall = false) else it }).withBackground(Lamp.P60X)
         assertTrue(held.lights.first { it.lamp == Lamp.P60X }.gridded)
         // le ombre profonde vanno al nero, il resto non cambia
         assertEquals(0.0, LightMath.toe(0.0), 1e-9)
