@@ -1347,6 +1347,18 @@ class LogicTest {
             assertEquals(tier.group, needed[tier], all.map { People.View(it.pose, it.el, it.az) }.toSet())
             assertEquals(tier.group, all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/${tier.group}").list()!!.toSet())
         }
+        // la donna ha le stesse viste dell'uomo (il soggetto), più il viso e l'occhio
+        for (tier in People.Tier.entries.filter { it.main }) {
+            val name = People.Model.WOMAN.group(tier)
+            val all = People.parse(java.io.File(assets, "persona/$name.txt").readText())!!.all
+            assertEquals(name, needed[tier], all.map { People.View(it.pose, it.el, it.az) }.toSet())
+            assertEquals(name, all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/$name").list()!!.toSet())
+        }
+        for (model in People.Model.entries) for (name in model.details) {
+            val all = People.parse(java.io.File(assets, "persona/$name.txt").readText())!!.all
+            assertEquals(name, listOf("$name/stand_e0_a0.webp"), all.map { it.file.removePrefix("persona/") })
+            assertTrue(name, java.io.File(assets, all[0].file).exists())
+        }
         // i passanti: ognuno con tutte le sue
         java.io.File(lists, "passanti.list").writeText(People.passerViews().map { "${it.pose} ${it.el} ${it.az}\n" }.sorted().joinToString(""))
         for (name in People.PASSERS) {

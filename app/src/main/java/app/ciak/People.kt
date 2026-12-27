@@ -13,7 +13,8 @@ import kotlin.math.sqrt
  * Le persone vere dei disegni dei movimenti: immagini fatte prima in Blender con una persona di MakeHuman (CC0), ferma,
  * mentre cammina e mentre corre (gli script sono in tools/persona). Non da tutti i lati alla stessa distanza, ma lungo i
  * percorsi che la camera fa davvero nei movimenti ([needed]): così sono fittissime dove servono. In assets/persona ci
- * sono più gruppi, uno per grandezza ([Tier]), più «f» e «e», il viso e l'occhio da vicinissimo. Per ogni gruppo un
+ * sono più gruppi, uno per grandezza ([Tier]), più «f» e «e», il viso e l'occhio da vicinissimo. Il soggetto può essere
+ * l'uomo o la donna coi capelli lunghi ([Model]): lei ha gli stessi gruppi con una «w» davanti. Per ogni gruppo un
  * indice (<gruppo>.txt) e le immagini ritagliate attorno alla persona.
  *
  * Qui niente Android: leggere l'indice e scegliere l'immagine giusta, così si prova nei test.
@@ -47,6 +48,20 @@ object People {
     /** Un gruppo di immagini: di chi ([main] il soggetto, se no le altre persone) e fino a quanti pixel per metro basta. */
     enum class Tier(val group: String, val main: Boolean, val upTo: Double) {
         FAR("m", true, 334.0), CLOSE("l", true, 667.0), CLOSEST("n", true, 1e9), OTHERS("c", false, 167.0), OTHERS_CLOSE("d", false, 1e9)
+    }
+
+    /**
+     * Chi fa il soggetto. La donna di Blender ha gli occhi alla stessa altezza e fa passi lunghi uguali: le viste che
+     * servono sono le stesse, e i suoi gruppi hanno il nome con [prefix] davanti.
+     */
+    enum class Model(val label: String, val prefix: String) {
+        MAN("Uomo", ""), WOMAN("Donna", "w");
+
+        /** Il gruppo di immagini di [tier]: solo il soggetto cambia, le altre persone restano quelle. */
+        fun group(tier: Tier) = if (tier.main) prefix + tier.group else tier.group
+
+        /** Il viso e l'occhio da vicinissimo. */
+        val details get() = listOf(prefix + "f", prefix + "e")
     }
 
     /**

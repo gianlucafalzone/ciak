@@ -30,6 +30,7 @@ scene.cycles.device = "CPU"
 scene.cycles.samples = samples
 scene.cycles.use_denoising = True
 scene.render.film_transparent = True
+scene.render.use_persistent_data = True  # la scena resta pronta fra un'immagine e l'altra: molto più svelto
 scene.cycles.transparent_max_bounces = 64  # i capelli sono tante lamine trasparenti: con poche, macchie nere
 scene.render.resolution_y = height
 scene.render.resolution_x = width

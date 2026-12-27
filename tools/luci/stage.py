@@ -1,6 +1,7 @@
 # Le immagini della sezione «Luci»: lo stesso soggetto illuminato da una lampada sola, bianca, da tante direzioni
 # (come un «light stage»). L'app le somma, ognuna con la forza e il colore della sua lampada: la luce si somma davvero così.
 #   blender -b subject.blend -P stage.py -- persona <cartella>     (subject.blend lo fa tools/persona/make.sh)
+#   blender -b donna.blend -P stage.py -- donna <cartella>
 #   blender -b --factory-startup -P stage.py -- oggetto <cartella>
 # PART=i/n: solo una parte, per farne più insieme; ONLY=az:el,…: solo quelle; quelle già fatte si saltano.
 # I pixel sono la radice della luce (0 buio, 1 = FULL volte la luce che fa bianco un foglio bianco davanti alla lampada).
@@ -52,7 +53,7 @@ def lathe(name, profile, mat, at=(0, 0, 0), steps=96):
     return o
 
 
-if what == "persona":
+if what in ("persona", "donna"):  # «donna» con donna.blend
     import gait
     gait.apply(next(o for o in scene.objects if o.type == "ARMATURE"), "stand")
     center, wide, back = Vector((0.0, -0.08, 1.60)), 0.68, 2.2
@@ -114,7 +115,7 @@ cam_data.sensor_width = 36
 cam_data.lens = 36 * back / wide
 cam = bpy.data.objects.new("camera", cam_data)
 scene.collection.objects.link(cam)
-lift = 0.0 if what == "persona" else 0.22
+lift = 0.0 if what in ("persona", "donna") else 0.22
 cam.location = center + Vector((0, -back, lift))
 cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam

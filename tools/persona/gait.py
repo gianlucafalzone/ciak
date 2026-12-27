@@ -134,7 +134,7 @@ def hermite(y0, v0, y1, v1, u, length):
 PITCH = [(0.0, 17), (0.09, 0), (0.28, 0), (0.42, -9), (0.52, -30), (0.61, -56), (0.66, -61), (0.76, -28), (0.86, 4), (0.95, 18)]
 
 
-def ankle(p, amount, leg):
+def ankle(p, amount, leg, stride):
     """La caviglia rispetto all'anca nel punto [p] del ciclo di quel piede: davanti, altezza da terra, inclinazione."""
     k = leg / 0.897  # le misure della scarpa sono quelle del soggetto
     pitch = math.radians(curve(PITCH, p)) * amount
@@ -144,7 +144,7 @@ def ankle(p, amount, leg):
 
     def grounded(p):
         a = math.radians(curve(PITCH, p)) * amount
-        flat = -0.031 * k * (1 - amount) + STRIDE * leg * amount * (0.24 - p)
+        flat = -0.031 * k * (1 - amount) + stride * amount * (0.24 - p)
         if a >= 0:  # sul tacco
             y, z = turned(0.075 * k, 0.081 * k, a)
             return flat - 0.075 * k + y, 0.012 * k + z
@@ -202,7 +202,7 @@ def walk(rig, amount, left):
     width = abs(pb["thigh_l"].bone.head_local.x)
     track = width + (0.076 * k - width) * min(1.0, amount * 1.6)
     for s, p, sign in (("l", left, 1.0), ("r", right, -1.0)):
-        y, z, pitch = ankle(p, amount, leg)
+        y, z, pitch = ankle(p, amount, leg, rig.get("stride", STRIDE * leg))
         hip = rig.matrix_world @ pb["thigh_" + s].head
         target = Vector((sign * track, -y, z))
         d = target - hip
