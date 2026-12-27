@@ -233,7 +233,11 @@ class LightsActivity : CiakActivity() {
             light().copy(kelvin = it * 100)
         }
         pick("Dove punta", listOf("Soggetto", "Sfondo"), if (light.wall) "Sfondo" else "Soggetto") { light().copy(wall = it == "Sfondo") }
-        if (light.wall) panel.addView(ui.text("Usata per lo sfondo: fa un alone dietro il soggetto, più forte al centro, e il soggetto non lo illumina.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 6))
+        if (light.wall) {
+            panel.addView(ui.text("Usata per lo sfondo: fa un alone dietro il soggetto, più forte al centro, e il soggetto non lo illumina.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 6))
+            slider("Spot sullo sfondo", 0, 100, light.focus, { if (it == 0) "com'è il fascio" else "$it% · " + if (it < 60) "stretto" else "strettissimo" }) { light().copy(focus = it) }
+            panel.addView(ui.text("Stringe l'alone e fa scurire presto attorno, come con un cono davanti alla lampada; il centro resta della sua potenza. Se il centro è tutto bianco, abbassa la potenza.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 6))
+        }
     }
 
     private fun light() = set.lights[chosen]

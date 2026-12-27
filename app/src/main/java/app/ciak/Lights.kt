@@ -55,7 +55,9 @@ enum class Lamp(val label: String, val short: String, val lux: Double, val kelvi
 data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, val dist: Double = 1.2, val up: Double = 0.4, val power: Int = 100,
                  val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false, val sat: Int = 100,
                   /** La griglia sul softbox: conta solo col softbox ([box]). */
-                  val grid: Boolean = false) {
+                  val grid: Boolean = false,
+                  /** Quanto si stringe lo spot sullo sfondo (percento, 0 = il fascio com'è): conta solo se punta lo sfondo. */
+                  val focus: Int = 0) {
     val x get() = sin(Math.toRadians(az)) * dist
     /** Verso lo sfondo; meno di zero dalla parte della camera. */
     val y get() = -cos(Math.toRadians(az)) * dist
@@ -67,6 +69,10 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     val gridded get() = grid && box && lamp.gridLux != null
     /** Quanto è largo il fascio che esce davvero (gradi): con la griglia stretto, col solo softbox largo. */
     val cone get() = if (gridded) GRID_BEAM else if (box && lamp.boxed != null) SOFT_BEAM else beam
+    /** Quanto è largo l'alone sullo sfondo (gradi): con lo spot si stringe, come con un cono davanti alla lampada. */
+    val wallCone get() = cone + (minOf(cone, SPOT_BEAM) - cone) * focus / 100.0
+    /** Quanto è svelto a scurire l'alone fuori dal centro: 2 è la gaussiana, di più scurisce prima. */
+    val edge get() = 2.0 + focus / 100.0
     /** Il fascio si vede sullo sfondo: la lente, o la griglia. */
     val spot get() = gridded || (lamp.lens && !box)
     /** I lux che arrivano sul soggetto. */
@@ -92,13 +98,15 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     }
 
     fun text() = listOf(lamp.name, on, az.roundToInt(), "%.2f".format(java.util.Locale.ROOT, dist), "%.2f".format(java.util.Locale.ROOT, up), power, kelvin,
-        hue ?: -1, box, beam, wall, sat, grid).joinToString(",")
+        hue ?: -1, box, beam, wall, sat, grid, focus).joinToString(",")
 
     companion object {
         const val MIN = 0.35
         const val MAX = 2.4
         /** La griglia della P60x è da 45°: a metà luce il fascio è un po' più stretto. */
         const val GRID_BEAM = 40
+        /** Con lo spot tutto stretto l'alone è largo così: resta visibile attorno alla testa. */
+        const val SPOT_BEAM = 22
         /** Il softbox sparge la luce tutto attorno. */
         const val SOFT_BEAM = 110
 
@@ -111,7 +119,8 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
                 if (p[9] == "true") lamp.beam.first else (p[9].toIntOrNull() ?: lamp.beam.last).coerceIn(lamp.beam), p[10].toBoolean(),
                 // prima dello spettro i colori erano solo pieni
                 p.getOrNull(11)?.toInt()?.coerceIn(0, 100) ?: 100,
-                    p.getOrNull(12).toBoolean() && p[8].toBoolean() && lamp.gridLux != null)
+                    p.getOrNull(12).toBoolean() && p[8].toBoolean() && lamp.gridLux != null,
+                    p.getOrNull(13)?.toInt()?.coerceIn(0, 100) ?: 0)
         }.getOrNull()
     }
 }
@@ -169,8 +178,11 @@ object Stage {
     /** Di quanto moltiplicare le immagini di [light]: 1 = un lux sul soggetto. */
     fun scale(light: Placed): Double = if (light.on) light.lux else 0.0
 
-    /** Quanto è forte un fascio largo [beam] gradi a [off] gradi dal suo centro: una gaussiana, a metà sul bordo del fascio. */
-    fun falloff(off: Double, beam: Int): Double = 2.0.pow(-(off / (beam / 2.0)).pow(2))
+    /**
+     * Quanto è forte un fascio largo [beam] gradi a [off] gradi dal suo centro: a metà sul bordo del fascio. Con [edge] 2 è
+     * una gaussiana; più alto, il centro resta pieno e fuori scurisce più in fretta.
+     */
+    fun falloff(off: Double, beam: Double, edge: Double = 2.0): Double = 2.0.pow(-(off / (beam / 2.0)).pow(edge))
 
     /**
      * Il punto dello sfondo che si vede al pixel ([px], [py]) dell'immagine: di lato e in alto rispetto al soggetto, in metri.
@@ -188,7 +200,8 @@ object Stage {
 
     /**
      * La luce (lux) che la lampada dello sfondo fa nel punto ([x], [z]) del muro. È puntata sullo sfondo proprio dietro il
-     * soggetto: al centro è più forte e verso i bordi si smorza, tanto più in fretta quanto più il fascio è stretto.
+     * soggetto: al centro è più forte e verso i bordi si smorza, tanto più in fretta quanto più il fascio è stretto. Lo
+     * spot ([Placed.focus]) toglie la luce ai lati e lascia il centro com'è.
      */
     fun wallLux(light: Placed, x: Double, z: Double): Double {
         val ahead = WALL - light.y
@@ -197,7 +210,7 @@ object Stage {
         val r = max(0.2, sqrt(vx * vx + ahead * ahead + vz * vz))
         val aim = sqrt(light.x * light.x + ahead * ahead + light.up * light.up)
         val cos = ((vx * -light.x + ahead * ahead + vz * -light.up) / (r * aim)).coerceIn(-1.0, 1.0)
-        return light.strength * falloff(Math.toDegrees(acos(cos)), light.cone) * (ahead / r) / (r * r)
+        return light.strength * falloff(Math.toDegrees(acos(cos)), light.wallCone, light.edge) * (ahead / r) / (r * r)
     }
 
     /**
@@ -210,7 +223,7 @@ object Stage {
         val vy = WALL - light.y
         val vz = z - light.up
         val cos = (-(vx * light.x + vy * light.y + vz * light.up) / (sqrt(vx * vx + vy * vy + vz * vz) * light.far)).coerceIn(-1.0, 1.0)
-        return falloff(Math.toDegrees(acos(cos)), light.cone)
+        return falloff(Math.toDegrees(acos(cos)), light.cone.toDouble())
     }
 
     /**

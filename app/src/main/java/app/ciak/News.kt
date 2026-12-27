@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-7", "27 dicembre 2026", "Luci: lo spot sullo sfondo, ancora più spot", listOf(
+            "Per la lampada che illumina lo sfondo c'è il cursore «Spot sullo sfondo»: stringe l'alone dietro il soggetto e fuori scurisce in fretta.",
+            "Fa come un cono davanti alla lampada: toglie la luce ai lati, il centro resta della sua potenza vera. Se il centro viene tutto bianco, abbassa la potenza."
+        )),
         Entry("2026-12-27-6", "27 dicembre 2026", "Il soggetto può essere una donna", listOf(
             "Ora c'è anche una donna coi capelli lunghi, in maglietta blu e jeans, oltre all'uomo.",
             "Nei movimenti scegli «Uomo» o «Donna» in «Chi c'è davanti»: la scelta vale per tutti i disegni.",

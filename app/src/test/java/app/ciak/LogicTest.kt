@@ -994,6 +994,16 @@ class LogicTest {
         assertEquals(gridded, Placed.parse(gridded.text()))
         val held = LightSet(LightSet.START.lights.map { if (it.lamp == Lamp.P60X) gridded.copy(wall = false) else it }).withBackground(Lamp.P60X)
         assertTrue(held.lights.first { it.lamp == Lamp.P60X }.gridded)
+        // lo spot sullo sfondo: al centro resta uguale, attorno scurisce molto prima; si salva, e zero non cambia niente
+        for (l in listOf(wide, tight, boxed, gridded)) {
+            val spot = l.copy(focus = 100)
+            assertEquals(Stage.wallLux(l, 0.0, 0.0), Stage.wallLux(spot, 0.0, 0.0), Stage.wallLux(l, 0.0, 0.0) * 0.01)
+            assertTrue(Stage.wallLux(spot, -0.6, 0.0) < Stage.wallLux(l.copy(focus = 50), -0.6, 0.0))
+            assertTrue(Stage.wallLux(l.copy(focus = 50), -0.6, 0.0) < Stage.wallLux(l, -0.6, 0.0))
+            assertEquals(spot, Placed.parse(spot.text()))
+        }
+        assertTrue(Stage.wallLux(boxed.copy(focus = 100), -0.6, 0.0) < Stage.wallLux(boxed, -0.6, 0.0) / 10)
+        assertEquals(0, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,45,true,100,false")!!.focus)
         // le ombre profonde vanno al nero, il resto non cambia
         assertEquals(0.0, LightMath.toe(0.0), 1e-9)
         assertTrue(LightMath.toe(0.014) < 0.014 / 2)
