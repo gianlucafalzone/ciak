@@ -247,7 +247,7 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
     val background get() = lights.filter { it.on && it.wall }.maxByOrNull { it.strength }?.lamp
 
     /**
-     * Lo sfondo lo illumina [lamp] (o nessuna): si accende, va dietro il soggetto, di lato e fuori dall'inquadratura, con una
+     * Lo sfondo lo illumina [lamp] (o nessuna): si accende, va dietro il soggetto, di lato e fuori dall'inquadratura, con la
      * potenza che aveva: non si abbassa da sola. Sul soggetto non la si può più usare. Quelle che lo illuminavano prima si spengono.
      */
     fun withBackground(lamp: Lamp?): LightSet {
