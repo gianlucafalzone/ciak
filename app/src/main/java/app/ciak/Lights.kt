@@ -138,7 +138,7 @@ object Stage {
 
     /** [back] e [lift]: quanto è indietro e più in alto la camera; [wide]: quanto inquadra di lato dove sta il soggetto. */
     enum class Subject(val folder: String, val label: String, val the: String, val back: Double, val wide: Double, val lift: Double) {
-        PERSON("persona", "Persona", "del viso", 2.2, 0.68, 0.0), THING("oggetto", "Oggetto", "dell'oggetto", 1.6, 0.47, 0.22)
+        PERSON("persona", "Uomo", "del viso", 2.2, 0.68, 0.0), WOMAN("donna", "Donna", "del viso", 2.2, 0.68, 0.0), THING("oggetto", "Oggetto", "dell'oggetto", 1.6, 0.47, 0.22)
     }
 
     /** Le immagini di una lampada puntata sul soggetto e quanto conta ognuna; la somma fa 1. */

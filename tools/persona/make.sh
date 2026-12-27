@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rifà le immagini delle persone dei movimenti (app/src/main/assets/persona). Serve Git Bash, curl e unzip; scarica
+# Rifà le immagini delle persone dei movimenti (il soggetto uomo, il soggetto donna e le altre) (app/src/main/assets/persona). Serve Git Bash, curl e unzip; scarica
 # Blender 4.2 portatile, MPFB (MakeHuman per Blender) e le risorse CC0 di MakeHuman in una cartella di lavoro.
 # Per rifarle tutte ci vuole più di un'ora: Cycles sul processore.
 set -e
@@ -19,12 +19,15 @@ if [ ! -f "$B" ]; then
   # la maglietta bianca senza il logo di MakeHuman
   T=$DATA/clothes/male_casualsuit06/male_casualsuit06_diffuse.png
   $B -b --factory-startup -P "$HERE/clean_tex.py" -- "$(cygpath -w $T)" "$(cygpath -w $T)" 380,220,630,340 880,180,1300,440 1460,290,1560,400
+  $B -b --factory-startup -P "$HERE/donna_tex.py" -- "$(cygpath -w $DATA/clothes/female_casualsuit01/female_casualsuit01_diffuse.png)"
 fi
 cp "$HERE"/*.py .
 W="$(cygpath -w "$PWD")"
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
+# il soggetto donna, coi capelli lunghi («subject»: alta come serve perché gli occhi stiano dove quelli dell'uomo)
+$B -b -P build.py -- "$W\\donna.blend" female_casualsuit01 shoes01 long01 young_caucasian_female woman subject
 # i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
 $B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman
 $B -b -P build.py -- "$W\\q.blend" male_elegantsuit01 shoes03 short03 middleage_caucasian_male
@@ -45,11 +48,18 @@ for g in p q v; do $B -b $g.blend -P render_set.py -- "$S" $g 240 78 "$L\\passan
 echo "stand 0 0" > front.list
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 front.list
 SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0311,1.7107 $B -b subject.blend -P render_set.py -- "$S" e 1000 88 front.list
+# la donna: le stesse viste dell'uomo (il suo occhio sinistro è un filo più in là)
+for s in "m 640 80" "l 1280 80" "n 1800 80"; do
+  set -- $s
+  $B -b donna.blend -P render_set.py -- "$S" w$1 $2 $3 "$L\\$1.list"
+done
+SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b donna.blend -P render_set.py -- "$S" wf 2400 85 front.list
+SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0325,1.7107 $B -b donna.blend -P render_set.py -- "$S" we 1000 88 front.list
 # le immagini che non servono più
-for g in m l n c d; do
+for g in m l n c d wm wl wn; do
   for f in "$OUT/$g"/*.webp; do
     n="$(basename "$f" .webp)"; p="${n%%_e*}"; r="${n#*_e}"
-    grep -qx "$p ${r%%_a*} ${r##*_a}" "$LISTS/$g.list" || rm "$f"
+    grep -qx "$p ${r%%_a*} ${r##*_a}" "$LISTS/${g#w}.list" || rm "$f"
   done
 done
 echo "Fatto: $OUT"

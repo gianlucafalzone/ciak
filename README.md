@@ -41,7 +41,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   rileggono le scelte; «la registrazione più alta» si sceglie fra quelle che restano. Alla fine si rilegge e si dice
   cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
   XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
-- **Luci** (`Lights`, `LightsActivity`): una persona o un oggetto al centro e le quattro lampade attorno (Aputure LS 60d, AL-MC,
+- **Luci** (`Lights`, `LightsActivity`): una persona (uomo o donna) o un oggetto al centro e le quattro lampade attorno (Aputure LS 60d, AL-MC,
   amaran P60x e PT1c, coi lux dichiarati da chi le fa), da trascinare in pianta; sopra si vede come viene l'immagine, che resta ferma mentre il resto scorre. Nel riquadro «Sfondo» si sceglie la lampada che lo illumina (`LightSet.withBackground`): non serve più per il soggetto e tiene la sua potenza.
   Con AL-MC e PT1c il colore si tocca in uno spettro (`Spectrum`, `SpectrumView`): tinta di lato, più tenue verso il basso
   (`Placed.hue`, `Placed.sat`). La LS 60d ha la lente, da 15° a 45° (`Placed.beam`); la P60x ha la griglia sul softbox (`Placed.grid`, lux stimati) per fare uno spot, e le ombre profonde vanno al nero (`LightMath.toe`). La luce sullo sfondo è calcolata punto per punto: un alone gaussiano dietro
@@ -203,7 +203,10 @@ resta quasi fuori dal quadro. Non da tutti i lati, ma lungo i percorsi che la ca
 2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
-hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. `person` sceglie la posa dal passo (`People.Gait`)
+hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna coi capelli
+lunghi (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): la donna ha gli occhi alla stessa altezza e le
+stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (le sue immagini in «Luci» sono in `assets/luci/donna`). Nel cloud,
+dove Blender non si scarica, le si rifà con `tools/persona/linux`. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
@@ -265,7 +268,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
 | `People.kt` | le persone dei disegni: l'indice delle immagini in `assets/persona` e la scelta di quella giusta |
 | `tools/persona/` | gli script di Blender che fanno le immagini delle persone (`make.sh`) |
-| `tools/luci/` | lo script di Blender che fa le immagini della sezione «Luci» (serve `subject.blend` di `tools/persona/make.sh`) |
+| `tools/luci/` | lo script di Blender che fa le immagini della sezione «Luci» (serve `subject.blend`, o `donna.blend`, di `tools/persona/make.sh`) |
 | `Films.kt` | i film dove si vede ogni movimento: la scena, cosa guardare, i link a YouTube e a Google Immagini |
 | `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |

@@ -68,7 +68,7 @@ class LightsActivity : CiakActivity() {
         store = Store.get(this)
         set = LightSet.parse(store.prefs.getString(SET, null)) ?: LightSet.START
         chosen = store.prefs.getInt(CHOSEN, 0).coerceIn(0, set.lights.size - 1)
-        // in cima, accanto alla freccia, solo Persona e Oggetto: niente titolo, così l'immagine sta subito sotto
+        // in cima, accanto alla freccia, solo Uomo, Donna e Oggetto: niente titolo, così l'immagine sta subito sotto
         subjects = ui.column()
         val page = ui.page("", "", trail = subjects, wideTrail = true)
         page.title?.visibility = View.GONE
@@ -185,7 +185,7 @@ class LightsActivity : CiakActivity() {
 
     private fun renderSubjects() {
         subjects.removeAllViews()
-        ui.tiles(subjects, Stage.Subject.entries.map { it.label }, set.subject.label, 2) { label ->
+        ui.tiles(subjects, Stage.Subject.entries.map { it.label }, set.subject.label, Stage.Subject.entries.size) { label ->
             set = set.copy(subject = Stage.Subject.entries.first { it.label == label })
             all()
         }
@@ -729,7 +729,7 @@ class LampPlan(context: Context) : View(context) {
         for (l in set.lights) if (l.on) beam(canvas, l)
         // il soggetto, che guarda la Sony
         fill.color = 0xFFFF7A59.toInt()
-        if (set.subject == Stage.Subject.PERSON) {
+        if (set.subject != Stage.Subject.THING) {
             canvas.drawOval(px(-0.23), py(0.11), px(0.23), py(-0.11), fill)
             fill.color = 0xFFFFB199.toInt()
             canvas.drawCircle(px(0.0), py(-0.03), 0.1f * k, fill)

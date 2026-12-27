@@ -75,6 +75,11 @@ object MovePrefs {
     fun setSqueeze(store: Store, squeeze: Float) = store.prefs.edit().putFloat(SQUEEZE, squeeze).apply()
     private const val SQUEEZE = "movimentiLente"
 
+    /** Chi fa il soggetto nei disegni, l'uomo o la donna: vale per tutti i movimenti. */
+    fun model(store: Store) = store.prefs.getString(MODEL, null).let { s -> People.Model.entries.firstOrNull { it.name == s } } ?: People.Model.MAN
+    fun setModel(store: Store, model: People.Model) = store.prefs.edit().putString(MODEL, model.name).apply()
+    private const val MODEL = "movimentiModello"
+
     /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
     fun subject(store: Store) = store.prefs.getString(SUBJECT, null)?.let { s -> Subject.entries.firstOrNull { it.name == s } }
     fun setSubject(store: Store, subject: Subject?) = store.prefs.edit().putString(SUBJECT, subject?.name).apply()
@@ -357,6 +362,19 @@ class MoveActivity : CiakActivity() {
             }
         }
         renderLights()
+
+        // chi fa il soggetto, in tutti i disegni
+        val models = ui.column()
+        ui.card(body).apply { ui.caption(this, "Chi c'è davanti") }.addView(models, ui.lp())
+        fun renderModels() {
+            models.removeAllViews()
+            ui.tiles(models, People.Model.entries.map { it.label }, view.model.label, People.Model.entries.size) { label ->
+                view.model = People.Model.entries.first { it.label == label }
+                MovePrefs.setModel(store, view.model)
+                renderModels()
+            }
+        }
+        renderModels()
 
         val what = ui.card(body, "A cosa serve")
         what.addView(ui.medium(ui.text(move.short, 15f)), ui.lp())
@@ -771,6 +789,12 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         set(value) {
             field = value
             leafFilters.clear()
+            invalidate()
+        }
+    /** Chi fa il soggetto: l'uomo o la donna. */
+    var model: People.Model = MovePrefs.model(Store.get(context))
+        set(value) {
+            field = value
             invalidate()
         }
     /**
@@ -3038,7 +3062,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** L'immagine giusta di [t] per la camera [from]: la posa dal passo ([gait]) e la vista più vicina, una sola. */
     private fun look(from: Pose, t: Thing, gait: People.Gait?, size: Double): Look? {
         if (t.tone > 0) return Sprites.passers(context).getOrNull(t.tone - 1)?.let { People.passer(it, from.at, t, gaits[t] ?: still) }?.let { Look(it, false) }
-        val group = Sprites.people(context)[t.kind == Thing.Kind.SUBJECT] ?: return null
+        val group = Sprites.people(context, model)[t.kind == Thing.Kind.SUBJECT] ?: return null
         val (az, el) = People.seen(from.at, t)
         val sprite = People.nearest(group, (gait ?: still).pose(t), el, az) ?: return null
         return Look(sprite, size * 2 < sprite.pxPerM)
@@ -3084,7 +3108,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         var bitmap = Sprites.cached(shown.file, want.half)
         if (bitmap == null) {
             Sprites.load(context, shown.file, want.half)
-            val group = (if (t.tone > 0) Sprites.passers(context)[t.tone - 1] else Sprites.people(context)[t.kind == Thing.Kind.SUBJECT]) ?: return
+            val group = (if (t.tone > 0) Sprites.passers(context)[t.tone - 1] else Sprites.people(context, model)[t.kind == Thing.Kind.SUBJECT]) ?: return
             val close = People.similar(shown.pose).filter { it in group.sprites }.mapNotNull { People.nearest(group, it, shown.el.toDouble(), shown.az.toDouble()) }
             val other = (close + People.around(group, shown, 6)).firstNotNullOfOrNull { n -> Sprites.cached(n.file, want.half)?.let { n to it } }
             if (other != null) {
@@ -3126,7 +3150,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
             val headDepth = Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
             val headPx = if (headDepth > Sight.NEAR) Sight.focal(lens, w) / headDepth * k else 0.0
-            if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0) for (s in Sprites.details(context)) {
+            if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0) for (s in Sprites.details(context, model)) {
                 if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
                 canvas.drawBitmap(b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, sprite)
@@ -3617,8 +3641,8 @@ object MovesEntry {
 
 /** Le immagini delle persone (vedi [People]): gli indici letti una volta, le immagini tenute in memoria finché c'è posto. */
 private object Sprites {
-    private var people: Map<Boolean, People.Group>? = null
-    private var details: List<People.Sprite>? = null
+    private val people = HashMap<People.Model, Map<Boolean, People.Group>>()
+    private val details = HashMap<People.Model, List<People.Sprite>>()
     /** Le immagini già aperte: un quarto della memoria dell'app, fino a 192 MB. */
     private val cache = object : android.util.LruCache<String, Bitmap>(min(Runtime.getRuntime().maxMemory() / 4, 192L shl 20).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -3633,17 +3657,20 @@ private object Sprites {
         runCatching { context.assets.open("persona/$name.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
 
     /** Tutte le immagini del soggetto (true) e delle altre persone (false). */
-    fun people(context: Context): Map<Boolean, People.Group> = people ?: People.Tier.entries.groupBy { it.main }
-        .mapNotNull { (main, tiers) -> People.parse(*tiers.map { index(context, it.group) }.toTypedArray())?.let { main to it } }
-        .toMap().also { people = it }
+    fun people(context: Context, model: People.Model): Map<Boolean, People.Group> = people.getOrPut(model) {
+        People.Tier.entries.groupBy { it.main }
+            .mapNotNull { (main, tiers) -> People.parse(*tiers.map { index(context, model.group(it)) }.toTypedArray())?.let { main to it } }
+            .toMap()
+    }
 
     /** Le immagini dei passanti, uno per posto ([People.PASSERS]). */
     fun passers(context: Context): List<People.Group> = passers ?: People.PASSERS.mapNotNull { People.parse(index(context, it)) }.also { passers = it }
     private var passers: List<People.Group>? = null
 
     /** Il viso e poi l'occhio, per i primissimi piani di fronte. */
-    fun details(context: Context): List<People.Sprite> = details ?: listOf("f", "e")
-        .mapNotNull { People.parse(index(context, it))?.all?.firstOrNull() }.also { details = it }
+    fun details(context: Context, model: People.Model): List<People.Sprite> = details.getOrPut(model) {
+        model.details.mapNotNull { People.parse(index(context, it))?.all?.firstOrNull() }
+    }
 
     private fun key(file: String, half: Boolean) = if (half) "$file/2" else file
 
