@@ -44,7 +44,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
 - **Luci** (`Lights`, `LightsActivity`): una persona o un oggetto al centro e le quattro lampade attorno (Aputure LS 60d, AL-MC,
   amaran P60x e PT1c, coi lux dichiarati da chi le fa), da trascinare in pianta; sopra si vede come viene l'immagine, che resta ferma mentre il resto scorre. Nel riquadro «Sfondo» si sceglie la lampada che lo illumina (`LightSet.withBackground`): non serve più per il soggetto e tiene la sua potenza.
   Con AL-MC e PT1c il colore si tocca in uno spettro (`Spectrum`, `SpectrumView`): tinta di lato, più tenue verso il basso
-  (`Placed.hue`, `Placed.sat`). La LS 60d ha la lente, da 15° a 45° (`Placed.beam`). La luce sullo sfondo è calcolata punto per punto: un alone gaussiano dietro
+  (`Placed.hue`, `Placed.sat`). La LS 60d ha la lente, da 15° a 45° (`Placed.beam`); la P60x ha la griglia sul softbox (`Placed.grid`, lux stimati) per fare uno spot, e le ombre profonde vanno al nero (`LightMath.toe`). La luce sullo sfondo è calcolata punto per punto: un alone gaussiano dietro
   il soggetto (`Stage.wallLux`, `Stage.halo`), largo quanto il fascio.
   LS 60d e P60x sono le principali (`Lamp.key`), AL-MC e PT1c le luci d'effetto. L'esposizione automatica si misura solo
   sulla luce del soggetto e non schiarisce oltre ISO 320 (`LightMath.exposure`), così le potenze si vedono per quello che sono. Le

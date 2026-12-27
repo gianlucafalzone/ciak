@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-5", "27 dicembre 2026", "Luci: la griglia della P60x e lo spot sullo sfondo", listOf(
+            "Per la P60x, in «Come esce la luce», c'è «Griglia»: si monta sul softbox, stringe il fascio e sullo sfondo fa uno spot, più chiaro dietro il soggetto. I suoi lux sono una stima.",
+            "Le ombre profonde ora vanno al nero come in una camera: una lampada all'1% sullo sfondo si vede molto meno. I lux della lampada restano quelli dichiarati da amaran.",
+            "Col solo softbox la luce sullo sfondo si sparge larga."
+        )),
         Entry("2026-12-27-4", "27 dicembre 2026", "Luci: il colore si sceglie nello spettro", listOf(
             "Con AL-MC e PT1c scegli «Colorata»: al posto del cursore c'è lo spettro dei colori. Tocca il colore che vuoi, o trascina il dito, e vedi subito il risultato.",
             "Di lato cambia la tinta; verso il basso il colore diventa più tenue, fino al bianco."

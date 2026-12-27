@@ -18,15 +18,16 @@ import kotlin.math.sqrt
  * Le lampade vere, coi dati di Aputure e amaran: quanti lux fanno a un metro al 100% ([lux]), di che bianco sono
  * ([kelvin]), se fanno i colori, quanto è grande quello che fa luce ([size], il raggio in metri: più è grande e vicino,
  * più le ombre sono morbide). [beam]: quanto è largo il fascio (gradi, dove la luce è la metà che al centro); [spot]:
- * con la lente tutta stretta, se si può stringere. [boxed] e [boxSize]: col softbox.
+ * con la lente tutta stretta, se si può stringere. [boxed] e [boxSize]: col softbox. [gridLux]: col softbox e la griglia
+ * (amaran non dà i lux: è una stima, la griglia ne ferma circa tre su dieci anche al centro).
  */
 enum class Lamp(val label: String, val short: String, val lux: Double, val kelvin: IntRange, val colors: Boolean, val size: Double,
-                val beam: IntRange, val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String, val key: Boolean = false) {
+                val beam: IntRange, val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String, val key: Boolean = false, val gridLux: Double? = null) {
     // il softbox della 60d non ha un dato di Aputure: si conta come quello della P60x, che lascia un quinto della luce
     LS60D("Aputure LS 60d", "LS 60d", 9014.0, 5600..5600, false, 0.045, 15..45, 54300.0, 1800.0, 0.28,
         "Luce principale. La più potente, solo bianca da giorno. Davanti ha la lente: stringe o allarga il fascio. Nuda fa ombre nette; col softbox diventa morbida.", key = true),
     P60X("amaran P60x", "P60x", 5070.0, 3200..6500, false, 0.12, 45..45, boxed = 1023.0, boxSize = 0.2,
-        about = "Luce principale. Un pannello, dal bianco caldo al freddo. Col softbox è già una bella luce per il viso.", key = true),
+        about = "Luce principale. Un pannello, dal bianco caldo al freddo. Col softbox è già una bella luce per il viso; con la griglia va quasi solo dove la punti.", key = true, gridLux = 720.0),
     ALMC("Aputure AL-MC", "AL-MC", 100.0, 3200..6500, true, 0.04, 120..120,
         about = "Luce d'effetto, piccola e a colori. È troppo debole per fare la principale: va bene vicina, dietro il soggetto o per colorare lo sfondo."),
     PT1C("amaran PT1c", "PT1c", 95.0, 2700..10000, true, 0.13, 120..120,
@@ -52,14 +53,22 @@ enum class Lamp(val label: String, val short: String, val lux: Double, val kelvi
  * percento; [beam] il fascio scelto con la lente (gradi); [hue] il colore (gradi), o null se fa luce bianca ([kelvin]), [sat] quanto è pieno (percento); [wall]: punta lo sfondo, non il soggetto.
  */
 data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, val dist: Double = 1.2, val up: Double = 0.4, val power: Int = 100,
-                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false, val sat: Int = 100) {
+                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false, val sat: Int = 100,
+                  /** La griglia sul softbox: conta solo col softbox ([box]). */
+                  val grid: Boolean = false) {
     val x get() = sin(Math.toRadians(az)) * dist
     /** Verso lo sfondo; meno di zero dalla parte della camera. */
     val y get() = -cos(Math.toRadians(az)) * dist
     val far get() = hypot(dist, up)
     val el get() = Math.toDegrees(atan2(up, dist))
     /** I lux a un metro, con la potenza scelta. */
-    val strength get() = lamp.luxFor(beam, box) * power / 100
+    val strength get() = (if (gridded) lamp.gridLux!! else lamp.luxFor(beam, box)) * power / 100
+    /** La griglia è montata. */
+    val gridded get() = grid && box && lamp.gridLux != null
+    /** Quanto è largo il fascio che esce davvero (gradi): con la griglia stretto, col solo softbox largo. */
+    val cone get() = if (gridded) GRID_BEAM else if (box && lamp.boxed != null) SOFT_BEAM else beam
+    /** Il fascio si vede sullo sfondo: la lente, o la griglia. */
+    val spot get() = gridded || (lamp.lens && !box)
     /** I lux che arrivano sul soggetto. */
     val lux get() = if (!on || wall) 0.0 else strength / (far * far)
     /** Mezzo angolo di quello che fa luce visto dal soggetto (gradi): piccolo vuol dire ombre nette. */
@@ -83,11 +92,15 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     }
 
     fun text() = listOf(lamp.name, on, az.roundToInt(), "%.2f".format(java.util.Locale.ROOT, dist), "%.2f".format(java.util.Locale.ROOT, up), power, kelvin,
-        hue ?: -1, box, beam, wall, sat).joinToString(",")
+        hue ?: -1, box, beam, wall, sat, grid).joinToString(",")
 
     companion object {
         const val MIN = 0.35
         const val MAX = 2.4
+        /** La griglia della P60x è da 45°: a metà luce il fascio è un po' più stretto. */
+        const val GRID_BEAM = 40
+        /** Il softbox sparge la luce tutto attorno. */
+        const val SOFT_BEAM = 110
 
         fun parse(text: String): Placed? = runCatching {
             val p = text.split(",")
@@ -97,7 +110,8 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
                 // prima della lente qui c'era solo «stretta sì o no»
                 if (p[9] == "true") lamp.beam.first else (p[9].toIntOrNull() ?: lamp.beam.last).coerceIn(lamp.beam), p[10].toBoolean(),
                 // prima dello spettro i colori erano solo pieni
-                p.getOrNull(11)?.toInt()?.coerceIn(0, 100) ?: 100)
+                p.getOrNull(11)?.toInt()?.coerceIn(0, 100) ?: 100,
+                    p.getOrNull(12).toBoolean() && p[8].toBoolean() && lamp.gridLux != null)
         }.getOrNull()
     }
 }
@@ -183,20 +197,20 @@ object Stage {
         val r = max(0.2, sqrt(vx * vx + ahead * ahead + vz * vz))
         val aim = sqrt(light.x * light.x + ahead * ahead + light.up * light.up)
         val cos = ((vx * -light.x + ahead * ahead + vz * -light.up) / (r * aim)).coerceIn(-1.0, 1.0)
-        return light.strength * falloff(Math.toDegrees(acos(cos)), light.beam) * (ahead / r) / (r * r)
+        return light.strength * falloff(Math.toDegrees(acos(cos)), light.cone) * (ahead / r) / (r * r)
     }
 
     /**
      * Con la lente, una lampada puntata sul soggetto fa anche sullo sfondo un alone: quanta della sua luce arriva nel punto
-     * ([x], [z]) del muro rispetto al centro del fascio, che passa per il soggetto. Senza lente, o col softbox, 1.
+     * ([x], [z]) del muro rispetto al centro del fascio, che passa per il soggetto. Senza lente né griglia, 1.
      */
     fun halo(light: Placed, x: Double, z: Double): Double {
-        if (!light.lamp.lens || light.box || light.wall) return 1.0
+        if (!light.spot || light.wall) return 1.0
         val vx = x - light.x
         val vy = WALL - light.y
         val vz = z - light.up
         val cos = (-(vx * light.x + vy * light.y + vz * light.up) / (sqrt(vx * vx + vy * vy + vz * vz) * light.far)).coerceIn(-1.0, 1.0)
-        return falloff(Math.toDegrees(acos(cos)), light.beam)
+        return falloff(Math.toDegrees(acos(cos)), light.cone)
     }
 
     /**
@@ -303,6 +317,19 @@ object LightMath {
     private val ISOS = listOf(100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800,
         16000, 20000, 25600)
 
+    /** Sotto questa luce esposta (1 = foglio bianco) i toni scendono verso il nero. */
+    const val TOE = 0.08
+
+    /**
+     * Il piede della curva, come in una camera vera: le ombre profonde vanno al nero, così una luce debole (una lampada
+     * all'1%) si vede debole. Sopra [TOE] non cambia niente.
+     */
+    fun toe(v: Double): Double {
+        if (v >= TOE) return v
+        val r = v / TOE
+        return TOE * r * r * (2 - r)
+    }
+
     /** Quanti stop c'è fra due luci. */
     fun stops(a: Double, b: Double) = ln(a / b) / ln(2.0)
 }
@@ -323,7 +350,8 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
         return copy(lights = lights.map { l ->
             when {
                 l.lamp == lamp && l.on && l.wall -> l
-                l.lamp == lamp -> l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false)
+                // il softbox si toglie; con la griglia montata resta tutto com'è
+                l.lamp == lamp -> l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = l.gridded)
                 l.wall -> l.copy(on = false, wall = false)
                 else -> l
             }

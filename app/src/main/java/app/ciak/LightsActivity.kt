@@ -218,9 +218,11 @@ class LightsActivity : CiakActivity() {
 
         slider("Potenza", 1, 100, light.power, { "$it%" }) { light().copy(power = it) }
         slider("Altezza", -10, 15, (light.up * 10).roundToInt(), { height(it) }) { light().copy(up = it / 10.0) }
-        if (lamp.boxed != null) pick("Come esce la luce", listOf("Nuda", "Softbox"), if (light.box) "Softbox" else "Nuda") {
-            light().copy(box = it == "Softbox")
+        if (lamp.boxed != null) pick("Come esce la luce", listOfNotNull("Nuda", "Softbox", "Griglia".takeIf { lamp.gridLux != null }),
+            if (light.gridded) "Griglia" else if (light.box) "Softbox" else "Nuda") {
+            light().copy(box = it != "Nuda", grid = it == "Griglia")
         }
+        if (light.gridded) panel.addView(ui.text("La griglia si monta sul softbox: stringe il fascio (sullo sfondo fa uno spot) e passa meno luce. I suoi lux sono una stima: amaran non li dà.", 13f, ui.color(R.color.muted)), ui.lp(top = 6))
         if (lamp.lens && !light.box) slider("Lente (fascio)", lamp.beam.first, lamp.beam.last, light.beam,
             { "$it° · " + if (it < 22) "concentrato" else if (it < 35) "medio" else "largo" }) { light().copy(beam = it) }
         if (lamp.colors) pick("Luce", listOf("Bianca", "Colorata"), if (light.hue == null) "Bianca" else "Colorata") {
@@ -484,7 +486,7 @@ object Lit {
     /** Dalla luce esposta (1 = foglio bianco) al pixel: fedele fino ai toni chiari, poi si piega piano come una pellicola. */
     private val tones = IntArray(TONES + 1) {
         val v = it * TOP / TONES
-        val soft = if (v < 0.6f) v else 0.6f + 0.4f * (1 - kotlin.math.exp(-(v - 0.6f) / 0.4f))
+        val soft = if (v < 0.6f) LightMath.toe(v.toDouble()).toFloat() else 0.6f + 0.4f * (1 - kotlin.math.exp(-(v - 0.6f) / 0.4f))
         ((if (soft <= 0.0031308f) soft * 12.92f else 1.055f * soft.pow(1 / 2.4f) - 0.055f) * 255).roundToInt().coerceIn(0, 255)
     }
 
@@ -550,12 +552,12 @@ object Lit {
         val out = FloatArray(N * 3)
         fun subject() = rows { from, to ->
             for (p in parts) {
-                val lens = p.light.lamp.lens && !p.light.box
+                val spot = p.light.spot
                 for (i in from until to) {
                     val o = i * 3
                     var k = 1 + p.behind * back[i]
-                    // con la lente il fascio fa un alone anche sullo sfondo
-                    if (lens && back[i] > 0) {
+                    // con la lente o la griglia il fascio fa un alone anche sullo sfondo
+                    if (spot && back[i] > 0) {
                         val (x, z) = Stage.onWall(set.subject, i % Stage.W, i / Stage.W)
                         k *= 1 - back[i] * (1 - Stage.halo(p.light, x, z).toFloat())
                     }
@@ -746,7 +748,7 @@ class LampPlan(context: Context) : View(context) {
         val long = hypot(tx - x, ty - y).coerceAtLeast(1f)
         val ux = (tx - x) / long
         val uy = (ty - y) / long
-        val half = Math.toRadians(if (l.lamp.lens && !l.box) l.beam / 2.0 else 24.0)
+        val half = Math.toRadians(if (l.spot) l.cone / 2.0 else 24.0)
         val c = color(l)
         val a = (70 + 90 * (l.power / 100f)).toInt()
         fill.shader = LinearGradient(x, y, tx, ty, tint(c, a), tint(c, if (l.wall) 90 else 0), Shader.TileMode.CLAMP)

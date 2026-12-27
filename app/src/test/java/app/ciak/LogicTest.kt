@@ -985,6 +985,21 @@ class LogicTest {
             assertTrue(z <= 0.01 && z > -0.3)
         }
         // si rilegge anche un set salvato prima della lente
+        // la griglia della P60x: solo sul softbox, meno luce, sullo sfondo uno spot più stretto del softbox
+        assertEquals(listOf(Lamp.P60X), Lamp.entries.filter { it.gridLux != null })
+        val soft = LightSet.START.withBackground(Lamp.P60X).lights.first { it.lamp == Lamp.P60X }.copy(box = true)
+        val grid = soft.copy(grid = true)
+        assertTrue(grid.strength < soft.strength)
+        assertTrue(Stage.wallLux(grid, -0.6, 0.0) / Stage.wallLux(grid, 0.0, 0.0) < Stage.wallLux(soft, -0.6, 0.0) / Stage.wallLux(soft, 0.0, 0.0) * 0.7)
+        assertFalse(grid.copy(box = false).gridded)
+        assertEquals(grid, Placed.parse(grid.text()))
+        val held = LightSet(LightSet.START.lights.map { if (it.lamp == Lamp.P60X) grid.copy(wall = false) else it }).withBackground(Lamp.P60X)
+        assertTrue(held.lights.first { it.lamp == Lamp.P60X }.gridded)
+        // le ombre profonde vanno al nero, il resto non cambia
+        assertEquals(0.0, LightMath.toe(0.0), 1e-9)
+        assertTrue(LightMath.toe(0.014) < 0.014 / 2)
+        assertEquals(LightMath.TOE, LightMath.toe(LightMath.TOE - 1e-9), 1e-6)
+        assertEquals(0.3, LightMath.toe(0.3), 1e-9)
         assertEquals(15, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,true,false")!!.beam)
         assertEquals(45, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,false,false")!!.beam)
         assertNull(LightSet.parse("boh"))
