@@ -218,13 +218,11 @@ class LightsActivity : CiakActivity() {
 
         slider("Potenza", 1, 100, light.power, { "$it%" }) { light().copy(power = it) }
         slider("Altezza", -10, 15, (light.up * 10).roundToInt(), { height(it) }) { light().copy(up = it / 10.0) }
-        if (lamp.boxed != null || lamp.spot != null) {
-            val plain = if (lamp.spot != null) "Larga" else "Nuda"
-            val options = listOfNotNull(plain, "Stretta".takeIf { lamp.spot != null }, "Softbox".takeIf { lamp.boxed != null })
-            pick("Come esce la luce", options, if (light.box) "Softbox" else if (light.spot) "Stretta" else plain) {
-                light().copy(box = it == "Softbox", spot = it == "Stretta")
-            }
+        if (lamp.boxed != null) pick("Come esce la luce", listOf("Nuda", "Softbox"), if (light.box) "Softbox" else "Nuda") {
+            light().copy(box = it == "Softbox")
         }
+        if (lamp.lens && !light.box) slider("Lente (fascio)", lamp.beam.first, lamp.beam.last, light.beam,
+            { "$it° · " + if (it < 22) "concentrato" else if (it < 35) "medio" else "largo" }) { light().copy(beam = it) }
         if (lamp.colors) pick("Luce", listOf("Bianca", "Colorata"), if (light.hue == null) "Bianca" else "Colorata") {
             light().copy(hue = if (it == "Bianca") null else light().hue ?: 215)
         }
@@ -233,7 +231,7 @@ class LightsActivity : CiakActivity() {
             light().copy(kelvin = it * 100)
         }
         pick("Dove punta", listOf("Soggetto", "Sfondo"), if (light.wall) "Sfondo" else "Soggetto") { light().copy(wall = it == "Sfondo") }
-        if (light.wall) panel.addView(ui.text("Usata per lo sfondo: il soggetto non lo illumina.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 6))
+        if (light.wall) panel.addView(ui.text("Usata per lo sfondo: fa un alone dietro il soggetto, più forte al centro, e il soggetto non lo illumina.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 6))
     }
 
     private fun light() = set.lights[chosen]
@@ -456,28 +454,53 @@ object Lit {
             }
             mask = set.subject to m
         }
-        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val behind: Float, val wall: Boolean)
-        val parts = set.lights.filter { it.on }.map { l ->
+        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val behind: Float, val light: Placed)
+        val on = set.lights.filter { it.on }
+        val parts = on.filter { !it.wall }.map { l ->
             val layer = layers.getOrPut(l.lamp) { Layer() }
             fill(context, set.subject, layer, Stage.mix(l))
             val c = LightMath.color(l, set.white)
             val k = Stage.scale(l)
-            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), Stage.behind(l).toFloat() - 1, l.wall)
+            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), Stage.behind(l).toFloat() - 1, l)
         }
         val out = FloatArray(N * 3)
-        fun sum(wall: Boolean) = rows { from, to ->
-            for (p in parts) if (p.wall == wall) for (i in from until to) {
-                val o = i * 3
-                val k = 1 + p.behind * back[i]
-                out[o] += p.sum[o] * p.r * k
-                out[o + 1] += p.sum[o + 1] * p.g * k
-                out[o + 2] += p.sum[o + 2] * p.b * k
+        fun subject() = rows { from, to ->
+            for (p in parts) {
+                val lens = p.light.lamp.lens && !p.light.box
+                for (i in from until to) {
+                    val o = i * 3
+                    var k = 1 + p.behind * back[i]
+                    // con la lente il fascio fa un alone anche sullo sfondo
+                    if (lens && back[i] > 0) {
+                        val (x, z) = Stage.onWall(set.subject, i % Stage.W, i / Stage.W)
+                        k *= 1 - back[i] * (1 - Stage.halo(p.light, x, z).toFloat())
+                    }
+                    out[o] += p.sum[o] * p.r * k
+                    out[o + 1] += p.sum[o + 1] * p.g * k
+                    out[o + 2] += p.sum[o + 2] * p.b * k
+                }
+            }
+        }
+        /** Le lampade dello sfondo si calcolano punto per punto: un alone dietro il soggetto. */
+        fun wall() {
+            for (l in on) if (l.wall) {
+                val c = LightMath.color(l, set.white)
+                rows { from, to ->
+                    for (i in from until to) if (back[i] > 0) {
+                        val (x, z) = Stage.onWall(set.subject, i % Stage.W, i / Stage.W)
+                        val e = Stage.wallLux(l, x, z) * Stage.WALL_GREY * back[i]
+                        val o = i * 3
+                        out[o] += (c[0] * e).toFloat()
+                        out[o + 1] += (c[1] * e).toFloat()
+                        out[o + 2] += (c[2] * e).toFloat()
+                    }
+                }
             }
         }
         // l'esposizione si misura senza le lampade dello sfondo: la loro potenza non viene compensata
-        sum(false)
+        subject()
         val lux = set.locked ?: expose(out, back, set)
-        sum(true)
+        wall()
         val gain = (TONES / TOP / lux).toFloat()
         val px = IntArray(N)
         rows { from, to ->
@@ -634,12 +657,12 @@ class LampPlan(context: Context) : View(context) {
     private fun beam(canvas: Canvas, l: Placed) {
         val x = px(l.x)
         val y = py(l.y)
-        val tx = if (l.wall) x else px(0.0)
+        val tx = px(0.0)
         val ty = if (l.wall) py(Stage.WALL) else py(0.0)
         val long = hypot(tx - x, ty - y).coerceAtLeast(1f)
         val ux = (tx - x) / long
         val uy = (ty - y) / long
-        val half = Math.toRadians(if (l.spot && !l.box) 8.0 else 24.0)
+        val half = Math.toRadians(if (l.lamp.lens && !l.box) l.beam / 2.0 else 24.0)
         val c = color(l)
         val a = (70 + 90 * (l.power / 100f)).toInt()
         fill.shader = LinearGradient(x, y, tx, ty, tint(c, a), tint(c, if (l.wall) 90 else 0), Shader.TileMode.CLAMP)

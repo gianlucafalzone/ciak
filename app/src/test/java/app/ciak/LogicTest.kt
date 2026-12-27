@@ -894,8 +894,8 @@ class LogicTest {
         assertEquals(Placed.MIN, near.at(0.01, 0.0).dist, 0.001)
         // le immagini di ogni punto del set: la somma fa 1 e ci sono nell'app
         val names = HashSet<String>()
-        for (lamp in Lamp.entries) for (az in -180..180 step 15) for (up in listOf(-1.0, -0.2, 0.5, 1.5)) for (wall in listOf(false, true)) {
-            val mix = Stage.mix(Placed(lamp, az = az.toDouble(), dist = 0.6, up = up, box = lamp.boxed != null, wall = wall))
+        for (lamp in Lamp.entries) for (az in -180..180 step 15) for (up in listOf(-1.0, -0.2, 0.5, 1.5)) {
+            val mix = Stage.mix(Placed(lamp, az = az.toDouble(), dist = 0.6, up = up, box = lamp.boxed != null))
             assertEquals(1.0, mix.values.sum(), 0.01)
             names += mix.keys
         }
@@ -947,6 +947,34 @@ class LogicTest {
         // principali solo la 60d e la P60x; chi va sullo sfondo si dice che non serve più per il soggetto
         assertEquals(listOf(Lamp.LS60D, Lamp.P60X), Lamp.entries.filter { it.key })
         assertTrue(LightSet.START.withBackground(Lamp.LS60D).advice().any { "non la puoi usare per il soggetto" in it && "P60x" in it })
+        // la lente della 60d: agli estremi i lux dichiarati, in mezzo una via di mezzo; le altre non la hanno
+        assertEquals(54300.0, Lamp.LS60D.luxFor(15, false), 0.1)
+        assertEquals(9014.0, Lamp.LS60D.luxFor(45, false), 0.1)
+        assertTrue(Lamp.LS60D.luxFor(30, false) in 15000.0..25000.0)
+        assertEquals(listOf(Lamp.LS60D), Lamp.entries.filter { it.lens })
+        // sullo sfondo: al centro dietro il soggetto è più forte, verso i bordi si smorza; stretta, di più e più in fretta
+        val wide = LightSet.START.withBackground(Lamp.LS60D).lights.first { it.lamp == Lamp.LS60D }
+        val tight = wide.copy(beam = 15)
+        for (l in listOf(wide, tight)) {
+            val at = listOf(0.0, 0.3, 0.6, 0.9).map { Stage.wallLux(l, -it, 0.0) }
+            assertEquals(at.sortedDescending(), at)
+            assertTrue(Stage.wallLux(l, 0.0, 0.0) > Stage.wallLux(l, 0.0, 0.4))
+        }
+        assertTrue(Stage.wallLux(tight, 0.0, 0.0) > 5 * Stage.wallLux(wide, 0.0, 0.0))
+        assertTrue(Stage.wallLux(tight, -0.6, 0.0) / Stage.wallLux(tight, 0.0, 0.0) < Stage.wallLux(wide, -0.6, 0.0) / Stage.wallLux(wide, 0.0, 0.0) / 3)
+        // anche puntata sul soggetto, con la lente stretta fa un alone sullo sfondo; col softbox no
+        val frontal = Placed(Lamp.LS60D, dist = 1.2, up = 0.0, beam = 15)
+        assertEquals(1.0, Stage.halo(frontal, 0.0, 0.0), 0.001)
+        assertTrue(Stage.halo(frontal, 0.6, 0.0) < 0.5)
+        assertEquals(1.0, Stage.halo(frontal.copy(box = true), 0.6, 0.0), 0.0)
+        // il centro dell'immagine è lo sfondo dietro il soggetto
+        for (s in Stage.Subject.entries) Stage.onWall(s, Stage.W / 2, Stage.H / 2).let { (x, z) ->
+            assertEquals(0.0, x, 0.01)
+            assertTrue(z <= 0.01 && z > -0.3)
+        }
+        // si rilegge anche un set salvato prima della lente
+        assertEquals(15, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,true,false")!!.beam)
+        assertEquals(45, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,false,false")!!.beam)
         assertNull(LightSet.parse("boh"))
         assertNull(LightSet.parse(null))
     }

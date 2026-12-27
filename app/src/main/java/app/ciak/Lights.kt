@@ -1,6 +1,7 @@
 package app.ciak
 
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -16,37 +17,49 @@ import kotlin.math.sqrt
 /**
  * Le lampade vere, coi dati di Aputure e amaran: quanti lux fanno a un metro al 100% ([lux]), di che bianco sono
  * ([kelvin]), se fanno i colori, quanto è grande quello che fa luce ([size], il raggio in metri: più è grande e vicino,
- * più le ombre sono morbide). [spot]: con la luce stretta, se si può stringere. [boxed] e [boxSize]: col softbox.
+ * più le ombre sono morbide). [beam]: quanto è largo il fascio (gradi, dove la luce è la metà che al centro); [spot]:
+ * con la lente tutta stretta, se si può stringere. [boxed] e [boxSize]: col softbox.
  */
 enum class Lamp(val label: String, val short: String, val lux: Double, val kelvin: IntRange, val colors: Boolean, val size: Double,
-                val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String, val key: Boolean = false) {
+                val beam: IntRange, val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String, val key: Boolean = false) {
     // il softbox della 60d non ha un dato di Aputure: si conta come quello della P60x, che lascia un quinto della luce
-    LS60D("Aputure LS 60d", "LS 60d", 9014.0, 5600..5600, false, 0.045, 54300.0, 1800.0, 0.28,
-        "Luce principale. La più potente, solo bianca da giorno. Nuda fa ombre nette; col softbox diventa morbida.", key = true),
-    P60X("amaran P60x", "P60x", 5070.0, 3200..6500, false, 0.12, boxed = 1023.0, boxSize = 0.2,
+    LS60D("Aputure LS 60d", "LS 60d", 9014.0, 5600..5600, false, 0.045, 15..45, 54300.0, 1800.0, 0.28,
+        "Luce principale. La più potente, solo bianca da giorno. Davanti ha la lente: stringe o allarga il fascio. Nuda fa ombre nette; col softbox diventa morbida.", key = true),
+    P60X("amaran P60x", "P60x", 5070.0, 3200..6500, false, 0.12, 45..45, boxed = 1023.0, boxSize = 0.2,
         about = "Luce principale. Un pannello, dal bianco caldo al freddo. Col softbox è già una bella luce per il viso.", key = true),
-    ALMC("Aputure AL-MC", "AL-MC", 100.0, 3200..6500, true, 0.04,
+    ALMC("Aputure AL-MC", "AL-MC", 100.0, 3200..6500, true, 0.04, 120..120,
         about = "Luce d'effetto, piccola e a colori. È troppo debole per fare la principale: va bene vicina, dietro il soggetto o per colorare lo sfondo."),
-    PT1C("amaran PT1c", "PT1c", 95.0, 2700..10000, true, 0.13,
+    PT1C("amaran PT1c", "PT1c", 95.0, 2700..10000, true, 0.13, 120..120,
         about = "Luce d'effetto, un tubo di 30 cm a colori. È troppo debole per fare la principale: tienila vicina, per il bordo dei capelli o per un tocco di colore.");
 
-    fun luxFor(spotted: Boolean, box: Boolean) = if (box && boxed != null) boxed else if (spotted && spot != null) spot else lux
+    /** La lente si può regolare: c'è un fascio stretto e uno largo. */
+    val lens get() = spot != null
+
+    /**
+     * I lux a un metro, al centro del fascio, al 100%. Con la lente, fra il largo ([lux]) e lo stretto ([spot]) la luce
+     * cresce man mano che il fascio si stringe.
+     */
+    fun luxFor(angle: Int, box: Boolean): Double = when {
+        box && boxed != null -> boxed
+        spot == null -> lux
+        else -> spot * (angle.coerceIn(beam).toDouble() / beam.first).pow(-ln(spot / lux) / ln(beam.last.toDouble() / beam.first))
+    }
 }
 
 /**
  * Una lampada messa sul set. [az]: da che parte sta (gradi: 0 dalla parte della camera, 90 a destra di chi guarda, 180
  * dietro il soggetto); [dist] e [up]: quanto è lontana in piano e quanto più su (o giù) del soggetto, in metri; [power] in
- * percento; [hue] il colore (gradi), o null se fa luce bianca ([kelvin]); [wall]: punta lo sfondo, non il soggetto.
+ * percento; [beam] il fascio scelto con la lente (gradi); [hue] il colore (gradi), o null se fa luce bianca ([kelvin]); [wall]: punta lo sfondo, non il soggetto.
  */
 data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, val dist: Double = 1.2, val up: Double = 0.4, val power: Int = 100,
-                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val spot: Boolean = false, val wall: Boolean = false) {
+                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false) {
     val x get() = sin(Math.toRadians(az)) * dist
     /** Verso lo sfondo; meno di zero dalla parte della camera. */
     val y get() = -cos(Math.toRadians(az)) * dist
     val far get() = hypot(dist, up)
     val el get() = Math.toDegrees(atan2(up, dist))
     /** I lux a un metro, con la potenza scelta. */
-    val strength get() = lamp.luxFor(spot, box) * power / 100
+    val strength get() = lamp.luxFor(beam, box) * power / 100
     /** I lux che arrivano sul soggetto. */
     val lux get() = if (!on || wall) 0.0 else strength / (far * far)
     /** Mezzo angolo di quello che fa luce visto dal soggetto (gradi): piccolo vuol dire ombre nette. */
@@ -70,7 +83,7 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     }
 
     fun text() = listOf(lamp.name, on, az.roundToInt(), "%.2f".format(java.util.Locale.ROOT, dist), "%.2f".format(java.util.Locale.ROOT, up), power, kelvin,
-        hue ?: -1, box, spot, wall).joinToString(",")
+        hue ?: -1, box, beam, wall).joinToString(",")
 
     companion object {
         const val MIN = 0.35
@@ -81,7 +94,8 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
             val lamp = Lamp.valueOf(p[0])
             Placed(lamp, p[1].toBoolean(), p[2].toDouble(), p[3].toDouble().coerceIn(MIN, MAX), p[4].toDouble().coerceIn(-1.0, 1.5), p[5].toInt().coerceIn(1, 100),
                 p[6].toInt().coerceIn(lamp.kelvin), p[7].toInt().takeIf { it >= 0 && lamp.colors }, p[8].toBoolean() && lamp.boxed != null,
-                p[9].toBoolean() && lamp.spot != null, p[10].toBoolean())
+                // prima della lente qui c'era solo «stretta sì o no»
+                if (p[9] == "true") lamp.beam.first else (p[9].toIntOrNull() ?: lamp.beam.last).coerceIn(lamp.beam), p[10].toBoolean())
         }.getOrNull()
     }
 }
@@ -103,25 +117,18 @@ object Stage {
     const val WALL = 1.8
     /** Il bianco dei pixel vale tante volte un foglio bianco davanti alla lampada. */
     const val FULL = 1.6
-    /** Le luci sullo sfondo: a un metro da lui, ogni tanti metri di lato. */
-    const val WALL_STEP = 0.6
-    const val WALL_COUNT = 5
+    /** Quanta luce rimanda il grigio dello sfondo (tools/luci/stage.py). */
+    const val WALL_GREY = 0.30
 
-    enum class Subject(val folder: String, val label: String, val the: String, val back: Double, val wide: Double) {
-        PERSON("persona", "Persona", "del viso", 2.2, 0.68), THING("oggetto", "Oggetto", "dell'oggetto", 1.6, 0.47)
+    /** [back] e [lift]: quanto è indietro e più in alto la camera; [wide]: quanto inquadra di lato dove sta il soggetto. */
+    enum class Subject(val folder: String, val label: String, val the: String, val back: Double, val wide: Double, val lift: Double) {
+        PERSON("persona", "Persona", "del viso", 2.2, 0.68, 0.0), THING("oggetto", "Oggetto", "dell'oggetto", 1.6, 0.47, 0.22)
     }
 
-    /** Le immagini di una lampada e quanto conta ognuna; la somma fa 1. */
+    /** Le immagini di una lampada puntata sul soggetto e quanto conta ognuna; la somma fa 1. */
     fun mix(light: Placed): Map<String, Double> {
         val out = LinkedHashMap<String, Double>()
         fun add(name: String, k: Double) { if (k > 1e-4) out[name] = (out[name] ?: 0.0) + k }
-        if (light.wall) {
-            val at = (light.x / WALL_STEP + WALL_COUNT / 2).coerceIn(0.0, WALL_COUNT - 1.0)
-            val i = floor(at).toInt()
-            add("s$i", 1 - (at - i))
-            if (i + 1 < WALL_COUNT) add("s${i + 1}", at - i)
-            return out
-        }
         val s = light.spread
         val points = if (s < 4) listOf(0.0 to 0.0) else listOf(0.0 to 0.0) +
             (0 until 6).map { val a = Math.PI * it / 3; s * 0.5 * cos(a) to s * 0.5 * sin(a) } +
@@ -144,10 +151,50 @@ object Stage {
     }
 
     /** Di quanto moltiplicare le immagini di [light]: 1 = un lux sul soggetto. */
-    fun scale(light: Placed): Double = when {
-        !light.on -> 0.0
-        light.wall -> max(0.3, WALL - light.y).let { light.strength / (it * it) / (DIST * DIST) }
-        else -> light.lux
+    fun scale(light: Placed): Double = if (light.on) light.lux else 0.0
+
+    /** Quanto è forte un fascio largo [beam] gradi a [off] gradi dal suo centro: una gaussiana, a metà sul bordo del fascio. */
+    fun falloff(off: Double, beam: Int): Double = 2.0.pow(-(off / (beam / 2.0)).pow(2))
+
+    /**
+     * Il punto dello sfondo che si vede al pixel ([px], [py]) dell'immagine: di lato e in alto rispetto al soggetto, in metri.
+     */
+    fun onWall(subject: Subject, px: Int, py: Int): Pair<Double, Double> {
+        val n = hypot(subject.back, subject.lift)
+        val focal = W * subject.back / subject.wide
+        val u = (px + 0.5 - W / 2.0) / focal
+        val v = (H / 2.0 - py - 0.5) / focal
+        val dy = subject.back / n + v * subject.lift / n
+        val dz = -subject.lift / n + v * subject.back / n
+        val t = (WALL + subject.back) / dy
+        return t * u to subject.lift + t * dz
+    }
+
+    /**
+     * La luce (lux) che la lampada dello sfondo fa nel punto ([x], [z]) del muro. È puntata sullo sfondo proprio dietro il
+     * soggetto: al centro è più forte e verso i bordi si smorza, tanto più in fretta quanto più il fascio è stretto.
+     */
+    fun wallLux(light: Placed, x: Double, z: Double): Double {
+        val ahead = WALL - light.y
+        val vx = x - light.x
+        val vz = z - light.up
+        val r = max(0.2, sqrt(vx * vx + ahead * ahead + vz * vz))
+        val aim = sqrt(light.x * light.x + ahead * ahead + light.up * light.up)
+        val cos = ((vx * -light.x + ahead * ahead + vz * -light.up) / (r * aim)).coerceIn(-1.0, 1.0)
+        return light.strength * falloff(Math.toDegrees(acos(cos)), light.beam) * (ahead / r) / (r * r)
+    }
+
+    /**
+     * Con la lente, una lampada puntata sul soggetto fa anche sullo sfondo un alone: quanta della sua luce arriva nel punto
+     * ([x], [z]) del muro rispetto al centro del fascio, che passa per il soggetto. Senza lente, o col softbox, 1.
+     */
+    fun halo(light: Placed, x: Double, z: Double): Double {
+        if (!light.lamp.lens || light.box || light.wall) return 1.0
+        val vx = x - light.x
+        val vy = WALL - light.y
+        val vz = z - light.up
+        val cos = (-(vx * light.x + vy * light.y + vz * light.up) / (sqrt(vx * vx + vy * vy + vz * vz) * light.far)).coerceIn(-1.0, 1.0)
+        return falloff(Math.toDegrees(acos(cos)), light.beam)
     }
 
     /**
@@ -254,7 +301,7 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
         return copy(lights = lights.map { l ->
             when {
                 l.lamp == lamp && l.on && l.wall -> l
-                l.lamp == lamp -> l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false, spot = false)
+                l.lamp == lamp -> l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false)
                 l.wall -> l.copy(on = false, wall = false)
                 else -> l
             }

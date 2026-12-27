@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-3", "27 dicembre 2026", "Luci: la lente della LS 60d e l'alone sullo sfondo", listOf(
+            "La LS 60d ha la lente: con «Lente (fascio)» la regoli da 15° (concentrata e fortissima) a 45° (larga), coi lux dichiarati da Aputure.",
+            "La lampada dello sfondo ora fa un alone dietro il soggetto: più luminoso al centro, poi si smorza verso i bordi.",
+            "Anche puntata sul soggetto, la LS 60d stretta lascia sullo sfondo un centro chiaro e i bordi più scuri (col softbox no)."
+        )),
         Entry("2026-12-27-2", "27 dicembre 2026", "Luci: potenze vere sullo sfondo, principali ed effetti", listOf(
             "La lampada dello sfondo ora si vede con la sua potenza vera: l'immagine non si schiarisce più da sola per farla sembrare forte. Scegliendola, la potenza resta quella che aveva.",
             "LS 60d e P60x sono le luci principali; AL-MC e PT1c sono d'effetto, troppo deboli per fare la principale.",

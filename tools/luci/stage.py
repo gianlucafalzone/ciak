@@ -164,19 +164,16 @@ def lit(name, at, to):
     px = shoot()
     px[:, :3] = np.sqrt(np.clip(px[:, :3] / FULL, 0, 1))
     px[:, 3] = 1
-    save(name, px, 98 if name[0] == "s" else 82)  # sullo sfondo liscio la compressione si vedrebbe
+    save(name, px, 82)
     print("FATTA", name, flush=True)
 
 
-jobs = [(a, e) for e, step in RINGS.items() for a in range(0, 360, step)] + [(0, 90)] + [("s", i) for i in range(5)] + [("m", 0)]
+jobs = [(a, e) for e, step in RINGS.items() for a in range(0, 360, step)] + [(0, 90), ("m", 0)]
 if "ONLY" in os.environ:
     jobs = [tuple(int(v) if v.lstrip("-").isdigit() else v for v in j.split(":")) for j in os.environ["ONLY"].split(",")]
 part, parts = [int(v) for v in os.environ.get("PART", "0/1").split("/")]
 for a, e in jobs[part::parts]:
-    if a == "s":        # puntata sullo sfondo, da dietro il soggetto: da sinistra a destra della camera
-        x = (e - 2) * 0.6
-        lit("s%d" % e, Vector((x, WALL - 1.0, center.z - 0.25)), Vector((x, WALL, center.z)))
-    elif a == "m":      # dov'è lo sfondo: bianco; il soggetto nero
+    if a == "m":      # dov'è lo sfondo: bianco; il soggetto nero
         wall.hide_render = True
         r.film_transparent = True
         px = shoot()
