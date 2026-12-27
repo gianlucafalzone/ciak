@@ -939,6 +939,14 @@ class LogicTest {
         assertEquals(Lamp.PT1C, other.background)
         assertFalse(other.lights.first { it.lamp == Lamp.LS60D }.on)
         assertNull(other.withBackground(null).background)
+        // lo sfondo prende la potenza che la lampada aveva, e l'esposizione non la compensa
+        for (l in LightSet.START.lights) assertEquals(l.power, LightSet.START.withBackground(l.lamp).lights.first { it.lamp == l.lamp }.power)
+        assertEquals(LightMath.FLOOR, LightMath.exposure(0.0, 0.0), 0.001)
+        assertEquals("1/50 · f/2.8 · ISO 320", LightMath.setting(LightMath.FLOOR))
+        assertEquals(900.0, LightMath.exposure(900.0, 300.0), 0.001)
+        // principali solo la 60d e la P60x; chi va sullo sfondo si dice che non serve più per il soggetto
+        assertEquals(listOf(Lamp.LS60D, Lamp.P60X), Lamp.entries.filter { it.key })
+        assertTrue(LightSet.START.withBackground(Lamp.LS60D).advice().any { "non la puoi usare per il soggetto" in it && "P60x" in it })
         assertNull(LightSet.parse("boh"))
         assertNull(LightSet.parse(null))
     }

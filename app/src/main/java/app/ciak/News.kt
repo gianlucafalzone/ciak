@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-2", "27 dicembre 2026", "Luci: potenze vere sullo sfondo, principali ed effetti", listOf(
+            "La lampada dello sfondo ora si vede con la sua potenza vera: l'immagine non si schiarisce più da sola per farla sembrare forte. Scegliendola, la potenza resta quella che aveva.",
+            "LS 60d e P60x sono le luci principali; AL-MC e PT1c sono d'effetto, troppo deboli per fare la principale.",
+            "La lampada messa sullo sfondo non si può usare per il soggetto: è scritto nel riquadro «Sfondo», con quelle che ti restano."
+        )),
         Entry("2026-12-27-1", "27 dicembre 2026", "Luci: lo sfondo, e il risultato sempre in vista", listOf(
             "In «Luci» c'è il riquadro «Sfondo»: scegli la lampada che lo illumina, poi regola la sua potenza.",
             "L'immagine resta ferma in alto mentre scorri: cambi la potenza di una lampada e vedi subito il risultato.",

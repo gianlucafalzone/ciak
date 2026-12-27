@@ -19,16 +19,16 @@ import kotlin.math.sqrt
  * più le ombre sono morbide). [spot]: con la luce stretta, se si può stringere. [boxed] e [boxSize]: col softbox.
  */
 enum class Lamp(val label: String, val short: String, val lux: Double, val kelvin: IntRange, val colors: Boolean, val size: Double,
-                val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String) {
+                val spot: Double? = null, val boxed: Double? = null, val boxSize: Double = 0.0, val about: String, val key: Boolean = false) {
     // il softbox della 60d non ha un dato di Aputure: si conta come quello della P60x, che lascia un quinto della luce
     LS60D("Aputure LS 60d", "LS 60d", 9014.0, 5600..5600, false, 0.045, 54300.0, 1800.0, 0.28,
-        "La più potente, solo luce bianca da giorno. Nuda fa ombre nette; col softbox diventa morbida."),
+        "Luce principale. La più potente, solo bianca da giorno. Nuda fa ombre nette; col softbox diventa morbida.", key = true),
     P60X("amaran P60x", "P60x", 5070.0, 3200..6500, false, 0.12, boxed = 1023.0, boxSize = 0.2,
-        about = "Un pannello, dal bianco caldo al freddo. Col softbox è già una bella luce per il viso."),
+        about = "Luce principale. Un pannello, dal bianco caldo al freddo. Col softbox è già una bella luce per il viso.", key = true),
     ALMC("Aputure AL-MC", "AL-MC", 100.0, 3200..6500, true, 0.04,
-        about = "Piccola e a colori. È debole: va bene vicina, dietro il soggetto o per colorare lo sfondo."),
+        about = "Luce d'effetto, piccola e a colori. È troppo debole per fare la principale: va bene vicina, dietro il soggetto o per colorare lo sfondo."),
     PT1C("amaran PT1c", "PT1c", 95.0, 2700..10000, true, 0.13,
-        about = "Un tubo di 30 cm, a colori. È debole: tienila vicina, per il bordo dei capelli o per un tocco di colore.");
+        about = "Luce d'effetto, un tubo di 30 cm a colori. È troppo debole per fare la principale: tienila vicina, per il bordo dei capelli o per un tocco di colore.");
 
     fun luxFor(spotted: Boolean, box: Boolean) = if (box && boxed != null) boxed else if (spotted && spot != null) spot else lux
 }
@@ -206,6 +206,15 @@ object LightMath {
         return doubleArrayOf(r, g, b).let { c -> DoubleArray(3) { (c[it].coerceIn(1.0, 255.0) / 255).pow(2.2) } }
     }
 
+    /** L'esposizione automatica non schiarisce oltre questa luce (ISO 320 a f/2.8 e 1/50): una lampada al minimo resta debole. */
+    const val FLOOR = 250 * 2.8 * 2.8 * 50 / 320
+
+    /**
+     * I lux per cui esporre: le parti chiare del soggetto ([high]) o, chi è in controluce, un terzo di tutta la luce che gli
+     * arriva ([total]). Lo sfondo non conta: la sua lampada si vede con la forza che ha.
+     */
+    fun exposure(high: Double, total: Double) = maxOf(high, total / 3, FLOOR)
+
     /** L'ISO che ci vuole a f/2.8 e 1/50 perché un foglio bianco con [lux] lux sia appena sotto il massimo. */
     fun iso(lux: Double) = 250 * 2.8 * 2.8 * 50 / lux
 
@@ -239,18 +248,13 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
 
     /**
      * Lo sfondo lo illumina [lamp] (o nessuna): si accende, va dietro il soggetto, di lato e fuori dall'inquadratura, con una
-     * potenza che fa lo sfondo circa uno stop sotto il soggetto. Quelle che lo illuminavano prima si spengono.
+     * potenza che aveva: non si abbassa da sola. Sul soggetto non la si può più usare. Quelle che lo illuminavano prima si spengono.
      */
     fun withBackground(lamp: Lamp?): LightSet {
-        val main = lights.filter { it.lamp != lamp }.maxOfOrNull { it.lux } ?: 0.0
         return copy(lights = lights.map { l ->
             when {
                 l.lamp == lamp && l.on && l.wall -> l
-                l.lamp == lamp -> {
-                    val put = l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false, spot = false, power = 100)
-                    val full = put.strength / (Stage.WALL - put.y).pow(2)
-                    put.copy(power = if (main <= 0) 30 else (main / 2 / full * 100).roundToInt().coerceIn(1, 100))
-                }
+                l.lamp == lamp -> l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false, spot = false)
                 l.wall -> l.copy(on = false, wall = false)
                 else -> l
             }
@@ -262,12 +266,19 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
         val out = ArrayList<String>()
         val on = lights.filter { it.lux > 0 }.sortedByDescending { it.lux }
         val walls = lights.filter { it.on && it.wall }
+        // chi è sullo sfondo non c'è per il soggetto: che sia chiaro, e cosa resta
+        val taken = walls.filter { it.lamp.key }.map { it.lamp.short }
+        if (taken.size == 1) out += "${taken[0]} è sullo sfondo: non la puoi usare per il soggetto. Come luce principale ti resta ${Lamp.entries.first { it.key && it.short != taken[0] }.short}."
+        else if (taken.size > 1) out += "${taken.joinToString(" e ")} sono sullo sfondo: per il soggetto restano solo le luci d'effetto, troppo deboli."
         if (on.isEmpty()) {
             out += if (walls.isEmpty()) "Le lampade sono tutte spente: accendine una."
                 else "È illuminato solo lo sfondo: il soggetto resta scuro, una sagoma."
             return out
         }
         val main = on.first()
+        if (!main.lamp.key) out += "${main.lamp.short} è una luce d'effetto, debole come principale: per il soggetto usa LS 60d o P60x."
+        if (main.lux < LightMath.FLOOR && on.all { abs(it.az) <= 115 })
+            out += "Il soggetto ha poca luce: l'immagine viene scura. Avvicina ${main.lamp.short} o alza la potenza."
         val second = on.getOrNull(1)
         if (second == null) out += "Una luce sola: ${main.lamp.short}, ${main.lux.roundToInt()} lux sul soggetto."
         else {
@@ -316,7 +327,7 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
                 Placed(L, az = 145.0, dist = 1.4, up = 0.7, power = 25), Placed(P, az = -35.0, dist = 1.4, up = 0.2, power = 25, box = true),
                 Placed(M, on = false, az = -140.0, dist = 0.8, up = 0.4), Placed(T, on = false, az = -140.0, dist = 0.8, up = 0.4))),
             Scheme("Sagoma", "Luce solo sullo sfondo: il soggetto è una sagoma nera.", listOf(
-                Placed(L, on = false, az = 45.0, dist = 1.3), Placed(P, az = 140.0, dist = 1.0, up = -0.2, power = 60, wall = true),
+                Placed(L, on = false, az = 45.0, dist = 1.3), Placed(P, az = 140.0, dist = 1.0, up = -0.2, power = 8, wall = true),
                 Placed(M, on = false, az = 120.0, dist = 0.8), Placed(T, on = false, az = -140.0, dist = 0.8, up = 0.3))),
             Scheme("Blu e arancio", "Luce calda sul viso e blu dietro: il contrasto di colore del cinema.", listOf(
                 Placed(L, on = false, az = 45.0, dist = 1.3), Placed(P, az = 45.0, dist = 1.3, up = 0.4, power = 60, kelvin = 3200, box = true),

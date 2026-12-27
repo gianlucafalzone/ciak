@@ -130,7 +130,7 @@ class LightsActivity : CiakActivity() {
     /** Quale lampada illumina lo sfondo. */
     private fun renderBack() {
         while (back.childCount > 1) back.removeViewAt(1)
-        back.addView(ui.text("Scegli la lampada che lo illumina, poi regola la sua potenza qui sotto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        back.addView(ui.text("La lampada che scegli illumina solo lo sfondo: non la puoi usare per il soggetto. La sua potenza è quella vera, regolala qui sotto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
         val none = "Nessuna"
         ui.tiles(back, listOf(none) + set.lights.map { it.lamp.short }, set.background?.short ?: none, set.lights.size + 1) { label ->
             val i = set.lights.indexOfFirst { it.lamp.short == label }
@@ -138,6 +138,9 @@ class LightsActivity : CiakActivity() {
             if (i >= 0) chosen = i
             all()
         }
+        val free = set.lights.filter { !it.wall }.map { it.lamp }
+        fun names(key: Boolean) = free.filter { it.key == key }.joinToString(" e ") { it.short }.ifEmpty { "nessuna" }
+        back.addView(ui.text("Per il soggetto restano. Principali: ${names(true)}. D'effetto: ${names(false)}.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 8))
     }
 
     private fun save() = store.prefs.edit().putString(SET, set.text()).putInt(CHOSEN, chosen).apply()
@@ -191,7 +194,7 @@ class LightsActivity : CiakActivity() {
     private fun renderLamps() {
         renderBack()
         lamps.removeAllViews()
-        fun name(i: Int) = set.lights[i].let { it.lamp.short + "\n" + if (it.on) "${it.power}%" else "spenta" }
+        fun name(i: Int) = set.lights[i].let { it.lamp.short + "\n" + if (!it.on) "spenta" else if (it.wall) "sfondo ${it.power}%" else "${it.power}%" }
         ui.tiles(lamps, set.lights.indices.map(::name), name(chosen), set.lights.size, lines = 2) { label ->
             choose(set.lights.indices.first { name(it) == label })
         }
@@ -230,6 +233,7 @@ class LightsActivity : CiakActivity() {
             light().copy(kelvin = it * 100)
         }
         pick("Dove punta", listOf("Soggetto", "Sfondo"), if (light.wall) "Sfondo" else "Soggetto") { light().copy(wall = it == "Sfondo") }
+        if (light.wall) panel.addView(ui.text("Usata per lo sfondo: il soggetto non lo illumina.", 13f, ui.color(R.color.accent_text)), ui.lp(top = 6))
     }
 
     private fun light() = set.lights[chosen]
@@ -452,17 +456,17 @@ object Lit {
             }
             mask = set.subject to m
         }
-        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val behind: Float)
+        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val behind: Float, val wall: Boolean)
         val parts = set.lights.filter { it.on }.map { l ->
             val layer = layers.getOrPut(l.lamp) { Layer() }
             fill(context, set.subject, layer, Stage.mix(l))
             val c = LightMath.color(l, set.white)
             val k = Stage.scale(l)
-            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), Stage.behind(l).toFloat() - 1)
+            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), Stage.behind(l).toFloat() - 1, l.wall)
         }
         val out = FloatArray(N * 3)
-        rows { from, to ->
-            for (p in parts) for (i in from until to) {
+        fun sum(wall: Boolean) = rows { from, to ->
+            for (p in parts) if (p.wall == wall) for (i in from until to) {
                 val o = i * 3
                 val k = 1 + p.behind * back[i]
                 out[o] += p.sum[o] * p.r * k
@@ -470,7 +474,10 @@ object Lit {
                 out[o + 2] += p.sum[o + 2] * p.b * k
             }
         }
+        // l'esposizione si misura senza le lampade dello sfondo: la loro potenza non viene compensata
+        sum(false)
         val lux = set.locked ?: expose(out, back, set)
+        sum(true)
         val gain = (TONES / TOP / lux).toFloat()
         val px = IntArray(N)
         rows { from, to ->
@@ -485,22 +492,14 @@ object Lit {
         return Bitmap.createBitmap(px, Stage.W, Stage.H, Bitmap.Config.ARGB_8888) to lux
     }
 
-    /** L'esposizione automatica: le parti chiare del soggetto appena sotto il bianco, ma senza schiarire a forza una sagoma. */
+    /** L'esposizione automatica: le parti chiare del soggetto appena sotto il bianco, con un limite ([LightMath.exposure]). */
     private fun expose(out: FloatArray, back: FloatArray, set: LightSet): Double {
         val on = FloatArray(N / 11 + 1)
-        val behind = FloatArray(N / 11 + 1)
         var n = 0
-        var m = 0
-        for (i in 0 until N step 11) {
-            val v = max(0.2126f * out[i * 3] + 0.7152f * out[i * 3 + 1] + 0.0722f * out[i * 3 + 2], max(out[i * 3], out[i * 3 + 2]) * 0.5f)
-            if (back[i] < 0.5f) on[n++] = v else behind[m++] = v
-        }
-        fun high(a: FloatArray, size: Int) = if (size == 0) 0f else { a.sort(0, size); a[(size * 0.96).toInt()] }
-        val subject = high(on, n) / 0.75
-        val wall = high(behind, m) / 0.6
-        // quanta luce arriva in tutto: chi è solo in controluce resta scuro
-        val all = set.lights.sumOf { it.lux } / 3
-        return maxOf(subject.toDouble(), wall * 0.6, all, 0.05)
+        for (i in 0 until N step 11) if (back[i] < 0.5f)
+            on[n++] = max(0.2126f * out[i * 3] + 0.7152f * out[i * 3 + 1] + 0.0722f * out[i * 3 + 2], max(out[i * 3], out[i * 3 + 2]) * 0.5f)
+        val high = if (n == 0) 0f else { on.sort(0, n); on[(n * 0.96).toInt()] }
+        return LightMath.exposure(high / 0.75, set.lights.sumOf { it.lux })
     }
 }
 
