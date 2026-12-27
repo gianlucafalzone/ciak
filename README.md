@@ -42,7 +42,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   cosa non ha preso. Si salvano dalle impostazioni di adesso, scegliendo quali; c'è già quello di esempio (PP8,
   XAVC S 4K, 25p, registrazione più alta, 1/50, ISO 800).
 - **Luci** (`Lights`, `LightsActivity`): una persona o un oggetto al centro e le quattro lampade attorno (Aputure LS 60d, AL-MC,
-  amaran P60x e PT1c, coi lux dichiarati da chi le fa), da trascinare in pianta; sopra si vede come viene l'immagine. Le
+  amaran P60x e PT1c, coi lux dichiarati da chi le fa), da trascinare in pianta; sopra si vede come viene l'immagine, che resta ferma mentre il resto scorre. Nel riquadro «Sfondo» si sceglie la lampada che lo illumina (`LightSet.withBackground`). Le
   immagini sono fatte prima in Blender, una per direzione della lampada (`assets/luci`, `tools/luci/stage.py`): `Stage.mix` sceglie
   quali servono e `Lit` le somma in luce vera, ognuna con forza e colore della sua lampada. Una luce grande (softbox) è la
   somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`).

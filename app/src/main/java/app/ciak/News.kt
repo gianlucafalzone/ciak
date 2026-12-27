@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-1", "27 dicembre 2026", "Luci: lo sfondo, e il risultato sempre in vista", listOf(
+            "In «Luci» c'è il riquadro «Sfondo»: scegli la lampada che lo illumina, poi regola la sua potenza.",
+            "L'immagine resta ferma in alto mentre scorri: cambi la potenza di una lampada e vedi subito il risultato.",
+            "In cima non c'è più il titolo: accanto alla freccia ci sono i pulsanti «Persona» e «Oggetto»."
+        )),
         Entry("2026-12-26-12", "26 dicembre 2026", "Decidi tu ogni quanto Claude controlla le idee", listOf(
             "In «Idee e richieste» c'è «Controlli automatici»: scegli ogni 30 minuti o ogni ora, dalle 8 alle 22.",
             "Se non ti serve, mettili in pausa per 6 ore o fino a domattina; poi riprendono da soli."

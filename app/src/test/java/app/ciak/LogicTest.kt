@@ -925,6 +925,20 @@ class LogicTest {
                 assertTrue(s.name, l.y < Stage.WALL)
             }
         }
+        // la lampada dello sfondo: una sola, accesa, fuori dall'inquadratura; quella di prima si spegne
+        assertNull(LightSet.START.background)
+        for (lamp in Lamp.entries) {
+            val set = LightSet.START.withBackground(lamp)
+            val put = set.lights.first { it.lamp == lamp }
+            assertEquals(lamp, set.background)
+            assertEquals(1, set.lights.count { it.on && it.wall })
+            for (s in Stage.Subject.entries) assertFalse("$lamp", Stage.inFrame(put, s))
+            assertTrue("$lamp", put.y < Stage.WALL && put.power in 1..100)
+        }
+        val other = LightSet.START.withBackground(Lamp.LS60D).withBackground(Lamp.PT1C)
+        assertEquals(Lamp.PT1C, other.background)
+        assertFalse(other.lights.first { it.lamp == Lamp.LS60D }.on)
+        assertNull(other.withBackground(null).background)
         assertNull(LightSet.parse("boh"))
         assertNull(LightSet.parse(null))
     }

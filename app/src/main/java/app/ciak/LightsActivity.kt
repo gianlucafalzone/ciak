@@ -33,7 +33,8 @@ import kotlin.math.sin
 
 /**
  * Luci: un soggetto al centro e le quattro lampade attorno, da trascinare col dito; sopra si vede come viene
- * l'immagine. Per ogni lampada: accesa o spenta, potenza, altezza, bianco o colore, softbox. In fondo gli schemi pronti.
+ * l'immagine, che resta ferma mentre il resto scorre. Si sceglie la lampada dello sfondo e per ogni lampada: accesa o
+ * spenta, potenza, altezza, bianco o colore, softbox. In fondo gli schemi pronti.
  */
 class LightsActivity : CiakActivity() {
 
@@ -58,6 +59,7 @@ class LightsActivity : CiakActivity() {
     private lateinit var advice: LinearLayout
     private lateinit var sony: LinearLayout
     private lateinit var subjects: LinearLayout
+    private lateinit var back: LinearLayout
     private var facts: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,14 +68,16 @@ class LightsActivity : CiakActivity() {
         store = Store.get(this)
         set = LightSet.parse(store.prefs.getString(SET, null)) ?: LightSet.START
         chosen = store.prefs.getInt(CHOSEN, 0).coerceIn(0, set.lights.size - 1)
-        val body = ui.page("Luci", "Le tue 4 lampade attorno al soggetto").body
-        body.clipToPadding = false
-
-        picture = LitView(this)
-        body.addView(picture, ui.lp().apply { leftMargin = -ui.dp(16); rightMargin = -ui.dp(16) })
-
+        // in cima, accanto alla freccia, solo Persona e Oggetto: niente titolo, così l'immagine sta subito sotto
         subjects = ui.column()
-        body.addView(subjects, ui.lp(top = 10, bottom = 10))
+        val page = ui.page("", "", trail = subjects, wideTrail = true)
+        page.title?.visibility = View.GONE
+        page.subtitle?.visibility = View.GONE
+        val body = page.body
+        picture = LitView(this)
+        pin(page)
+
+        back = ui.card(body, "Sfondo")
 
         plan = LampPlan(this).apply {
             onPick = { choose(it) }
@@ -106,6 +110,34 @@ class LightsActivity : CiakActivity() {
         body.addView(ui.text("Le misure sono quelle dichiarate da Aputure e amaran. Il softbox della LS 60d è una stima, perché dipende da quale usi. " +
             "Le pareti chiare di una stanza vera schiariscono un po' le ombre.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 4))
         all()
+    }
+
+    /** L'intestazione e l'immagine restano ferme in cima e sotto scorre il resto: si cambia una luce e si vede subito. */
+    private fun pin(page: Ui.Page) {
+        val inner = page.body.parent as LinearLayout
+        val scroll = inner.parent as android.widget.ScrollView
+        inner.removeView(page.header)
+        inner.background = null
+        (scroll.parent as android.view.ViewGroup).removeView(scroll)
+        val screen = ui.column()
+        screen.setBackgroundColor(ui.color(R.color.bg))
+        screen.addView(page.header, ui.lp())
+        screen.addView(picture, ui.lp())
+        screen.addView(scroll, ui.lp(height = 0, weight = 1f))
+        setContentView(screen)
+    }
+
+    /** Quale lampada illumina lo sfondo. */
+    private fun renderBack() {
+        while (back.childCount > 1) back.removeViewAt(1)
+        back.addView(ui.text("Scegli la lampada che lo illumina, poi regola la sua potenza qui sotto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        val none = "Nessuna"
+        ui.tiles(back, listOf(none) + set.lights.map { it.lamp.short }, set.background?.short ?: none, set.lights.size + 1) { label ->
+            val i = set.lights.indexOfFirst { it.lamp.short == label }
+            set = set.withBackground(set.lights.getOrNull(i)?.lamp)
+            if (i >= 0) chosen = i
+            all()
+        }
     }
 
     private fun save() = store.prefs.edit().putString(SET, set.text()).putInt(CHOSEN, chosen).apply()
@@ -157,6 +189,7 @@ class LightsActivity : CiakActivity() {
     }
 
     private fun renderLamps() {
+        renderBack()
         lamps.removeAllViews()
         fun name(i: Int) = set.lights[i].let { it.lamp.short + "\n" + if (it.on) "${it.power}%" else "spenta" }
         ui.tiles(lamps, set.lights.indices.map(::name), name(chosen), set.lights.size, lines = 2) { label ->
@@ -306,7 +339,8 @@ class LitView(context: Context) : View(context) {
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        setMeasuredDimension(w, min(w * Stage.H / Stage.W, (resources.displayMetrics.heightPixels * 0.85f).toInt()))
+        // al massimo il 42% dello schermo: sotto deve restare posto per i comandi, anche col telefono sdraiato
+        setMeasuredDimension(w, min(w * Stage.H / Stage.W, (resources.displayMetrics.heightPixels * 0.42f).toInt()))
     }
 
     /** Rifà l'immagine a parte; se intanto il set cambia ancora, alla fine fa solo l'ultimo. */

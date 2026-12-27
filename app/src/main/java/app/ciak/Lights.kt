@@ -234,6 +234,29 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
 
     fun text() = listOf(subject.name, white, locked ?: "auto").joinToString(",") + ";" + lights.joinToString(";") { it.text() }
 
+    /** La lampada che illumina lo sfondo (la più forte, se sono di più), o null. */
+    val background get() = lights.filter { it.on && it.wall }.maxByOrNull { it.strength }?.lamp
+
+    /**
+     * Lo sfondo lo illumina [lamp] (o nessuna): si accende, va dietro il soggetto, di lato e fuori dall'inquadratura, con una
+     * potenza che fa lo sfondo circa uno stop sotto il soggetto. Quelle che lo illuminavano prima si spengono.
+     */
+    fun withBackground(lamp: Lamp?): LightSet {
+        val main = lights.filter { it.lamp != lamp }.maxOfOrNull { it.lux } ?: 0.0
+        return copy(lights = lights.map { l ->
+            when {
+                l.lamp == lamp && l.on && l.wall -> l
+                l.lamp == lamp -> {
+                    val put = l.copy(on = true, wall = true, az = 140.0, dist = 1.0, up = -0.2, box = false, spot = false, power = 100)
+                    val full = put.strength / (Stage.WALL - put.y).pow(2)
+                    put.copy(power = if (main <= 0) 30 else (main / 2 / full * 100).roundToInt().coerceIn(1, 100))
+                }
+                l.wall -> l.copy(on = false, wall = false)
+                else -> l
+            }
+        })
+    }
+
     /** Cosa si vede e cosa conviene cambiare, in parole semplici. */
     fun advice(): List<String> {
         val out = ArrayList<String>()
