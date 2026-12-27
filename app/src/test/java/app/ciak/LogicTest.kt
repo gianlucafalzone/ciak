@@ -1672,4 +1672,14 @@ class LogicTest {
         assertEquals(7, Idea.list(Idea.json(listOf(Idea("1", "x", 1, 2, 7))))[0].issue)
         assertEquals(0, Idea.list("""[{"id":"1","testo":"x","scritta":1,"mandata":2}]""")[0].issue)
     }
+
+    @Test
+    fun manOrWomanIsTheSameChoiceInLightsAndMoves() {
+        val set = LightSet.START
+        assertEquals(Stage.Subject.WOMAN, set.follow(People.Model.WOMAN).subject)
+        assertEquals(Stage.Subject.PERSON, set.follow(People.Model.WOMAN).follow(People.Model.MAN).subject)
+        assertEquals(set.lights, set.follow(People.Model.WOMAN).lights)
+        // chi prova un oggetto resta sull'oggetto
+        assertEquals(Stage.Subject.THING, set.copy(subject = Stage.Subject.THING).follow(People.Model.WOMAN).subject)
+    }
 }

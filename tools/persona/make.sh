@@ -23,6 +23,12 @@ if [ ! -f "$B" ]; then
 fi
 cp "$HERE"/*.py .
 W="$(cygpath -w "$PWD")"
+# la pelle della donna più calda e gli occhi castano scuro (una volta sola: ritocca le immagini scaricate)
+D=blender-4.2.23-windows-x64/portable/extensions/.user/user_default/mpfb/data
+if [ ! -f pelle.fatta ]; then
+  $B -b --factory-startup -P pelle.py -- "$(cygpath -w "$(find $D/skins/young_caucasian_female -name '*diffuse*' | head -1)")" "$(cygpath -w "$(find $D/eyes -name '*brown*.png' | head -1)")"
+  touch pelle.fatta
+fi
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2

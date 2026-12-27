@@ -350,6 +350,9 @@ object LightMath {
 /** Il set: le quattro lampade, il soggetto, il bianco della camera e l'esposizione bloccata (o null: automatica). */
 data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage.Subject.PERSON, val white: Int = 5600, val locked: Double? = null) {
 
+    /** «Uomo» o «Donna» scelti nei movimenti valgono anche qui; chi sta provando un oggetto resta sull'oggetto. */
+    fun follow(model: People.Model) = if (subject == Stage.Subject.THING) this else copy(subject = if (model == People.Model.WOMAN) Stage.Subject.WOMAN else Stage.Subject.PERSON)
+
     fun text() = listOf(subject.name, white, locked ?: "auto").joinToString(",") + ";" + lights.joinToString(";") { it.text() }
 
     /** La lampada che illumina lo sfondo (la più forte, se sono di più), o null. */

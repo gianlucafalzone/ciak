@@ -67,6 +67,7 @@ class LightsActivity : CiakActivity() {
         ui = Ui(this)
         store = Store.get(this)
         set = LightSet.parse(store.prefs.getString(SET, null)) ?: LightSet.START
+        if (MovePrefs.hasModel(store)) set = set.follow(MovePrefs.model(store))
         chosen = store.prefs.getInt(CHOSEN, 0).coerceIn(0, set.lights.size - 1)
         // in cima, accanto alla freccia, solo Uomo, Donna e Oggetto: niente titolo, così l'immagine sta subito sotto
         subjects = ui.column()
@@ -187,6 +188,8 @@ class LightsActivity : CiakActivity() {
         subjects.removeAllViews()
         ui.tiles(subjects, Stage.Subject.entries.map { it.label }, set.subject.label, Stage.Subject.entries.size) { label ->
             set = set.copy(subject = Stage.Subject.entries.first { it.label == label })
+            // la scelta fra uomo e donna vale anche per i disegni dei movimenti
+            if (set.subject != Stage.Subject.THING) MovePrefs.setModel(store, if (set.subject == Stage.Subject.WOMAN) People.Model.WOMAN else People.Model.MAN)
             all()
         }
     }

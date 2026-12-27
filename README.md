@@ -205,7 +205,9 @@ cambia un movimento con una persona, il test `peopleImages` dice che mancano imm
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
 hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna coi capelli
 lunghi (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): la donna ha gli occhi alla stessa altezza e le
-stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (le sue immagini in «Luci» sono in `assets/luci/donna`). Nel cloud,
+stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (le sue immagini in «Luci» sono in `assets/luci/donna`). La scelta vale
+anche in «Luci» e viceversa. I suoi capelli sono veri, filo per filo (`tools/persona/hair.py`), e il viso è ritoccato
+(`face.py`, `pelle.py`). Nel cloud,
 dove Blender non si scarica, le si rifà con `tools/persona/linux`. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende

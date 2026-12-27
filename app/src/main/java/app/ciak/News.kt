@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-8", "27 dicembre 2026", "La donna è più vera, coi capelli filo per filo", listOf(
+            "I capelli lunghi ora sono fatti filo per filo, a ciocche, e prendono la luce come quelli veri: si vede bene in «Luci» col controluce.",
+            "Anche il viso è più naturale: lineamenti più femminili, pelle più calda e occhi castani. Vale per tutti i disegni dei movimenti e per «Luci».",
+            "«Uomo» o «Donna» si sceglie una volta: quello che scegli in «Luci» vale anche nei movimenti, e viceversa."
+        )),
         Entry("2026-12-27-7", "27 dicembre 2026", "Luci: lo spot sullo sfondo, ancora più spot", listOf(
             "Per la lampada che illumina lo sfondo c'è il cursore «Spot sullo sfondo»: stringe l'alone dietro il soggetto e fuori scurisce in fretta.",
             "Fa come un cono davanti alla lampada: toglie la luce ai lati, il centro resta della sua potenza vera. Se il centro viene tutto bianco, abbassa la potenza."

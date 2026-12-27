@@ -79,6 +79,8 @@ object MovePrefs {
     fun model(store: Store) = store.prefs.getString(MODEL, null).let { s -> People.Model.entries.firstOrNull { it.name == s } } ?: People.Model.MAN
     fun setModel(store: Store, model: People.Model) = store.prefs.edit().putString(MODEL, model.name).apply()
     private const val MODEL = "movimentiModello"
+    /** Se fra uomo e donna si è già scelto. */
+    fun hasModel(store: Store) = store.prefs.contains(MODEL)
 
     /** Cosa si vuole riprendere, per filtrare l'elenco; null: tutto. */
     fun subject(store: Store) = store.prefs.getString(SUBJECT, null)?.let { s -> Subject.entries.firstOrNull { it.name == s } }
