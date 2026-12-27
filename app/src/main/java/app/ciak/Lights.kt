@@ -49,10 +49,10 @@ enum class Lamp(val label: String, val short: String, val lux: Double, val kelvi
 /**
  * Una lampada messa sul set. [az]: da che parte sta (gradi: 0 dalla parte della camera, 90 a destra di chi guarda, 180
  * dietro il soggetto); [dist] e [up]: quanto è lontana in piano e quanto più su (o giù) del soggetto, in metri; [power] in
- * percento; [beam] il fascio scelto con la lente (gradi); [hue] il colore (gradi), o null se fa luce bianca ([kelvin]); [wall]: punta lo sfondo, non il soggetto.
+ * percento; [beam] il fascio scelto con la lente (gradi); [hue] il colore (gradi), o null se fa luce bianca ([kelvin]), [sat] quanto è pieno (percento); [wall]: punta lo sfondo, non il soggetto.
  */
 data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, val dist: Double = 1.2, val up: Double = 0.4, val power: Int = 100,
-                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false) {
+                 val kelvin: Int = 5600, val hue: Int? = null, val box: Boolean = false, val beam: Int = lamp.beam.last, val wall: Boolean = false, val sat: Int = 100) {
     val x get() = sin(Math.toRadians(az)) * dist
     /** Verso lo sfondo; meno di zero dalla parte della camera. */
     val y get() = -cos(Math.toRadians(az)) * dist
@@ -83,7 +83,7 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     }
 
     fun text() = listOf(lamp.name, on, az.roundToInt(), "%.2f".format(java.util.Locale.ROOT, dist), "%.2f".format(java.util.Locale.ROOT, up), power, kelvin,
-        hue ?: -1, box, beam, wall).joinToString(",")
+        hue ?: -1, box, beam, wall, sat).joinToString(",")
 
     companion object {
         const val MIN = 0.35
@@ -95,7 +95,9 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
             Placed(lamp, p[1].toBoolean(), p[2].toDouble(), p[3].toDouble().coerceIn(MIN, MAX), p[4].toDouble().coerceIn(-1.0, 1.5), p[5].toInt().coerceIn(1, 100),
                 p[6].toInt().coerceIn(lamp.kelvin), p[7].toInt().takeIf { it >= 0 && lamp.colors }, p[8].toBoolean() && lamp.boxed != null,
                 // prima della lente qui c'era solo «stretta sì o no»
-                if (p[9] == "true") lamp.beam.first else (p[9].toIntOrNull() ?: lamp.beam.last).coerceIn(lamp.beam), p[10].toBoolean())
+                if (p[9] == "true") lamp.beam.first else (p[9].toIntOrNull() ?: lamp.beam.last).coerceIn(lamp.beam), p[10].toBoolean(),
+                // prima dello spettro i colori erano solo pieni
+                p.getOrNull(11)?.toInt()?.coerceIn(0, 100) ?: 100)
         }.getOrNull()
     }
 }
@@ -222,6 +224,25 @@ object Stage {
     }
 }
 
+/**
+ * Lo spettro in cui si sceglie il colore: da sinistra a destra la tinta, dall'alto (colore pieno) in basso (bianco) quanto
+ * è pieno. [x] e [y] vanno da 0 a 1.
+ */
+object Spectrum {
+    /** La tinta (gradi) e quanto è piena (percento) in quel punto. */
+    fun at(x: Float, y: Float): Pair<Int, Int> = (x.coerceIn(0f, 1f) * 359).roundToInt() to ((1 - y.coerceIn(0f, 1f)) * 100).roundToInt()
+
+    /** Dove sta un colore. */
+    fun place(hue: Int, sat: Int): Pair<Float, Float> = hue / 359f to 1 - sat / 100f
+
+    fun name(hue: Int, sat: Int): String {
+        val base = NAMES.last { hue >= it.first }.second
+        return if (sat < 10) "bianco" else if (sat < 55) "$base tenue · $sat%" else "$base · $sat%"
+    }
+
+    private val NAMES = listOf(0 to "rosso", 15 to "arancio", 45 to "giallo", 75 to "verde", 160 to "azzurro", 205 to "blu", 260 to "viola", 295 to "magenta", 340 to "rosso")
+}
+
 /** Colori ed esposizione. */
 object LightMath {
     /** Il colore di una luce bianca di [kelvin], in luce vera (lineare), di luminosità 1, con la camera regolata su [white]. */
@@ -235,8 +256,9 @@ object LightMath {
         val hue = light.hue ?: return white(light.kelvin, white)
         val h = (((hue % 360) + 360) % 360) / 60.0
         fun c(n: Double) = (abs(((h + n) % 6) - 3) - 1).coerceIn(0.0, 1.0)
-        // un colore pieno ma non puro, come quello dei led
-        return doubleArrayOf(c(0.0), c(4.0), c(2.0)).let { rgb -> DoubleArray(3) { 0.015 + 1.4 * rgb[it].pow(2.2) } }
+        // un colore pieno ma non puro, come quello dei led; meno è pieno, più va verso il bianco
+        val s = light.sat / 100.0
+        return doubleArrayOf(c(0.0), c(4.0), c(2.0)).let { rgb -> DoubleArray(3) { 0.015 * s + (1 + 0.4 * s) * (1 - s + s * rgb[it]).pow(2.2) } }
     }
 
     private fun level(c: DoubleArray): DoubleArray {

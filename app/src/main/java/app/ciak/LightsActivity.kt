@@ -226,7 +226,7 @@ class LightsActivity : CiakActivity() {
         if (lamp.colors) pick("Luce", listOf("Bianca", "Colorata"), if (light.hue == null) "Bianca" else "Colorata") {
             light().copy(hue = if (it == "Bianca") null else light().hue ?: 215)
         }
-        if (light.hue != null) slider("Colore", 0, 359, light.hue, { hueName(it) }, HUES) { light().copy(hue = it) }
+        if (light.hue != null) spectrum(light.hue, light.sat)
         else if (lamp.kelvin.first < lamp.kelvin.last) slider("Bianco", lamp.kelvin.first / 100, lamp.kelvin.last / 100, light.kelvin / 100, { "${it * 100}K · ${warmth(it * 100)}" }) {
             light().copy(kelvin = it * 100)
         }
@@ -243,22 +243,41 @@ class LightsActivity : CiakActivity() {
 
     private fun warmth(kelvin: Int) = if (kelvin < 3900) "caldo" else if (kelvin < 5000) "medio" else if (kelvin < 6200) "giorno" else "freddo"
 
-    private fun hueName(h: Int) = HUE_NAMES.last { h >= it.first }.second
-    private val HUE_NAMES = listOf(0 to "rosso", 15 to "arancio", 45 to "giallo", 75 to "verde", 160 to "azzurro", 205 to "blu", 260 to "viola", 295 to "magenta", 340 to "rosso")
-    private val HUES = IntArray(13) { android.graphics.Color.HSVToColor(floatArrayOf(it * 30f % 360, 0.9f, 1f)) }
-
     private fun renderFacts() {
         val l = light()
         val far = "a %.1f m".format(java.util.Locale.ITALY, l.far)
         facts?.text = if (!l.on) "Spenta" else if (l.wall) "${l.role} · dal soggetto $far" else "${l.role} · $far · ${if (l.lux < 10) "%.1f".format(java.util.Locale.ITALY, l.lux) else l.lux.roundToInt().toString()} lux sul soggetto"
     }
 
-    private fun slider(name: String, from: Int, to: Int, value: Int, say: (Int) -> String, track: IntArray? = null, made: (Int) -> Placed) {
+    /** Il nome di un comando e a destra quanto vale. */
+    private fun heading(name: String, value: String): TextView {
         val row = ui.row()
         row.addView(ui.text(name, 13f, ui.color(R.color.muted)), LinearLayout.LayoutParams(0, ui.wrap, 1f))
-        val number = ui.text(say(value), 13.5f, bold = true)
+        val number = ui.text(value, 13.5f, bold = true)
         row.addView(number)
         panel.addView(row, ui.lp(top = 14))
+        return number
+    }
+
+    /** Il colore si tocca direttamente nello spettro, o si cerca trascinando il dito. */
+    private fun spectrum(hue: Int, sat: Int) {
+        val number = heading("Colore", Spectrum.name(hue, sat))
+        panel.addView(SpectrumView(this, hue, sat).apply {
+            onPick = { h, s ->
+                number.text = Spectrum.name(h, s)
+                change(chosen, light().copy(hue = h, sat = s), moving = true)
+            }
+            onDrop = {
+                save()
+                renderLamps()
+                renderAdvice()
+            }
+        }, ui.lp(height = ui.dp(180), top = 6))
+        panel.addView(ui.text("Tocca il colore: di lato cambi la tinta, verso il basso diventa più tenue, fino al bianco.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 6))
+    }
+
+    private fun slider(name: String, from: Int, to: Int, value: Int, say: (Int) -> String, made: (Int) -> Placed) {
+        val number = heading(name, say(value))
         panel.addView(SeekBar(this).apply {
             max = to - from
             progress = value - from
@@ -266,9 +285,6 @@ class LightsActivity : CiakActivity() {
             thumbTintList = ColorStateList.valueOf(ui.color(R.color.primary))
             progressTintList = ColorStateList.valueOf(ui.color(R.color.primary))
             progressBackgroundTintList = ColorStateList.valueOf(ui.color(R.color.muted))
-            if (track != null) progressDrawable = android.graphics.drawable.InsetDrawable(
-                android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, track).apply { cornerRadius = ui.dpf(3f) },
-                0, ui.dp(13), 0, ui.dp(13))
             minimumHeight = ui.dp(32)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, p: Int, user: Boolean) {
@@ -322,6 +338,74 @@ class LightsActivity : CiakActivity() {
             save()
             show()
         }
+    }
+}
+
+/** Lo spettro dei colori ([Spectrum]): un cerchietto segna quello scelto. */
+@SuppressLint("ViewConstructor")
+class SpectrumView(context: Context, private var hue: Int, private var sat: Int) : View(context) {
+    var onPick: (Int, Int) -> Unit = { _, _ -> }
+    var onDrop: () -> Unit = {}
+    private val density = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val path = Path()
+    private val hues = IntArray(13) { android.graphics.Color.HSVToColor(floatArrayOf(it * 30f % 360, 1f, 1f)) }
+    private var across: Shader? = null
+    private var down: Shader? = null
+
+    init { contentDescription = "Lo spettro dei colori: tocca per scegliere" }
+
+    private fun dp(v: Float) = v * density
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        across = LinearGradient(0f, 0f, w.toFloat(), 0f, hues, null, Shader.TileMode.CLAMP)
+        down = LinearGradient(0f, 0f, 0f, h.toFloat(), 0x00FFFFFF, 0xFFFFFFFF.toInt(), Shader.TileMode.CLAMP)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                // col dito sullo spettro la pagina non scorre
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val (h, s) = Spectrum.at(event.x / width, event.y / height)
+                if (h != hue || s != sat) {
+                    hue = h
+                    sat = s
+                    invalidate()
+                    onPick(h, s)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onDrop()
+        }
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        path.reset()
+        path.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(12f), dp(12f), Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(path)
+        fill.shader = across
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        fill.shader = down
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        fill.shader = null
+        canvas.restore()
+        // il cerchietto resta tutto dentro, anche coi colori sul bordo
+        val (px, py) = Spectrum.place(hue, sat)
+        val r = dp(11f)
+        val x = (px * width).coerceIn(r + dp(2f), width - r - dp(2f))
+        val y = (py * height).coerceIn(r + dp(2f), height - r - dp(2f))
+        fill.color = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), sat / 100f, 1f))
+        canvas.drawCircle(x, y, r, fill)
+        line.color = 0xFF000000.toInt()
+        line.strokeWidth = dp(5f)
+        canvas.drawCircle(x, y, r, line)
+        line.color = 0xFFFFFFFF.toInt()
+        line.strokeWidth = dp(2.5f)
+        canvas.drawCircle(x, y, r, line)
     }
 }
 

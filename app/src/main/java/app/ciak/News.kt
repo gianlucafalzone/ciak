@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-27-4", "27 dicembre 2026", "Luci: il colore si sceglie nello spettro", listOf(
+            "Con AL-MC e PT1c scegli «Colorata»: al posto del cursore c'è lo spettro dei colori. Tocca il colore che vuoi, o trascina il dito, e vedi subito il risultato.",
+            "Di lato cambia la tinta; verso il basso il colore diventa più tenue, fino al bianco."
+        )),
         Entry("2026-12-27-3", "27 dicembre 2026", "Luci: la lente della LS 60d e l'alone sullo sfondo", listOf(
             "La LS 60d ha la lente: con «Lente (fascio)» la regoli da 15° (concentrata e fortissima) a 45° (larga), coi lux dichiarati da Aputure.",
             "La lampada dello sfondo ora fa un alone dietro il soggetto: più luminoso al centro, poi si smorza verso i bordi.",

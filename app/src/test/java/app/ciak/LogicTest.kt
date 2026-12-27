@@ -911,6 +911,18 @@ class LogicTest {
         for (c in LightMath.white(5600, 5600)) assertEquals(1.0, c, 0.001)
         LightMath.white(3200, 5600).let { assertTrue(it[0] > 1.2 && it[2] < 0.7) }
         LightMath.color(Placed(Lamp.PT1C, hue = 240), 5600).let { assertTrue(it[2] > 1 && it[0] < 0.1) }
+        // lo spettro: di lato la tinta, in alto il colore pieno e in basso il bianco; il colore scelto si salva
+        assertEquals(0 to 100, Spectrum.at(-0.5f, -1f))
+        assertEquals(359 to 0, Spectrum.at(2f, 1f))
+        for (h in listOf(0, 120, 215, 359)) for (s in listOf(0, 50, 100)) Spectrum.place(h, s).let { (x, y) -> assertEquals(h to s, Spectrum.at(x, y)) }
+        for (c in LightMath.color(Placed(Lamp.PT1C, hue = 240, sat = 0), 5600)) assertEquals(1.0, c, 0.001)
+        LightMath.color(Placed(Lamp.PT1C, hue = 240, sat = 50), 5600).let { assertTrue(it[2] > it[0] && it[0] > 0.1) }
+        val soft = Placed(Lamp.ALMC, hue = 30, sat = 40)
+        assertEquals(40, Placed.parse(soft.text())?.sat)
+        // quello salvato prima dello spettro resta un colore pieno
+        assertEquals(100, Placed.parse(soft.text().substringBeforeLast(","))?.sat)
+        assertEquals("bianco", Spectrum.name(215, 0))
+        assertEquals("blu · 100%", Spectrum.name(215, 100))
         assertEquals("1/50 · f/2.8 · ISO 100", LightMath.setting(1000.0))
         assertEquals("1/50 · f/5.6 · ISO 100", LightMath.setting(3920.0))
         // si salva e si rilegge
