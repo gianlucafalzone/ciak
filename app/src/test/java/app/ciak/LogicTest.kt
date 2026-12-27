@@ -920,7 +920,7 @@ class LogicTest {
         val soft = Placed(Lamp.ALMC, hue = 30, sat = 40)
         assertEquals(40, Placed.parse(soft.text())?.sat)
         // quello salvato prima dello spettro resta un colore pieno
-        assertEquals(100, Placed.parse(soft.text().substringBeforeLast(","))?.sat)
+        assertEquals(100, Placed.parse(soft.text().substringBeforeLast(",").substringBeforeLast(","))?.sat)
         assertEquals("bianco", Spectrum.name(215, 0))
         assertEquals("blu · 100%", Spectrum.name(215, 100))
         assertEquals("1/50 · f/2.8 · ISO 100", LightMath.setting(1000.0))
@@ -984,7 +984,6 @@ class LogicTest {
             assertEquals(0.0, x, 0.01)
             assertTrue(z <= 0.01 && z > -0.3)
         }
-        // si rilegge anche un set salvato prima della lente
         // la griglia della P60x: solo sul softbox, meno luce, sullo sfondo uno spot più stretto del softbox
         assertEquals(listOf(Lamp.P60X), Lamp.entries.filter { it.gridLux != null })
         val boxed = LightSet.START.withBackground(Lamp.P60X).lights.first { it.lamp == Lamp.P60X }.copy(box = true)
@@ -1000,6 +999,7 @@ class LogicTest {
         assertTrue(LightMath.toe(0.014) < 0.014 / 2)
         assertEquals(LightMath.TOE, LightMath.toe(LightMath.TOE - 1e-9), 1e-6)
         assertEquals(0.3, LightMath.toe(0.3), 1e-9)
+        // si rilegge anche un set salvato prima della lente
         assertEquals(15, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,true,false")!!.beam)
         assertEquals(45, Placed.parse("LS60D,true,0.0,1.20,0.00,50,5600,-1,false,false,false")!!.beam)
         assertNull(LightSet.parse("boh"))
