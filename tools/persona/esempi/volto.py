@@ -3,7 +3,7 @@
 # proiettato sulla pelle. Salva un .blend con la persona ferma, senza capelli né maglia (li mette scena.py).
 #   python ../linux/bl.py - volto.py A <cartella di lavoro>      (A, B1 o B2)
 # Vuole le variabili PUNTI (il python con ai-edge-litert) e MODELLO (face_landmark.tflite), vedi punti.py.
-import bpy, os, sys, subprocess, math
+import bpy, os, sys, subprocess, math, json
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -109,6 +109,9 @@ for o in obj.values():
     for p in o.data.polygons:
         p.use_smooth = True
 
+# la pelle prima di piegarla: serve a ../b1.py per rimetterla su uno scheletro
+prima = coords(obj["pelle"]).copy()
+prima_occhi, prima_ciglia = coords(obj["occhi"]).copy(), coords(obj["ciglia"]).copy()
 eyes = coords(obj["occhi"])
 C = Vector((0, float(eyes[:, 1].mean()), float(eyes[:, 2].mean()) - 0.035))
 
@@ -555,7 +558,8 @@ glowing = st.nodes.new("ShaderNodeAttribute")
 glowing.attribute_name = "fessura"
 st.links.new(sb.inputs["Base Color"].links[0].from_socket, sb.inputs["Emission Color"])
 st.links.new(glowing.outputs["Fac"], sb.inputs["Emission Strength"])
-np.savez(os.path.join(WORK, WHO + ".npz"), ref=ref, s=s, R=R, t=t, color=color, eyes=coords(obj["occhi"]),
+np.savez(os.path.join(WORK, WHO + ".npz"), ref=ref, prima=prima, prima_ciglia=prima_ciglia, prima_occhi=prima_occhi,
+         targets=np.array(json.dumps(stack)), macro=np.array(json.dumps(macro)), s=s, R=R, t=t, color=color, eyes=coords(obj["occhi"]),
          goal=goal, size=(W, H), **{k: np.array(v) for k, v in joints.items()})
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, WHO + ".blend"))

@@ -145,6 +145,9 @@ AHEAD = -0.045  # le radici più avanti di qui scendono davanti alle spalle, le 
 PART = 0.012  # la riga, un filo a sinistra di lei
 GUIDES, STRANDS, POINTS = 1400, 60000, 36
 END = 1.445  # fin dove arrivano le punte
+SHORTEST = 0.2  # la ciocca più corta
+MELANIN = (0.95, 0.80)  # quanto sono scuri alle radici e alle punte
+REDNESS = 0.33
 
 
 def comb(p, n):
@@ -165,7 +168,7 @@ def drape(root, normal, solid, guard, rng):
     count = len(root)
     # quelli di lato, sopra le spalle, sono più corti: ci si appoggiano appena invece di ammucchiarsi
     beside = smooth(0.045, 0.065, np.abs(root[:, 0])) * smooth(-0.075, -0.05, root[:, 1]) * (1 - smooth(0.0, 0.03, root[:, 1]))
-    length = np.clip((root[:, 2] - END - 0.075 * beside) * 1.13 + rng.normal(0, 0.02, count), 0.2, 0.6)
+    length = np.clip((root[:, 2] - END - 0.075 * beside) * 1.13 + rng.normal(0, 0.02, count), SHORTEST, 0.6)
     seg = (length / (POINTS - 1))[:, None]
     s = seg * np.arange(POINTS)
     first = comb(root, normal)
@@ -320,11 +323,11 @@ def hair_material():
     b.model, b.parametrization = "CHIANG", "MELANIN"
     info = t.nodes.new("ShaderNodeHairInfo")
     ramp = t.nodes.new("ShaderNodeMapRange")  # castano scuro alle radici, più chiaro e caldo verso le punte
-    for k, v in ((1, 0.15), (2, 0.95), (3, 0.80), (4, 0.60)):
+    for k, v in ((1, 0.15), (2, MELANIN[0]), (3, MELANIN[1]), (4, 0.60)):
         ramp.inputs[k].default_value = v
     t.links.new(info.outputs["Intercept"], ramp.inputs[0])
     t.links.new(ramp.outputs[0], b.inputs["Melanin"])
-    b.inputs["Melanin Redness"].default_value = 0.33
+    b.inputs["Melanin Redness"].default_value = REDNESS
     b.inputs["Roughness"].default_value = 0.32
     b.inputs["Radial Roughness"].default_value = 0.42
     b.inputs["Random Color"].default_value = 0.25

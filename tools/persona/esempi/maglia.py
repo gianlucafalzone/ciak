@@ -60,7 +60,8 @@ def clip(co, tri, f):
     return np.array([verts[i] for i in used]), [[at[i] for i in p] for p in faces]
 
 
-def make(d, kind):
+def make(d, kind, bottom=1.02):
+    """[bottom]: a che altezza finisce la maglia."""
     k = KINDS[kind]
     skin = bpy.data.objects["pelle"]
     neck = d["neck_01"]
@@ -92,9 +93,23 @@ def make(d, kind):
         return np.minimum(f, neck[2] + 0.012 - z)
 
     f = neckline(co, k["a"], k["b"])
-    f = np.minimum(f, co[:, 2] - 1.02)
-    for h in hands:
-        f = np.minimum(f, np.linalg.norm(co - h, axis=1) - 0.13)
+    f = np.minimum(f, co[:, 2] - bottom)
+
+    def wrists(p, inside):
+        """Quanto ogni punto sta prima del polso (negativo: sulla mano), se si sa da dove viene l'avambraccio."""
+        out = np.full(len(p), 9.0)
+        for side, h in zip((1, -1), hands):
+            along = h - d["lowerarm_l"] * np.array([side, 1, 1])
+            along /= np.linalg.norm(along)
+            near = np.linalg.norm(p - h, axis=1) < 0.24
+            out[near] = np.minimum(out[near], -((p[near] - h) @ along) - inside)
+        return out
+
+    if "lowerarm_l" in d:  # maniche lunghe fino al polso
+        f = np.minimum(f, wrists(co, 0.012))
+    else:
+        for h in hands:
+            f = np.minimum(f, np.linalg.norm(co - h, axis=1) - 0.13)
     verts, faces = clip(co, tri, f)
     o = mesh("maglia", verts, faces)
     for p in o.data.polygons:
@@ -141,8 +156,11 @@ def make(d, kind):
     # sotto la maglia la pelle non serve
     co, _ = arrays(skin)
     hide = neckline(co, k["a"] + 0.004, k["b"] + 0.004) > 0.015
-    for h in hands:
-        hide &= np.linalg.norm(co - h, axis=1) > 0.16
+    if "lowerarm_l" in d:
+        hide &= wrists(co, 0.04) > 0
+    else:
+        for h in hands:
+            hide &= np.linalg.norm(co - h, axis=1) > 0.16
     bm = bmesh.new()
     bm.from_mesh(skin.data)
     bm.verts.ensure_lookup_table()

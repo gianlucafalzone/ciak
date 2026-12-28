@@ -453,7 +453,7 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
     }
 }
 
-/** Gli esempi di modella da guardare in «Luci» per sceglierne una (`assets/visi`, `tools/persona/esempi`). */
+/** Gli esempi di modella da guardare in «Luci», fra cui è stata scelta la B1 (`assets/visi`, `tools/persona/esempi`). */
 object ModelExamples {
     data class Example(val name: String, val about: String) {
         val file get() = "visi/$name.webp"
