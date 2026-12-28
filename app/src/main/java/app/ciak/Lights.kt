@@ -452,3 +452,15 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
         val START = LightSet(SCHEMES[0].lights)
     }
 }
+
+/** Gli esempi di viso e capelli della donna (assets/visi, fatti con tools/persona): «A» è quello dei disegni. */
+object Looks {
+    data class Look(val name: String, val file: String)
+
+    val ALL = listOf(
+        Look("A · viso a cuore, corto col ciuffo di lato (quello di adesso)", "visi/a.webp"),
+        Look("B · viso tondo, caschetto", "visi/b.webp"),
+        Look("C · viso lungo e deciso, corto mosso", "visi/c.webp"),
+        Look("D · viso ovale, occhi allungati, caschetto con la frangia", "visi/d.webp")
+    )
+}

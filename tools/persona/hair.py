@@ -1,13 +1,16 @@
-# I capelli lunghi della donna, filo per filo: nascono sul cuoio capelluto con la riga in mezzo, seguono la testa e poi
-# cadono per il loro peso, senza entrare nel viso, nel collo e nelle spalle, appena mossi e riuniti in ciocche.
-# Stanno attaccati all'osso della testa: camminando la seguono.
+# I capelli corti della donna, filo per filo: nascono sul cuoio capelluto, seguono la testa senza entrare nel viso, appena
+# mossi e riuniti in ciocche. Stanno attaccati all'osso della testa: camminando la seguono. Quattro tagli:
+#   «corto»     corto con il ciuffo di lato, orecchie quasi scoperte (quello dell'app)
+#   «caschetto» pari sotto il mento, con la riga in mezzo, le punte in dentro
+#   «mosso»     corto e mosso, fino al lobo, con la riga in mezzo
+#   «frangia»   caschetto al mento con la frangia
 import bpy, math
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-LOCKS = 1100     # le ciocche
-PER_LOCK = 26    # i fili di ognuna
+LOCKS = 1500     # le ciocche
+PER_LOCK = 24    # i fili di ognuna
 STEP = 0.011     # quanto è lungo ogni pezzetto di un filo (m)
 RADIUS = 0.00020
 
@@ -27,7 +30,7 @@ def hairline(phi, eye):
     return eye + float(np.interp(phi, [0, 30, 55, 75, 100, 130, 180], [0.068, 0.064, 0.040, 0.030, 0.022, -0.045, -0.070]))
 
 
-def grow(rig, base):
+def grow(rig, base, style="corto"):
     rnd = np.random.default_rng(7)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
@@ -77,28 +80,77 @@ def grow(rig, base):
             return near + normal * gap, normal
         return p, None
 
+    def face(q, gap):
+        """Se [q] sta davanti al viso, quanto di lato va portato (se no None)."""
+        if q.y < middle + 0.005 and eye - 0.14 < q.z < eye + 0.055:
+            open_to = 0.066 + 0.014 * min(1.0, (eye + 0.055 - q.z) / 0.06) + gap
+            if abs(q.x) < open_to:
+                return open_to
+        return None
+
+    def short(root, normal, over):
+        """Il taglio corto: le ciocche stanno sulla testa; davanti il ciuffo va tutto da un lato, dalla riga."""
+        side = 1.0 if root.x >= 0 else -1.0
+        front = root.y < middle - 0.02 and root.z > eye + 0.05
+        gap = 0.0025 + rnd.random() * (0.014 if root.z > eye + 0.06 else 0.006)
+        if front:  # il ciuffo, di traverso sulla fronte
+            gap = 0.005 + rnd.random() * 0.017
+            toward = over or (-1.0 if root.x < 0.035 else 1.0)
+            d = Vector((-1.0, -0.22, -0.16) if toward < 0 else (0.6, -0.1, -0.5))
+            length = 0.13 + rnd.random() * 0.05
+        else:  # dalla cima in giù e appena in avanti
+            d = Vector((root.x * 3, (root.y - middle - 0.035) * 1.5 - 0.15 * (root.z > eye), -0.75))
+            length = float(np.interp(root.z - eye, [-0.07, 0.0, 0.05, 0.12], [0.03, 0.055, 0.085, 0.11]))
+            length *= 0.8 + rnd.random() * 0.4
+        d = (d - normal * d.dot(normal)).normalized()
+        p = root + normal * 0.001
+        line = [p]
+        for i in range(int(length / STEP) + 1):
+            d = (d + Vector((0, 0, -0.10))).normalized()
+            q = p + d * STEP
+            near, out, _, _ = tree.find_nearest(q)
+            lift = gap * min(1.0, (i + 1) / 3)
+            q = near + out * max(0.001, lift)
+            # la fronte resta in parte scoperta, gli occhi del tutto
+            if q.y < middle - 0.01 and abs(q.x) < 0.07 and q.z < eye + 0.03 + 0.012 * (q.x > -0.02):
+                break
+            if (q - p).length < 1e-5:
+                break
+            d = (q - p).normalized()
+            p = p + d * STEP
+            line.append(p)
+        return line, gap
+
     def lock(root, normal, over):
-        side = over or (1.0 if root.x >= 0 else -1.0)
+        if style == "corto":
+            return short(root, normal, over)
+        wavy = style == "mosso"
+        split = 0.0
+        side = over or (1.0 if root.x >= split else -1.0)
         behind = max(0.0, min(1.0, (root.y - middle) / 0.08 + 0.5))
-        gap = 0.002 + rnd.random() * 0.011
-        tip = eye - 0.36 - rnd.random() * 0.09 - 0.05 * behind  # fin dove arriva la punta
-        # dalla riga in mezzo verso i lati e indietro
-        d = Vector((side * (0.9 - 0.5 * behind), 0.55 + 0.3 * behind, -0.15))
+        gap = 0.002 + rnd.random() * (0.009 if wavy else 0.011)
+        if wavy:
+            tip = eye - 0.055 - rnd.random() * 0.035 - 0.02 * behind
+        else:
+            tip = eye - 0.125 - rnd.random() * 0.012 - 0.008 * behind  # fin dove arriva la punta
+        fringe = style == "frangia" and root.y < middle - 0.035 and abs(root.x) < 0.055 and root.z > eye + 0.05
+        if fringe:
+            d = Vector((root.x * 1.5, -1.0, -0.2))
+            tip = eye + 0.022 + rnd.random() * 0.012
+        else:  # dalla riga verso i lati e indietro
+            d = Vector((side * (0.9 - 0.5 * behind), 0.55 + 0.3 * behind, -0.15))
         d = (d - normal * d.dot(normal)).normalized()
         p = root + normal * 0.001
         line = [p]
         for i in range(70):
             d = (d + Vector((0, 0.035 * behind, -0.30))).normalized()
+            if not fringe and p.z < tip + 0.045:  # le punte girano in dentro
+                d = (d + Vector((-p.x, middle - p.y, 0)).normalized() * (0.05 if wavy else 0.14)).normalized()
             q = p + d * STEP
             q, hit = push(q, 0.001 + gap * min(1.0, (i + 1) / 5))
-            # il viso resta scoperto
-            if q.y < middle + 0.005 and eye - 0.14 < q.z < eye + 0.055:
-                open_to = 0.066 + 0.014 * min(1.0, (eye + 0.055 - q.z) / 0.06) + gap
-                if abs(q.x) < open_to:
-                    q = Vector((side * open_to, q.y + 0.004, q.z))
-            # sulle spalle restano raccolti, non si aprono di lato
-            if q.z < eye - 0.17 and abs(q.x) > 0.15:
-                q.x -= math.copysign((abs(q.x) - 0.15) * 0.35, q.x)
+            open_to = None if fringe else face(q, gap)
+            if open_to is not None:  # il viso resta scoperto
+                q = Vector((side * open_to, q.y + 0.004, q.z))
             if (q - p).length < 1e-5:
                 break
             d = (q - p).normalized()
@@ -109,15 +161,36 @@ def grow(rig, base):
         return line, gap
 
     # lungo la riga, qualche ciocca di un lato scavalca appena l'altro: la riga resta sottile
-    part = [(p, n) for p, n in roots if abs(p.x) < 0.024]
+    split = 0.0
+    part = [(p, n) for p, n in roots if abs(p.x - split) < 0.024] if style != "corto" else []
     roots = [(p, n, 0.0) for p, n in roots]
     for dy, k in ((0.004, 0.3), (-0.003, -0.1)):
         for p, n in part:
-            other = -1.0 if p.x >= 0 else 1.0
-            roots.append((Vector((p.x * k, p.y + dy, p.z + 0.0008)), n, other))
+            other = -1.0 if p.x >= split else 1.0
+            roots.append((Vector((split + (p.x - split) * k, p.y + dy, p.z + 0.0008)), n, other))
+
+    def under(root, normal):
+        """Il sottofondo: capelli cortissimi aderenti alla testa, così sulla riga non traspare la pelle."""
+        a = rnd.random() * 2 * math.pi
+        d = Vector((math.cos(a), math.sin(a), -0.3))
+        d = (d - normal * d.dot(normal)).normalized()
+        line = [root + normal * 0.0006]
+        for i in range(2):
+            near, out, _, _ = tree.find_nearest(line[-1] + d * STEP * 0.8)
+            line.append(near + out * 0.0012)
+        return line
+
+    if style == "corto":  # dove il ciuffo si divide, qualche ciocca di un lato scavalca l'altro
+        for p, n, _ in [r for r in roots if abs(r[0].x - 0.035) < 0.022 and r[0].y < middle - 0.02 and r[0].z > eye + 0.05]:
+            roots.append((p + Vector((0, 0.003, 0.0008)), n, -1.0 if p.x >= 0.035 else 1.0))
 
     points = 24
     lines = []
+    for root, normal, _ in [r for r in roots if r[0].z > eye + 0.055]:
+        a = np.array(under(root, normal))
+        g = np.stack([np.interp(np.linspace(0, 2, points), np.arange(3), a[:, k]) for k in range(3)], axis=1)
+        for child in range(8):
+            lines.append((g + rnd.normal(0, 0.0022, 3)).astype(np.float32))
     for root, normal, over in roots:
         line, gap = lock(root, normal, over)
         if len(line) < 3:
@@ -129,15 +202,16 @@ def grow(rig, base):
         g = np.stack([np.interp(t * length, along, a[:, k]) for k in range(3)], axis=1)
         s = t * length
         # appena mossi: di più verso le punte
-        wave = np.clip((s - 0.08) / 0.2, 0, 1)
+        wave = np.clip((s - 0.02) / 0.08, 0, 1)
         phase = rnd.random() * 1.4 + (0.0 if root.x >= 0 else 2.0)
-        sideways = np.sin(s * 2 * math.pi / 0.13 + phase) * 0.0065 * wave
+        amount = {"mosso": 0.006, "corto": 0.0025}.get(style, 0.002)
+        sideways = np.sin(s * 2 * math.pi / (0.065 if style == "mosso" else 0.11) + phase) * amount * wave
         out = np.stack([g[:, 0], g[:, 1] - middle, np.zeros(points)], axis=1)
         out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
         g = g + out * sideways[:, None]
         for child in range(PER_LOCK):
             jitter = rnd.normal(0, 1, 3)
-            offset = jitter * (0.0016 + 0.0040 * np.sin(np.pi * np.minimum(t, 0.85))[:, None] * (1 - 0.55 * t[:, None]))
+            offset = jitter * (0.0012 + 0.0028 * np.sin(np.pi * np.minimum(t, 0.85))[:, None] * (1 - 0.55 * t[:, None]))
             frizz = np.cumsum(rnd.normal(0, 0.00028, (points, 3)), axis=0) * t[:, None]
             h = g + offset * 1.0 + frizz
             if child % 3 == 0:  # qualcuno più corto

@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -60,6 +61,8 @@ class LightsActivity : CiakActivity() {
     private lateinit var sony: LinearLayout
     private lateinit var subjects: LinearLayout
     private lateinit var back: LinearLayout
+    private lateinit var faces: LinearLayout
+    private var facesOpen = false
     private var facts: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +81,7 @@ class LightsActivity : CiakActivity() {
         picture = LitView(this)
         pin(page)
 
+        faces = ui.card(body, "Visi e capelli")
         back = ui.card(body, "Sfondo")
 
         plan = LampPlan(this).apply {
@@ -128,6 +132,27 @@ class LightsActivity : CiakActivity() {
         setContentView(screen)
     }
 
+    /** Gli esempi di viso e capelli della donna, da guardare per scegliere: ci sono solo con «Donna». */
+    private fun renderFaces() {
+        faces.visibility = if (set.subject == Stage.Subject.WOMAN) View.VISIBLE else View.GONE
+        while (faces.childCount > 1) faces.removeViewAt(1)
+        faces.addView(ui.text("Ora nell'app c'è il viso A. Gli altri sono esempi: se ne preferisci uno, o vuoi il viso di uno coi capelli di un altro, " +
+            "scrivilo in «Idee e richieste».", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        faces.addView(ui.button(if (facesOpen) "Chiudi gli esempi" else "Guarda gli esempi") {
+            facesOpen = !facesOpen
+            renderFaces()
+        }, ui.lp())
+        if (!facesOpen) return
+        for (look in Looks.ALL) {
+            faces.addView(ui.text(look.name, 15f, bold = true), ui.lp(top = 12, bottom = 4))
+            faces.addView(ImageView(this).apply {
+                adjustViewBounds = true
+                setImageBitmap(assets.open(look.file).use { BitmapFactory.decodeStream(it) })
+                contentDescription = look.name
+            }, ui.lp())
+        }
+    }
+
     /** Quale lampada illumina lo sfondo. */
     private fun renderBack() {
         while (back.childCount > 1) back.removeViewAt(1)
@@ -150,6 +175,7 @@ class LightsActivity : CiakActivity() {
     private fun all() {
         save()
         renderSubjects()
+        renderFaces()
         renderLamps()
         renderPanel()
         renderAdvice()

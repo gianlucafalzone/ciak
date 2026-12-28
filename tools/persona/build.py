@@ -1,5 +1,5 @@
 # Crea la persona con MPFB (MakeHuman) e la salva in un .blend: blender -b -P build.py -- <out.blend> <suit> <shoes> <hair> <skin> [woman] [subject]
-# «subject»: è un soggetto che prende il posto dell'uomo nei disegni (la donna coi capelli lunghi): occhi alla stessa altezza,
+# «subject»: è un soggetto che prende il posto dell'uomo nei disegni (la donna, coi capelli corti; FACE e HAIR nell'ambiente: viso e taglio, per gli esempi): occhi alla stessa altezza,
 # passo lungo uguale e niente pelle che buca i jeans alle caviglie.
 import bpy, sys, os
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
@@ -19,7 +19,7 @@ base = HumanService.create_human(macro_detail_dict=macro)
 if "subject" in args[5:]:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import face
-    face.feminine(base)
+    face.feminine(base, os.environ.get("FACE", "a"))
 HumanService.add_builtin_rig(base, "game_engine")
 HumanService.set_character_skin(os.path.join(data, "skins", skin, skin + ".mhmat"), base, skin_type="ENHANCED_SSS")
 
@@ -81,7 +81,7 @@ if "subject" in args[5:]:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import hair as strands
     bpy.data.objects.remove(next(o for o in bpy.data.objects if o.name.endswith(hair)), do_unlink=True)
-    strands.grow(rig, base)
+    strands.grow(rig, base, os.environ.get("HAIR", "corto"))
 
 for o in bpy.data.objects:
     print("OBJ", o.name, o.type, [m.type for m in o.modifiers] if hasattr(o, "modifiers") else "")
