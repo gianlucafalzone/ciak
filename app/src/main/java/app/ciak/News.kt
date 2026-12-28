@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-28-1", "28 dicembre 2026", "La donna ha i capelli corti e un viso nuovo", listOf(
+            "Capelli corti col ciuffo di lato, e un viso diverso: zigomi più alti, mento piccolo, occhi più grandi, labbra più piene. Vale nei movimenti e in «Luci».",
+            "Ci sono quattro esempi fra cui scegliere (A, B, C, D): in «Luci» scegli «Donna» e tocca «Guarda gli esempi».",
+            "Adesso c'è il viso A. Se ne preferisci un altro, mandami un'idea con la lettera: anche «il viso di B coi capelli di A»."
+        )),
         Entry("2026-12-27-8", "27 dicembre 2026", "La donna è più vera, coi capelli filo per filo", listOf(
             "I capelli lunghi ora sono fatti filo per filo, a ciocche, e prendono la luce come quelli veri: si vede bene in «Luci» col controluce.",
             "Anche il viso è più naturale: lineamenti più femminili, pelle più calda e occhi castani. Vale per tutti i disegni dei movimenti e per «Luci».",

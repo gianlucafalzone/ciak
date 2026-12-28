@@ -32,7 +32,7 @@ fi
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
-# il soggetto donna, coi capelli lunghi («subject»: alta come serve perché gli occhi stiano dove quelli dell'uomo)
+# il soggetto donna, coi capelli corti («subject»: alta come serve perché gli occhi stiano dove quelli dell'uomo)
 $B -b -P build.py -- "$W\\donna.blend" female_casualsuit01 shoes01 long01 young_caucasian_female woman subject
 # i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
 $B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman

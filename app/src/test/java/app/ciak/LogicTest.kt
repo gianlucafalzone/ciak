@@ -1674,6 +1674,12 @@ class LogicTest {
     }
 
     @Test
+    fun faceExamplesAreInTheApp() {
+        assertEquals(listOf("A", "B", "C", "D"), Looks.ALL.map { it.name.take(1) })
+        for (look in Looks.ALL) assertTrue(look.file, java.io.File("src/main/assets/${look.file}").exists())
+    }
+
+    @Test
     fun manOrWomanIsTheSameChoiceInLightsAndMoves() {
         val set = LightSet.START
         assertEquals(Stage.Subject.WOMAN, set.follow(People.Model.WOMAN).subject)
