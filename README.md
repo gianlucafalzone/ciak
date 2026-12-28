@@ -50,7 +50,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   sulla luce del soggetto e non schiarisce oltre ISO 320 (`LightMath.exposure`), così le potenze si vedono per quello che sono. Le
   immagini sono fatte prima in Blender, una per direzione della lampada (`assets/luci`, `tools/luci/stage.py`): `Stage.mix` sceglie
   quali servono e `Lit` le somma in luce vera, ognuna con forza e colore della sua lampada. Una luce grande (softbox) è la
-  somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`).
+  somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi fra cui scegliere (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
 - **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo. «Controlli automatici» (`Checks`) dice ogni quanto le attività nel cloud guardano le richieste, e le mette in pausa: è una Issue con quel titolo, sempre la stessa, che loro leggono per prima.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).

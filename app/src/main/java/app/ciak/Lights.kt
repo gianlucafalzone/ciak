@@ -452,3 +452,17 @@ data class LightSet(val lights: List<Placed>, val subject: Stage.Subject = Stage
         val START = LightSet(SCHEMES[0].lights)
     }
 }
+
+/** Gli esempi di modella da guardare in «Luci» per sceglierne una (`assets/visi`, `tools/persona/esempi`). */
+object ModelExamples {
+    data class Example(val name: String, val about: String) {
+        val file get() = "visi/$name.webp"
+    }
+
+    val ALL = listOf(
+        Example("A1", "prima immagine, capelli lunghi"),
+        Example("A2", "prima immagine, capelli alle spalle"),
+        Example("B1", "seconda immagine, capelli alle spalle"),
+        Example("B2", "seconda immagine, capelli lunghi")
+    )
+}

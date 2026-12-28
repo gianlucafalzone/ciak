@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -60,6 +61,8 @@ class LightsActivity : CiakActivity() {
     private lateinit var sony: LinearLayout
     private lateinit var subjects: LinearLayout
     private lateinit var back: LinearLayout
+    private lateinit var models: LinearLayout
+    private var modelsOpen = false
     private var facts: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +81,7 @@ class LightsActivity : CiakActivity() {
         picture = LitView(this)
         pin(page)
 
+        models = ui.card(body, "Scegli la modella")
         back = ui.card(body, "Sfondo")
 
         plan = LampPlan(this).apply {
@@ -128,6 +132,27 @@ class LightsActivity : CiakActivity() {
         setContentView(screen)
     }
 
+    /** Gli esempi per scegliere come sarà la donna: un riquadro che si apre, solo con «Donna». */
+    private fun renderModels() {
+        models.visibility = if (set.subject == Stage.Subject.WOMAN) View.VISIBLE else View.GONE
+        while (models.childCount > 1) models.removeViewAt(1)
+        models.addView(ui.text("Sono esempi: la donna delle luci e dei movimenti per ora resta quella di prima.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        models.addView(ui.button(if (modelsOpen) "Chiudi gli esempi" else "Guarda gli esempi") {
+            modelsOpen = !modelsOpen
+            renderModels()
+        }, ui.lp())
+        if (!modelsOpen) return
+        models.addView(ui.text("Quale ti piace? Mandami il nome da Idee e richieste", 15f, ui.color(R.color.accent_text), bold = true), ui.lp(top = 10))
+        for (model in ModelExamples.ALL) {
+            models.addView(ui.text("${model.name} · ${model.about}", 15f, bold = true), ui.lp(top = 14, bottom = 4))
+            models.addView(ImageView(this).apply {
+                adjustViewBounds = true
+                setImageBitmap(assets.open(model.file).use { BitmapFactory.decodeStream(it) })
+                contentDescription = "Esempio ${model.name}: di fronte e di tre quarti"
+            }, ui.lp())
+        }
+    }
+
     /** Quale lampada illumina lo sfondo. */
     private fun renderBack() {
         while (back.childCount > 1) back.removeViewAt(1)
@@ -150,6 +175,7 @@ class LightsActivity : CiakActivity() {
     private fun all() {
         save()
         renderSubjects()
+        renderModels()
         renderLamps()
         renderPanel()
         renderAdvice()

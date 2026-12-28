@@ -1674,6 +1674,12 @@ class LogicTest {
     }
 
     @Test
+    fun modelExamplesAreInTheApp() {
+        assertEquals(listOf("A1", "A2", "B1", "B2"), ModelExamples.ALL.map { it.name })
+        for (model in ModelExamples.ALL) assertTrue(model.file, java.io.File("src/main/assets/${model.file}").exists())
+    }
+
+    @Test
     fun manOrWomanIsTheSameChoiceInLightsAndMoves() {
         val set = LightSet.START
         assertEquals(Stage.Subject.WOMAN, set.follow(People.Model.WOMAN).subject)
