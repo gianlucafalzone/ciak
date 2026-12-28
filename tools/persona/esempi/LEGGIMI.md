@@ -1,7 +1,7 @@
 # Esempi di modella
 
-Il proprietario ha mostrato due immagini e vuole una donna 3D il più possibile uguale a quelle. Le immagini non stanno qui
-(il repository è pubblico): sono descritte sotto. Gli esempi fatti finora («7», «8», «9» in `ragazze.py`) NON gli sono
+Il proprietario ha mostrato due immagini e vuole una donna 3D il più possibile uguale a quelle. Sono immagini fatte con l'AI (lo ha
+detto lui): `riferimento_A.jpg` e `riferimento_B.jpg`, qui accanto, e descritte sotto. Gli esempi fatti finora («7», «8», «9» in `ragazze.py`) NON gli sono
 piaciuti: viso rigido e un po' da manichino, testa piatta in cima, capelli a blocchi, spalle larghe, colletto spesso.
 
 `data/`: risorse di MakeHuman (CC0) da copiare in `~/.config/blender/4.5/extensions/.user/user_default/mpfb/data`.
