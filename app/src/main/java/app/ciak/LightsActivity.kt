@@ -136,13 +136,12 @@ class LightsActivity : CiakActivity() {
     private fun renderModels() {
         models.visibility = if (set.subject == Stage.Subject.WOMAN) View.VISIBLE else View.GONE
         while (models.childCount > 1) models.removeViewAt(1)
-        models.addView(ui.text("La donna delle luci e dei movimenti è la B1, quella che hai scelto. Gli esempi restano qui da confrontare.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        models.addView(ui.text("Qui la donna viene dalle tue foto. Nei movimenti per ora c'è ancora la B1. Gli esempi di prima restano da confrontare.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
         models.addView(ui.button(if (modelsOpen) "Chiudi gli esempi" else "Guarda gli esempi") {
             modelsOpen = !modelsOpen
             renderModels()
         }, ui.lp())
         if (!modelsOpen) return
-        models.addView(ui.text("Quale ti piace? Mandami il nome da Idee e richieste", 15f, ui.color(R.color.accent_text), bold = true), ui.lp(top = 10))
         for (model in ModelExamples.ALL) {
             models.addView(ui.text("${model.name} · ${model.about}", 15f, bold = true), ui.lp(top = 14, bottom = 4))
             models.addView(ImageView(this).apply {

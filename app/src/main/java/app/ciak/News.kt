@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-28-3", "28 dicembre 2026", "In «Luci» la modella è quella delle tue foto", listOf(
+            "In «Luci» la donna ora viene dalla tua foto a mezzo busto: capelli corti, vestito bordeaux. Non è più un disegno in 3D.",
+            "La luce della strada è stata tolta dalla foto, e le tue lampade la illuminano da ogni lato con le loro ombre, anche sullo sfondo.",
+            "Nei movimenti per ora resta la B1: servono ancora il giro completo e la camminata, a figura intera."
+        )),
         Entry("2026-12-28-2", "28 dicembre 2026", "La modella è la B1, quella che hai scelto", listOf(
             "In «Luci» e nei movimenti la donna ora è la B1: viso preso dalla tua seconda immagine, fronte scoperta, capelli scuri e mossi alle spalle, orecchini di perla, maglia bianca a coste e jeans.",
             "I capelli sono fatti filo per filo tutto attorno, così si vede bene anche di profilo e da dietro, ferma, in camminata e in corsa.",
