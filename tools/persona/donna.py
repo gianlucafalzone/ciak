@@ -145,6 +145,12 @@ AHEAD = -0.045  # le radici più avanti di qui scendono davanti alle spalle, le 
 PART = 0.012  # la riga, un filo a sinistra di lei
 GUIDES, STRANDS, POINTS = 1400, 60000, 36
 END = 1.445  # fin dove arrivano le punte
+SHORTEST = 0.2  # la ciocca più corta
+MELANIN = (0.95, 0.80)  # quanto sono scuri alle radici e alle punte
+REDNESS = 0.33
+WAVE, LONG, MESSY = 0.019, 0.115, 0.5  # le onde: quanto larghe, quanto lunghe (m), quanto ognuna per conto suo
+VOLUME = 1.0  # quanto stanno sollevati dalla testa
+LOCKS = 2600  # in quante ciocche si raccolgono
 
 
 def comb(p, n):
@@ -165,7 +171,7 @@ def drape(root, normal, solid, guard, rng):
     count = len(root)
     # quelli di lato, sopra le spalle, sono più corti: ci si appoggiano appena invece di ammucchiarsi
     beside = smooth(0.045, 0.065, np.abs(root[:, 0])) * smooth(-0.075, -0.05, root[:, 1]) * (1 - smooth(0.0, 0.03, root[:, 1]))
-    length = np.clip((root[:, 2] - END - 0.075 * beside) * 1.13 + rng.normal(0, 0.02, count), 0.2, 0.6)
+    length = np.clip((root[:, 2] - END - 0.075 * beside) * 1.13 + rng.normal(0, 0.02, count), SHORTEST, 0.6)
     seg = (length / (POINTS - 1))[:, None]
     s = seg * np.arange(POINTS)
     first = comb(root, normal)
@@ -176,7 +182,7 @@ def drape(root, normal, solid, guard, rng):
         k = smooth(0.0, 0.16, s[:, i])[:, None]
         p[:, i] = p[:, i - 1] + unit(first * (1 - k) + down * k) * seg
     layer = rng.random(count) ** 0.8
-    gap = 0.002 + (0.006 + 0.021 * layer[:, None]) * smooth(0.0, 0.09, s) * (1 - 0.5 * smooth(0.2, 0.3, s))
+    gap = 0.002 + (0.006 + 0.021 * layer[:, None]) * VOLUME * smooth(0.0, 0.09, s) * (1 - 0.5 * smooth(0.2, 0.3, s))
     free = smooth(0.02, 0.05, s)
     ahead = np.where(root[:, 1] < AHEAD, -1.0, 1.0)[:, None]
     for it in range(320):
@@ -231,12 +237,14 @@ def hair(base, clothes, rig, seed=4):
     print("HAIR roots", g0.min(axis=0), g0.max(axis=0), flush=True)
     guide, s = drape(g0, gn, solid, guard, rng)
     angle = np.arctan2(g0[:, 0] - PART, g0[:, 1] + 0.02)
-    phase = angle * 2.2 + 5 * g0[:, 2] / 0.1 + rng.normal(0, 0.5, len(g0))
-    guide = wave(guide, s, phase[:, None], 0.019 * rng.uniform(0.7, 1.3, (len(g0), 1)), 0.115 * rng.uniform(0.9, 1.1, (len(g0), 1)))
+    phase = angle * 2.2 + 5 * g0[:, 2] / 0.1 + rng.normal(0, MESSY, len(g0))
+    guide = wave(guide, s, phase[:, None], WAVE * rng.uniform(0.7, 1.3, (len(g0), 1)), LONG * rng.uniform(0.9, 1.1, (len(g0), 1)))
+    for _ in range(4):  # neanche le onde vanno sul viso
+        guide += (guard(guide) - guide) * smooth(0.02, 0.05, s)[:, :, None]
     guide = solid.push(solid.push(guide, 0.003), 0.003)
     rel = guide - g0[:, None]
     root, _ = scalp(base, STRANDS, rng)
-    centers, _ = scalp(base, 2600, rng)
+    centers, _ = scalp(base, LOCKS, rng)
 
     def near(q, to, k):
         d = np.empty((len(q), k)); ids = np.empty((len(q), k), int)
@@ -320,11 +328,11 @@ def hair_material():
     b.model, b.parametrization = "CHIANG", "MELANIN"
     info = t.nodes.new("ShaderNodeHairInfo")
     ramp = t.nodes.new("ShaderNodeMapRange")  # castano scuro alle radici, più chiaro e caldo verso le punte
-    for k, v in ((1, 0.15), (2, 0.95), (3, 0.80), (4, 0.60)):
+    for k, v in ((1, 0.15), (2, MELANIN[0]), (3, MELANIN[1]), (4, 0.60)):
         ramp.inputs[k].default_value = v
     t.links.new(info.outputs["Intercept"], ramp.inputs[0])
     t.links.new(ramp.outputs[0], b.inputs["Melanin"])
-    b.inputs["Melanin Redness"].default_value = 0.33
+    b.inputs["Melanin Redness"].default_value = REDNESS
     b.inputs["Roughness"].default_value = 0.32
     b.inputs["Radial Roughness"].default_value = 0.42
     b.inputs["Random Color"].default_value = 0.25

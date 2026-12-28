@@ -25,8 +25,7 @@ W="$(cygpath -w "$PWD")"
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
-# il soggetto donna, coi capelli lunghi («subject»: alta come serve perché gli occhi stiano dove quelli dell'uomo)
-$B -b -P build.py -- "$W\\donna.blend" male_casualsuit05 shoes01 fili young_caucasian_female woman subject
+# il soggetto donna (la modella «B1») non si fa qui: vedi in cima a b1.py
 # i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
 $B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman
 $B -b -P build.py -- "$W\\q.blend" male_elegantsuit01 shoes03 short03 middleage_caucasian_male
@@ -47,18 +46,11 @@ for g in p q v; do $B -b $g.blend -P render_set.py -- "$S" $g 240 78 "$L\\passan
 echo "stand 0 0" > front.list
 SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b subject.blend -P render_set.py -- "$S" f 2400 85 front.list
 SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0311,1.7107 $B -b subject.blend -P render_set.py -- "$S" e 1000 88 front.list
-# la donna: le stesse viste dell'uomo (il suo occhio sinistro è un filo più in là)
-# (HAIRS: da lontano basta una parte dei capelli; con DEVICE=ONEAPI, OPTIX… calcola la scheda grafica, vedi gait.device)
-HAIRS=0.25 $B -b donna.blend -P render_set.py -- "$S" wm 640 80 "$L\\m.list"
-HAIRS=0.5 $B -b donna.blend -P render_set.py -- "$S" wl 1280 80 "$L\\l.list"
-$B -b donna.blend -P render_set.py -- "$S" wn 1800 80 "$L\\n.list"
-SAMPLES=96 SPAN=0.6 ASPECT=1 CENTER=0,1.6 $B -b donna.blend -P render_set.py -- "$S" wf 2400 85 front.list
-SAMPLES=96 SPAN=0.1 ASPECT=1.6 CENTER=0.0290,1.7107 $B -b donna.blend -P render_set.py -- "$S" we 1000 88 front.list
 # le immagini che non servono più
-for g in m l n c d wm wl wn; do
+for g in m l n c d; do
   for f in "$OUT/$g"/*.webp; do
     n="$(basename "$f" .webp)"; p="${n%%_e*}"; r="${n#*_e}"
-    grep -qx "$p ${r%%_a*} ${r##*_a}" "$LISTS/${g#w}.list" || rm "$f"
+    grep -qx "$p ${r%%_a*} ${r##*_a}" "$LISTS/$g.list" || rm "$f"
   done
 done
 echo "Fatto: $OUT"

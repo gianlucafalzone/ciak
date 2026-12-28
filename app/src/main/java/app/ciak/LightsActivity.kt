@@ -132,11 +132,11 @@ class LightsActivity : CiakActivity() {
         setContentView(screen)
     }
 
-    /** Gli esempi per scegliere come sarà la donna: un riquadro che si apre, solo con «Donna». */
+    /** Gli esempi fra cui è stata scelta la donna: un riquadro che si apre, solo con «Donna». */
     private fun renderModels() {
         models.visibility = if (set.subject == Stage.Subject.WOMAN) View.VISIBLE else View.GONE
         while (models.childCount > 1) models.removeViewAt(1)
-        models.addView(ui.text("Sono esempi: la donna delle luci e dei movimenti per ora resta quella di prima.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        models.addView(ui.text("La donna delle luci e dei movimenti è la B1, quella che hai scelto. Gli esempi restano qui da confrontare.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
         models.addView(ui.button(if (modelsOpen) "Chiudi gli esempi" else "Guarda gli esempi") {
             modelsOpen = !modelsOpen
             renderModels()

@@ -3,7 +3,7 @@
 # proiettato sulla pelle. Salva un .blend con la persona ferma, senza capelli né maglia (li mette scena.py).
 #   python ../linux/bl.py - volto.py A <cartella di lavoro>      (A, B1 o B2)
 # Vuole le variabili PUNTI (il python con ai-edge-litert) e MODELLO (face_landmark.tflite), vedi punti.py.
-import bpy, os, sys, subprocess, math
+import bpy, os, sys, subprocess, math, json
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -109,6 +109,9 @@ for o in obj.values():
     for p in o.data.polygons:
         p.use_smooth = True
 
+# la pelle prima di piegarla: serve a ../b1.py per rimetterla su uno scheletro
+prima = coords(obj["pelle"]).copy()
+prima_occhi, prima_ciglia = coords(obj["occhi"]).copy(), coords(obj["ciglia"]).copy()
 eyes = coords(obj["occhi"])
 C = Vector((0, float(eyes[:, 1].mean()), float(eyes[:, 2].mean()) - 0.035))
 
@@ -352,9 +355,29 @@ flat = flat * (1 - mix) + around * mix
 middle = ref[[168, 6, 1, 152], 0].mean()
 side = np.clip((np.abs(xx - middle) / face_w - 0.27) / 0.12, 0, 1)
 shade = (side * np.clip((ref_l * 0.97 - flat @ np.array([0.3, 0.6, 0.1])) / (ref_l * 0.12), 0, 1))
+# anche in cima alla fronte: l'ombra rossa dei capelli della foto non serve, i capelli qui sono altri
+turn = (ref[10, :2] - ref[152, :2]) / np.linalg.norm(ref[10, :2] - ref[152, :2])
+tall = ((xx - ref[168, 0]) * turn[0] + (yy - ref[168, 1]) * turn[1]) / face_w
+edge_of = np.clip((np.hypot(xx - middle, np.minimum(0, yy - ref[168, 1])) / face_w - 0.30) / 0.12, 0, 1)
+shade = np.maximum(shade, np.clip((tall - 0.16) / 0.08, 0, 1) * edge_of)
 shade = np.where(gaussian_filter(features * 1.0, 3) > 0.05, 0, shade)
 shade = gaussian_filter(shade, face_w * 0.015)[:, :, None]
 flat = flat * (1 - shade) + color * shade
+# le ciglia della foto, ingrandite, facevano macchie viola: scure sì, ma mai fredde
+flat[:, :, 1] = np.minimum(flat[:, :, 1], flat[:, :, 0] * 0.74)
+flat[:, :, 2] = np.minimum(flat[:, :, 2], flat[:, :, 0] * 0.58)
+# all'angolo esterno degli occhi le ciglia della foto erano una macchia scura: lì torna la pelle vicina
+tone = flat @ np.array([0.3, 0.6, 0.1])
+clean = (oval & ~features & (tone > ref_l * 0.85)) * 1.0
+near = np.stack([gaussian_filter(flat[:, :, c] * clean, face_w * 0.03) for c in range(3)], -1)
+near /= np.maximum(gaussian_filter(clean, face_w * 0.03), 1e-6)[:, :, None]
+for corner, inner in ((33, 133), (263, 362)):
+    out_dir = (ref[corner, :2] - ref[inner, :2]) / np.linalg.norm(ref[corner, :2] - ref[inner, :2])
+    c = ref[corner, :2] + out_dir * face_w * 0.035
+    spot = np.clip((0.075 - np.hypot(xx - c[0], yy - c[1]) / face_w) / 0.03, 0, 1)
+    spot *= np.clip((ref_l * 0.92 - tone) / (ref_l * 0.2), 0, 1) * 0.92
+    spot = gaussian_filter(spot, face_w * 0.006)[:, :, None]
+    flat = flat * (1 - spot) + near * spot
 out = bpy.data.images.new("foto", W, H, alpha=True)
 px = np.ones((H, W, 4), np.float32)
 px[:, :, :3] = flat[::-1]
@@ -409,8 +432,12 @@ j = np.clip(p[:, 0].astype(int), 0, W - 1)
 ye = float(coords(obj["occhi"])[:, 1].mean())
 w = smooth(0.12, 0.55, nor @ view) * smooth(0.42, 0.85, edge[i, j]) * (1 - smooth(ye + 0.055, ye + 0.085, co[:, 1]))
 far = np.abs(p[:, 0] - ref[[168, 6, 1, 152], 0].mean()) / face_w
-w *= 1 - smooth(0.40, 0.50, far)
+w *= 1 - smooth(0.30, 0.50, far)
 w *= smooth(joints["neck_01"][2] + 0.0, joints["neck_01"][2] + 0.04, co[:, 2])
+# le sopracciglia intere, anche la punta che arriva vicino ai capelli
+for idx in ([70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [336, 296, 334, 293, 300, 276, 283, 282, 295, 285]):
+    ring = gaussian_filter(inside(ref[idx, :2]) * 1.0, face_w * 0.02)
+    w = np.maximum(w, smooth(0.05, 0.45, ring[i, j]) * (co[:, 1] < ye + 0.06) * (1 - smooth(0.46, 0.54, far)))
 # dentro la bocca e nelle pieghe delle palpebre la foto va anche dove la pelle è girata: niente fessure nere
 for idx in ([61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146],
             [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
@@ -440,6 +467,17 @@ def linear(c):
 
 
 tint = linear(color) / linear(body)
+# la pelle dipinta di MakeHuman cambia colore da zona a zona: la si avvicina al suo colore medio, e non si vede dove finisce il viso
+paint = np.array(tex.pixels[:], dtype=np.float32).reshape(th, tw, 4)
+paint[:, :, :3] = body + (paint[:, :, :3] - body) * 0.45
+even = bpy.data.images.new("pelle_pari", tw, th, alpha=True)
+even.pixels.foreach_set(paint.ravel())
+even.filepath_raw = os.path.join(WORK, WHO + "_pelle.png")
+even.file_format = "PNG"
+even.save()
+
+
+GOLD = (0.86, 0.76, 0.68)
 
 
 def skin_material(name, base_path, tint, photo, rough, sss):
@@ -465,7 +503,11 @@ def skin_material(name, base_path, tint, photo, rough, sss):
     l.new(at.outputs["Fac"], mx.inputs["Factor"])
     l.new(mul.outputs[0], mx.inputs["A"])
     l.new(f.outputs[0], mx.inputs["B"])
-    l.new(mx.outputs["Result"], b.inputs["Base Color"])
+    gold = n.new("ShaderNodeVectorMath")  # un po' più dorata: al sole della scena schiariva troppo
+    gold.operation = "MULTIPLY"
+    gold.inputs[1].default_value = GOLD if sss else (1, 1, 1)
+    l.new(mx.outputs["Result"], gold.inputs[0])
+    l.new(gold.outputs[0], b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = rough
     b.inputs["Specular IOR Level"].default_value = 0.35
     if sss:
@@ -486,7 +528,7 @@ def skin_material(name, base_path, tint, photo, rough, sss):
     return m
 
 
-only(pelle, skin_material("pelle", skin_png, tint, out, 0.46, 0.0025))
+only(pelle, skin_material("pelle", even.filepath_raw, tint, out, 0.46, 0.0025))
 # gli occhi: l'iride, il bianco e il riflesso sono quelli del riferimento
 white = os.path.join(WORK, "bianco.png")
 wi = bpy.data.images.new("bianco", 4, 4)
@@ -494,13 +536,28 @@ wi.pixels.foreach_set(np.tile(np.array([0.55, 0.50, 0.48, 1], np.float32), 16))
 wi.filepath_raw, wi.file_format = white, "PNG"
 wi.save()
 eye_mat = skin_material("occhi", white, (1, 1, 1), eye_img, 0.06, 0)
+# da vicinissimo la foto è sfocata: gli occhi nitidi di MakeHuman, col nocciola-verde del riferimento
+folder = os.path.join(data, "eyes", "materials")
+sharp = [np.array(bpy.data.images.load(os.path.join(folder, n + "_eye.png")).pixels[:], np.float32) for n in ("brownlight", "green")]
+sizes = [bpy.data.images[n + "_eye.png"].size[:] for n in ("brownlight", "green")]
+print("OCCHI", sizes)
+hazel = bpy.data.images.new("nocciola", *sizes[0], alpha=True)
+hazel.pixels.foreach_set(sharp[0] * 0.72 + sharp[1] * 0.28 if sizes[0] == sizes[1] else sharp[0])
+hazel.filepath_raw, hazel.file_format = os.path.join(WORK, "nocciola.png"), "PNG"
+hazel.save()
+for n in eye_mat.node_tree.nodes:
+    if n.type == "TEX_IMAGE" and n.image.name.startswith("bianco"):
+        n.image = hazel
+        # la cornea è un guscio trasparente davanti all'iride
+        eye_mat.node_tree.links.new(n.outputs["Alpha"], eye_mat.node_tree.nodes["Principled BSDF"].inputs["Alpha"])
+eye_mat.node_tree.nodes["Attribute"].attribute_name = "nessuno"  # niente foto sugli occhi
 only(obj["occhi"], eye_mat)
 et = eye_mat.node_tree
 warm = et.nodes.new("ShaderNodeVectorMath")
 warm.operation = "MULTIPLY"
 mixed = et.nodes["Principled BSDF"].inputs["Base Color"].links[0].from_socket
 et.links.new(mixed, warm.inputs[0])
-warm.inputs[1].default_value = (1.30, 1.13, 0.92)
+warm.inputs[1].default_value = (0.84, 0.70, 0.56)
 et.links.new(warm.outputs[0], et.nodes["Principled BSDF"].inputs["Base Color"])
 bpy.data.objects.remove(obj["brow"])  # le sopracciglia sono quelle della foto
 
@@ -555,7 +612,8 @@ glowing = st.nodes.new("ShaderNodeAttribute")
 glowing.attribute_name = "fessura"
 st.links.new(sb.inputs["Base Color"].links[0].from_socket, sb.inputs["Emission Color"])
 st.links.new(glowing.outputs["Fac"], sb.inputs["Emission Strength"])
-np.savez(os.path.join(WORK, WHO + ".npz"), ref=ref, s=s, R=R, t=t, color=color, eyes=coords(obj["occhi"]),
+np.savez(os.path.join(WORK, WHO + ".npz"), ref=ref, prima=prima, prima_ciglia=prima_ciglia, prima_occhi=prima_occhi,
+         targets=np.array(json.dumps(stack)), macro=np.array(json.dumps(macro)), s=s, R=R, t=t, color=color, eyes=coords(obj["occhi"]),
          goal=goal, size=(W, H), **{k: np.array(v) for k, v in joints.items()})
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, WHO + ".blend"))

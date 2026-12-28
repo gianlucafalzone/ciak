@@ -50,7 +50,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   sulla luce del soggetto e non schiarisce oltre ISO 320 (`LightMath.exposure`), così le potenze si vedono per quello che sono. Le
   immagini sono fatte prima in Blender, una per direzione della lampada (`assets/luci`, `tools/luci/stage.py`): `Stage.mix` sceglie
   quali servono e `Lit` le somma in luce vera, ognuna con forza e colore della sua lampada. Una luce grande (softbox) è la
-  somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi fra cui scegliere (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
+  somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi fra cui è stata scelta la B1 (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
 - **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo. «Controlli automatici» (`Checks`) dice ogni quanto le attività nel cloud guardano le richieste, e le mette in pausa: è una Issue con quel titolo, sempre la stessa, che loro leggono per prima.
 
 I progetti restano sul telefono (`progetti.json` nella memoria privata dell'app).
@@ -204,10 +204,11 @@ resta quasi fuori dal quadro. Non da tutti i lati, ma lungo i percorsi che la ca
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
 hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna coi capelli
-lunghi (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): la donna ha gli occhi alla stessa altezza e le
+alle spalle (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): la donna ha gli occhi alla stessa altezza e le
 stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (le sue immagini in «Luci» sono in `assets/luci/donna`). La scelta vale
-anche in «Luci» e viceversa. Viso, vestiti e capelli (60.000 fili che cadono davvero) li fa `tools/persona/donna.py`. Nel cloud,
-dove Blender non si scarica, `tools/persona/linux` rifà solo la donna di prima (maglietta blu). `person` sceglie la posa dal passo (`People.Gait`)
+anche in «Luci» e viceversa. La donna è la «B1», l'esempio scelto dal proprietario: il viso
+lo fa `tools/persona/esempi/volto.py` dal riferimento, `tools/persona/b1.py` lo mette su uno scheletro con maglia, jeans, perle e
+i capelli filo per filo di `donna.py`. Si fa anche nel cloud (passi in cima a `b1.py`). `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
@@ -269,7 +270,7 @@ Prossimi passi possibili: la registrazione col «Ciak!», il video dal vivo anch
 | `MovesActivity.kt` | le pagine dei movimenti e il disegno che si muove (`MoveView`) |
 | `People.kt` | le persone dei disegni: l'indice delle immagini in `assets/persona` e la scelta di quella giusta |
 | `tools/persona/` | gli script di Blender che fanno le immagini delle persone (`make.sh`) |
-| `tools/luci/` | lo script di Blender che fa le immagini della sezione «Luci» (serve `subject.blend`, o `donna.blend`, di `tools/persona/make.sh`) |
+| `tools/luci/` | lo script di Blender che fa le immagini della sezione «Luci» (serve `subject.blend`, di `tools/persona/make.sh`, o `donna_luci.blend` di `tools/persona/b1.py`) |
 | `Films.kt` | i film dove si vede ogni movimento: la scena, cosa guardare, i link a YouTube e a Google Immagini |
 | `Presets.kt` | i preset: più impostazioni della Sony con un tocco, l'ordine in cui vanno, il salvataggio |
 | `Flap.kt` | la linguetta sopra un'icona, con le voci da scegliere |

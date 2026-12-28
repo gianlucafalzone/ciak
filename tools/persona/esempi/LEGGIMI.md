@@ -27,7 +27,9 @@ in `monta.py` mette accanto il riferimento).
 - `chioma.py`: i capelli ricalcati sui riferimenti (per ogni lato, il bordo verso il viso e quello di fuori, in pixel),
   a grandi ciocche a S, con la calotta che segue il cranio. `scena.py`: luce da finestra e inquadratura del riferimento.
 
-Sono buoni di fronte e fin verso i tre quarti; di profilo e da dietro il viso proiettato e i capelli non sono fatti, e
+**Scelta: la B1**, che ora è la donna dell'app: `../b1.py` la mette su uno scheletro e le rifà i capelli tutto attorno.
+
+Gli esempi sono buoni di fronte e fin verso i tre quarti; di profilo e da dietro il viso proiettato e i capelli non sono fatti, e
 per le immagini dell'app (`w*`, `luci/donna`, tutto il giro) andranno completati.
 
 ## Il metodo di prima (le ragazze «1»–«9», scartate)

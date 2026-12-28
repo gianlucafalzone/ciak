@@ -91,13 +91,18 @@ def frame():
     m = np.array(cam.matrix_world.inverted())
     low, high, top = np.full(2, 1e9), np.full(2, -1e9), 0.0
     for o in scene.objects:
-        if o.type != "MESH" or not o.visible_get():
+        if o.type not in ("MESH", "CURVES") or not o.visible_get():
             continue
         e = o.evaluated_get(dg)
-        mesh = e.to_mesh()
-        co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
-        mesh.vertices.foreach_get("co", co)
-        e.to_mesh_clear()
+        if o.type == "CURVES":  # i capelli: stanno più in alto e più in fuori della testa
+            points = o.data.attributes["position"].data
+            co = np.empty(len(points) * 3, dtype=np.float32)
+            points.foreach_get("vector", co)
+        else:
+            mesh = e.to_mesh()
+            co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+            mesh.vertices.foreach_get("co", co)
+            e.to_mesh_clear()
         world_co = np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ np.array(e.matrix_world).T
         top = max(top, world_co[:, 2].max())
         seen = (world_co @ m.T)[:, :2]
