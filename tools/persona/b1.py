@@ -170,10 +170,38 @@ dg = bpy.context.evaluated_depsgraph_get()
 ring = bpy.data.objects.new("colletto_m", bpy.data.meshes.new_from_object(collar.evaluated_get(dg), depsgraph=dg))
 bpy.context.scene.collection.objects.link(ring)
 bpy.data.objects.remove(collar)
-for o in (bpy.data.objects["maglia"], ring):
+
+
+def smoothed(o, ws, rounds=60):
+    """I pesi presi dalla pelle, sfumati fra vertici vicini: a salti, sul petto la maglia si piegava su sé stessa."""
+    used = sorted({n for w in ws for n, _ in w})
+    table = np.zeros((len(ws), len(used)))
+    for i, w in enumerate(ws):
+        for n, x in w:
+            table[i, used.index(n)] = x
+    e = np.empty(len(o.data.edges) * 2, int)
+    o.data.edges.foreach_get("vertices", e)
+    e = e.reshape(-1, 2)
+    degree = np.bincount(e.ravel(), minlength=len(ws))[:, None]
+    for _ in range(rounds):
+        near = np.zeros_like(table)
+        np.add.at(near, e[:, 0], table[e[:, 1]])
+        np.add.at(near, e[:, 1], table[e[:, 0]])
+        table = (table + near) / (1 + degree)
+    table /= np.maximum(table.sum(1, keepdims=True), 1e-9)
+    return [[(used[j], float(row[j])) for j in np.nonzero(row > 1e-3)[0]] for row in table]
+
+
+sweater = bpy.data.objects["maglia"]
+soft = smoothed(sweater, [weights[tree.find(v.co)[1]] for v in sweater.data.vertices])
+under = KDTree(len(sweater.data.vertices))
+for i, v in enumerate(sweater.data.vertices):
+    under.insert(v.co, i)
+under.balance()
+for o, ws in ((sweater, soft), (ring, [soft[under.find(v.co)[1]] for v in ring.data.vertices])):
     for p in o.data.polygons:
         p.use_smooth = True
-    skin_to(o, [weights[tree.find(v.co)[1]] for v in o.data.vertices])
+    skin_to(o, ws)
 
 
 def cut(o, gone, name):
