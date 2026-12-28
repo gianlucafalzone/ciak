@@ -25,7 +25,7 @@ W="$(cygpath -w "$PWD")"
 # il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
-# il soggetto donna (la modella «B1») non si fa qui: vedi in cima a b1.py
+# il soggetto donna non si fa qui: viene dalle foto, vedi foto/LEGGIMI.md (b1.py e donna.py fanno la modella di prima)
 # i passanti: una donna con la gonna, un uomo in completo, uno con la camicia di jeans
 $B -b -P build.py -- "$W\\p.blend" female_elegantsuit01 shoes06 bob01 young_caucasian_female2 woman
 $B -b -P build.py -- "$W\\q.blend" male_elegantsuit01 shoes03 short03 middleage_caucasian_male

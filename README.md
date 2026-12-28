@@ -203,12 +203,11 @@ resta quasi fuori dal quadro. Non da tutti i lati, ma lungo i percorsi che la ca
 2° attorno e ogni 3° in altezza, e ognuna grande quanto la si vede (`People.Tier`): così sono fitte senza pesare. **Se
 cambia un movimento con una persona, il test `peopleImages` dice che mancano immagini** e ne scrive gli elenchi in
 `app/build/persona`: `tools/persona/make.sh` fa solo quelle che mancano. I passanti (`People.PASSERS`, gruppi `p`, `q`, `v`) sono piccoli e lontani:
-hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna coi capelli
-alle spalle (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): la donna ha gli occhi alla stessa altezza e le
-stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (in «Luci» invece viene dalle foto fatte con l'AI dal proprietario: `assets/luci/donna`, `tools/luci/foto`). La scelta vale
-anche in «Luci» e viceversa. Nei movimenti la donna è ancora la «B1», l'esempio scelto dal proprietario: il viso
-lo fa `tools/persona/esempi/volto.py` dal riferimento, `tools/persona/b1.py` lo mette su uno scheletro con maglia, jeans, perle e
-i capelli filo per filo di `donna.py`. Si fa anche nel cloud (passi in cima a `b1.py`). `person` sceglie la posa dal passo (`People.Gait`)
+hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna
+(`People.Model`, si sceglie nel movimento in «Chi c'è davanti»; la scelta vale anche in «Luci» e viceversa): la donna ha gli occhi
+alla stessa altezza e le stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we`. Viene dalle foto fatte con l'AI dal proprietario,
+qui e in «Luci» (`assets/luci/donna`, `tools/luci/foto`): non la fa Blender ma `tools/persona/foto` (vedi `LEGGIMI.md`), che veste
+con le foto un corpo in ogni posa; se il test dice che mancano sue immagini, si aggiungono all'indice e si rifà con `fai.py`. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
