@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-28-3", "28 dicembre 2026", "La modella: occhi uguali e capelli più morbidi", listOf(
+            "Gli occhi ora sono uguali: il viso è lo specchio del lato che si vede meglio nella tua immagine, con lo sguardo dritto.",
+            "Non c'è più la riga netta al centro: è di lato, irregolare e morbida. I capelli sono più lisci, con onde larghe e senza crespo.",
+            "Quando cammina o corre i capelli ora si muovono: ondeggiano a ogni passo e le punte restano un po' indietro."
+        )),
         Entry("2026-12-28-2", "28 dicembre 2026", "La modella è la B1, quella che hai scelto", listOf(
             "In «Luci» e nei movimenti la donna ora è la B1: viso preso dalla tua seconda immagine, fronte scoperta, capelli scuri e mossi alle spalle, orecchini di perla, maglia bianca a coste e jeans.",
             "I capelli sono fatti filo per filo tutto attorno, così si vede bene anche di profilo e da dietro, ferma, in camminata e in corsa.",

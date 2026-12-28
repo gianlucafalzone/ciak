@@ -208,7 +208,8 @@ alle spalle (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»): 
 stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we` (le sue immagini in «Luci» sono in `assets/luci/donna`). La scelta vale
 anche in «Luci» e viceversa. La donna è la «B1», l'esempio scelto dal proprietario: il viso
 lo fa `tools/persona/esempi/volto.py` dal riferimento, `tools/persona/b1.py` lo mette su uno scheletro con maglia, jeans, perle e
-i capelli filo per filo di `donna.py`. Si fa anche nel cloud (passi in cima a `b1.py`). `person` sceglie la posa dal passo (`People.Gait`)
+i capelli filo per filo di `donna.py`. Il viso è simmetrico (lo specchio del lato che nella foto si vede meglio) e
+camminando e correndo i capelli ondeggiano (`donna.sway`, lo chiama `render_set.py` a ogni posa). Si fa anche nel cloud (passi in cima a `b1.py`). `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
