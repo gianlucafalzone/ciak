@@ -303,9 +303,12 @@ skins = os.path.join(data, "skins", "young_caucasian_female")
 donna.FRONT = 8  # la fronte scoperta, come nel riferimento
 donna.stubble(os.path.join(skins, next(f for f in os.listdir(skins) if f.endswith(".png"))))
 donna.END, donna.SHORTEST = 1.53, 0.12
-donna.WAVE, donna.LONG, donna.MESSY, donna.LOCKS = 0.031, 0.135, 0.15, 900  # grandi ciocche a S
+donna.WAVE, donna.LONG, donna.MESSY, donna.LOCKS = 0.022, 0.165, 0.08, 520  # grandi ciocche a S, morbide
+donna.SWEPT = 0.55  # niente frangia: davanti si aprono dalla fronte
+donna.JITTER = 0.0009  # lisci e ordinati, senza crespo
+donna.PART, donna.ZIGZAG, donna.CROSS = -0.016, 0.0018, 0.0028  # la riga di lato, come nel riferimento, e non netta
 donna.VOLUME = 1.4
-donna.MELANIN, donna.REDNESS = (0.97, 0.80), 0.42
+donna.MELANIN, donna.REDNESS = (0.97, 0.85), 0.42
 
 
 # quanto in avanti possono stare i capelli (y), secondo l'altezza rispetto agli occhi
@@ -314,7 +317,7 @@ BEHIND = ([-0.17, -0.09, -0.05, -0.01, 0.03, 0.07, 0.11], [-0.080, -0.054, -0.03
 
 def guard(p):
     """Tiene libero il viso: un uovo invisibile davanti, messo rispetto agli occhi."""
-    c, r = np.array([0.0, middle[1] - 0.02, middle[2] - 0.035]), np.array([0.076, 0.085, 0.125])
+    c, r = np.array([0.0, middle[1] - 0.02, middle[2] - 0.022]), np.array([0.076, 0.092, 0.146])
     q = (p - c) / r
     n = np.linalg.norm(q, axis=-1)
     out = p.copy()

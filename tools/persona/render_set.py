@@ -11,6 +11,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gait
 import holes
+import donna
 
 args = sys.argv[sys.argv.index("--") + 1:]
 out, name, height, quality, spec = args[0], args[1], int(args[2]), int(args[3]), args[4]
@@ -28,7 +29,6 @@ width = int(height * float(os.environ.get("ASPECT", "0.8")))
 scene.render.engine = "CYCLES"
 gait.device(scene)
 if "HAIRS" in os.environ:  # da lontano basta una parte dei capelli della donna, più spessi: si fa molto prima
-    import donna
     donna.thin(float(os.environ["HAIRS"]))
 scene.cycles.samples = samples
 scene.cycles.use_denoising = True
@@ -138,6 +138,7 @@ with open(index, "w") as fh:
             continue
         if pose != now:
             gait.apply(rig, pose)
+            donna.sway(pose)
             now = pose
         place_camera(int(az), int(el))
         bpy.context.view_layer.update()

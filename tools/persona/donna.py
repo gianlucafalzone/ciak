@@ -143,6 +143,10 @@ HAIR_LUM = 0.60
 FRONT = 16
 AHEAD = -0.045  # le radici più avanti di qui scendono davanti alle spalle, le altre dietro
 PART = 0.012  # la riga, un filo a sinistra di lei
+ZIGZAG = 0.0  # quanto la riga va a destra e a sinistra: dritta dritta sembra disegnata
+CROSS = 0.0  # quanto i capelli vicino alla riga la scavalcano (m)
+SWEPT = 0.0  # quanto i ciuffi davanti vanno all'indietro, invece di cadere sulla fronte
+JITTER = 0.0016  # quanto ogni capello va per conto suo
 GUIDES, STRANDS, POINTS = 1400, 60000, 36
 END = 1.445  # fin dove arrivano le punte
 SHORTEST = 0.2  # la ciocca più corta
@@ -153,14 +157,20 @@ VOLUME = 1.0  # quanto stanno sollevati dalla testa
 LOCKS = 2600  # in quante ciocche si raccolgono
 
 
+def part(p):
+    """Dove passa la riga all'altezza (avanti e indietro) dei punti [p]."""
+    y = p[..., 1]
+    return PART + ZIGZAG * (np.sin(75 * y) + 0.5 * np.sin(190 * y + 1.3))
+
+
 def comb(p, n):
     """Da che parte è pettinata la radice: via dalla riga, e davanti anche all'indietro."""
-    side = np.where(p[:, 0] > PART, 1.0, -1.0)
+    side = np.where(p[:, 0] > part(p), 1.0, -1.0)
     front = 1 - smooth(-0.13, -0.02, p[:, 1])
     back = smooth(-0.02, 0.035, p[:, 1])  # dietro la riga finisce: giù dritti
     low = 1 - smooth(1.70, 1.79, p[:, 2])
     x = side * (0.8 + 0.1 * front) * (1 - back) + np.clip(p[:, 0] / 0.08, -1, 1) * 0.35 * back
-    d = np.c_[x * (1 - 0.7 * low), 0.30 + 0.10 * front - 0.2 * low, 0.10 - 1.0 * low - 0.5 * back]
+    d = np.c_[x * (1 - 0.7 * low), 0.30 + (0.10 + SWEPT) * front - 0.2 * low, 0.10 - 1.0 * low - 0.5 * back]
     d -= n * (d * n).sum(axis=1, keepdims=True)
     lift = 0.12 + (0.22 + 0.28 * front) * (1 - low) * smooth(0.0, 0.035, np.abs(p[:, 0] - PART) + 0.012 * front)
     return unit(unit(d) + n * lift[:, None])
@@ -251,8 +261,8 @@ def hair(base, clothes, rig, seed=4):
         for a in range(0, len(q), 4000):
             x = q[a:a + 4000]
             dd = ((x[:, None] - to[None]) ** 2).sum(-1)
-            if True:
-                dd = dd + 1.0 * ((x[:, None, 0] > PART) != (to[None, :, 0] > PART)) + 1.0 * ((x[:, None, 1] < AHEAD) != (to[None, :, 1] < AHEAD))
+            left = x[:, 0] - part(x) + rng.normal(0, CROSS, len(x)) > 0
+            dd = dd + 1.0 * (left[:, None] != (to[None, :, 0] > part(to)[None])) + 1.0 * ((x[:, None, 1] < AHEAD) != (to[None, :, 1] < AHEAD))
             i = np.argpartition(dd, k - 1, axis=1)[:, :k] if k > 1 else dd.argmin(axis=1)[:, None]
             ids[a:a + 4000] = i
             d[a:a + 4000] = np.take_along_axis(dd, i, 1)
@@ -277,7 +287,7 @@ def hair(base, clothes, rig, seed=4):
     n1, n2 = rng.normal(0, 1, (2, len(root), 1, 3))
     f1, f2 = rng.uniform(0, 6.28, (2, len(root), 1, 1))
     x = u[None, :, None]
-    hairs += loose * 0.0016 * smooth(0.02, 0.5, x) * (n1 * np.sin(5 * x + f1) + 0.6 * n2 * np.sin(13 * x + f2))
+    hairs += loose * JITTER * smooth(0.02, 0.5, x) * (n1 * np.sin(5 * x + f1) + 0.6 * n2 * np.sin(13 * x + f2))
     hairs = solid.push(hairs, 0.0015 * smooth(0, 0.1, u)[None])
     hairs[:, 0] = root - 0.0
     cut = 1 - rng.random(len(root)) ** 3 * 0.35  # le punte non tutte pari
@@ -299,6 +309,45 @@ def hair(base, clothes, rig, seed=4):
     o.matrix_world = Matrix.Identity(4)
     bpy.context.view_layer.update()
     return o
+
+
+_still = {}
+
+
+def sway(pose):
+    """Camminando e correndo i capelli ondeggiano: le punte vanno da un lato all'altro una volta ogni due passi, si
+    sollevano a ogni passo e restano un po' indietro, sempre in ritardo sulla testa. Le radici stanno ferme."""
+    o = bpy.data.objects.get("capelli")
+    if o is None:
+        return
+    at = o.data.attributes["position"].data
+    n = len(o.data.curves)
+    if o.data.name not in _still:
+        p = np.empty(n * POINTS * 3, dtype=np.float32)
+        at.foreach_get("vector", p)
+        _still[o.data.name] = p.reshape(n, POINTS, 3)
+    p = _still[o.data.name].copy()
+    if pose != "stand":
+        running = pose.startswith("run")
+        name, _, level = pose.partition("x")
+        frames, levels = (RUN_FRAMES, RUN_STEPS) if running else (WALK_FRAMES, WALK_STEPS)
+        amount = int(level) / levels if level else 1.0
+        phase = int(name[-2:]) / frames
+        root = p[:, :1]
+        w = smooth(0.02, 0.24, root[:, :, 2] - p[:, :, 2])  # quanto pende sotto la sua radice
+        own = 0.5 * np.sin(40 * root[:, :, 0] + 31 * root[:, :, 1])  # ogni ciocca un po' per conto suo
+        turn = 2 * np.pi * phase - 1.6 * w + own
+        step = 4 * np.pi * phase - 2.2 * w + own
+        big = amount * (1.5 if running else 1.0)
+        p[:, :, 0] += big * w * (0.028 * np.sin(turn) + 0.006 * np.sin(step + 1.0))
+        p[:, :, 2] += big * w ** 2 * 0.014 * (1 + np.sin(step))
+        p[:, :, 1] += big * w ** 2 * ((0.055 if running else 0.016) + 0.012 * np.sin(step + 0.8))
+    at.foreach_set("vector", p.ravel())
+    o.data.update_tag()
+
+
+# i fotogrammi di un ciclo e i gradi del passo, come in People.kt
+WALK_FRAMES, RUN_FRAMES, WALK_STEPS, RUN_STEPS = 72, 24, 20, 10
 
 
 def thin(part):

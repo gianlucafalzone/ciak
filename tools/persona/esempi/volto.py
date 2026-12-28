@@ -6,6 +6,7 @@
 import bpy, os, sys, subprocess, math, json
 import numpy as np
 from mathutils import Vector
+from mathutils.kdtree import KDTree
 from mathutils.bvhtree import BVHTree
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import gaussian_filter
@@ -298,6 +299,46 @@ for it in range(4):
         eyes[side] += d
     put(obj["occhi"], eyes)
 
+# ---------------------------------------------------------------- i due lati del viso uguali
+# La foto è di tre quarti e storta: di faccia gli occhi venivano diversi uno dall'altro. Per la B1, quella dell'app, si
+# tiene il lato che nella foto si vede meglio (quello di destra guardandola) e l'altro è il suo specchio: forma, occhi,
+# ciglia e foto sulla pelle. Nel mezzo i due lati si fondono, se no resterebbe una cucitura.
+MIRROR = np.array([-1.0, 1.0, 1.0])
+
+
+def twin(before):
+    """Per ogni vertice il suo gemello dall'altra parte, prima di piegare la testa."""
+    tree = KDTree(len(before))
+    for i, q in enumerate(before):
+        tree.insert(q, i)
+    tree.balance()
+    return np.array([tree.find(q * MIRROR)[1] for q in before])
+
+
+def symmetric(o, before):
+    other = twin(before)
+    move = coords(o) - before
+    flipped = move[other] * MIRROR
+    k = np.clip(np.abs(before[:, 0]) / 0.012, 0, 1)[:, None]
+    one_side = np.where(before[:, :1] >= 0, move, flipped)
+    put(o, before + one_side * k + (move + flipped) / 2 * (1 - k))
+
+
+# di ogni vertice della pelle, quello da cui prende la foto: sé stesso, o il gemello dal lato buono
+source = np.arange(len(prima))
+if WHO == "B1":
+    source = np.where(prima[:, 0] >= 0, source, twin(prima))
+    symmetric(obj["pelle"], prima)
+    symmetric(obj["ciglia"], prima_ciglia)
+    symmetric(obj["occhi"], prima_occhi)
+    # uno sguardo dritto: coi due occhi specchiati l'iride pareva un filo verso il naso
+    e = coords(obj["occhi"])
+    for side, turn in ((e[:, 0] >= 0, 3.0), (e[:, 0] < 0, -3.0)):
+        a = math.radians(turn)
+        centre = (e[side].max(0) + e[side].min(0)) / 2
+        e[side] = (e[side] - centre) @ np.array([[math.cos(a), math.sin(a), 0], [-math.sin(a), math.cos(a), 0], [0, 0, 1]]) + centre
+    put(obj["occhi"], e)
+
 # ---------------------------------------------------------------- la pelle del riferimento
 img = bpy.data.images.load(ref_path)
 W, H = img.size
@@ -378,6 +419,12 @@ for corner, inner in ((33, 133), (263, 362)):
     spot *= np.clip((ref_l * 0.92 - tone) / (ref_l * 0.2), 0, 1) * 0.92
     spot = gaussian_filter(spot, face_w * 0.006)[:, :, None]
     flat = flat * (1 - spot) + near * spot
+    if WHO == "B1":  # e sotto l'angolo restava un'ombra, che da vicino pareva un occhio pesto
+        c = ref[corner, :2] + np.array([0.0, face_w * 0.06]) - out_dir * face_w * 0.03
+        under = np.clip((0.085 - np.hypot(xx - c[0], (yy - c[1]) * 1.6) / face_w) / 0.05, 0, 1) * (yy > ref[corner, 1] + face_w * 0.02)
+        under *= np.clip((ref_l * 0.98 - tone) / (ref_l * 0.18), 0, 1) * 0.8
+        under = gaussian_filter(under, face_w * 0.008)[:, :, None]
+        flat = flat * (1 - under) + near * under
 out = bpy.data.images.new("foto", W, H, alpha=True)
 px = np.ones((H, W, 4), np.float32)
 px[:, :, :3] = flat[::-1]
@@ -406,10 +453,12 @@ def project(co):
     return np.c_[q[:, 0], -q[:, 2]]
 
 
-def layer(o, weights):
+def layer(o, weights, take=None):
     m = o.data
     co = coords(o)
     p = project(co)
+    if take is not None:
+        p, weights = p[take], weights[take]
     uv = m.uv_layers.new(name="foto")
     loops = np.empty(len(m.loops), int)
     m.loops.foreach_get("vertex_index", loops)
@@ -444,7 +493,8 @@ for idx in ([61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314
             [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]):
     ring = gaussian_filter(inside(ref[idx, :2]) * 1.0, face_w * 0.012)
     w = np.maximum(w, smooth(0.05, 0.3, ring[i, j]) * (co[:, 1] < ye + 0.035))
-layer(pelle, w)
+layer(pelle, w, source)
+w = w[source]
 layer(obj["occhi"], np.ones(len(obj["occhi"].data.vertices)))
 
 # il colore del corpo come quello del viso
@@ -587,7 +637,7 @@ strip.materials.append(pelle.data.materials[0])
 layer(lips, np.ones(len(verts)))
 strip.attributes.new("fessura", "FLOAT", "POINT").data.foreach_set("value", np.full(len(verts), 0.14, np.float32))
 # la fessura fra le labbra e l'orlo delle palpebre restano neri nel render: un filo di luce col colore della foto
-p = project(coords(pelle))
+p = project(coords(pelle))[source]
 seam = np.zeros(len(p))
 for idx, width, strength in (([33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], 0.014, 0.12),
                              ([362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398], 0.014, 0.12)):
