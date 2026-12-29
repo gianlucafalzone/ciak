@@ -212,6 +212,24 @@ class LogicTest {
         assertEquals(0.0, Sight.blur(50.0, 2.0, 3.6, 3.6, 1000.0), 0.0)
     }
 
+    @Test fun robotArm() {
+        val move = Moves.byId("robot-arm")!!
+        assertFalse(move.blur)
+        // a 60 fotogrammi al secondo la camera non salta mai più di un'immagine della persona alla volta: niente scatti
+        val frames = (move.clock.cycle * 60 / 1000).toInt()
+        val az = (0..frames).map { i ->
+            val s = move.clock.progress(i / frames.toDouble())
+            People.seen(move.pose(s).at, move.subject(s)).first
+        }
+        val steps = az.zipWithNext { a, b -> b - a }
+        assertTrue("${steps.maxOf { abs(it) }}", steps.all { abs(it) < People.AZ_STEP })
+        // va sempre nello stesso verso, fa un giro ampio, parte e arriva piano
+        assertTrue(steps.all { it > -1e-9 } || steps.all { it < 1e-9 })
+        assertTrue(abs(az.last() - az.first()) > 120)
+        val moved = steps.filter { abs(it) > 1e-9 }
+        assertTrue(abs(moved.first()) < 0.1 && abs(moved.last()) < 0.1)
+    }
+
     @Test fun snorricam() {
         val move = Moves.byId("snorricam")!!
         val (w, h) = 1000.0 to 562.5

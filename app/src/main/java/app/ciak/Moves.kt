@@ -237,6 +237,11 @@ object Moves {
     private fun lerp(a: Double, b: Double, s: Double) = a + (b - a) * s
     private fun lerp(a: P3, b: P3, s: Double) = a + (b - a) * s
     private fun moving(s: Double) = s > 0.0 && s < 1.0
+    /** Come parte e si ferma un braccio robotico: velocità e accelerazione crescono e calano senza nessuno strappo. */
+    private fun glide(t: Double): Double {
+        val x = t.coerceIn(0.0, 1.0)
+        return x * x * x * (10 + x * (6 * x - 15))
+    }
 
     /**
      * Chi porta la Snorricam: cammina svelto (1,7 m/s) senza fermarsi mai, per otto cicli di due passi giusti, così quando
@@ -1653,10 +1658,10 @@ object Moves {
                 "Fuoco: manuale sul soggetto: il movimento è troppo veloce per l'AF."),
             listOf("Movimento veloce senza rallentatore: si vede solo mosso.",
                 "Ostacoli sul percorso: prova sempre a vuoto."),
-            24.0, english = "robotic arm camera shot", blur = true, extras = square,
+            24.0, english = "robotic arm camera shot", extras = square, clock = Clock(from = 0.14, to = 0.72, even = true),
             subject = { standing() },
             pose = { s ->
-                val q = smooth(smooth((s - 0.2) / 0.6))
+                val q = glide(s)
                 val a = lerp(-1.0, 1.7, q)
                 val r = lerp(1.3, 1.7, q)
                 Pose.look(P3(r * sin(a), -r * cos(a), lerp(0.55, 2.0, q)), P3(0.0, 0.0, 1.35))

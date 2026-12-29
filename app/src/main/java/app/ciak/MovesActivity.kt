@@ -992,7 +992,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val pose = move.pose(s)
         // l'iperlapse è fatto di foto ferme: niente tremolio e niente passi
         // la Snorricam è legata al corpo: i suoi sobbalzi sono già nella posa, a tempo coi passi
-        if (move.flown || move.photos > 0 || move.id == "snorricam") return pose
+        // il braccio robotico è fermo per terra: non fa passi e non trema
+        if (move.flown || move.photos > 0 || move.id == "snorricam" || move.id == "robot-arm") return pose
         // quanto si sta camminando: sale alla partenza e scende all'arrivo; un drone o un'auto non fanno passi
         val a = (s - 0.004).coerceAtLeast(0.0)
         val b = (s + 0.004).coerceAtMost(1.0)

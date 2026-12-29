@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-29-4", "29 dicembre 2026", "Il braccio robotico si muove fluido", listOf(
+            "Nel movimento «Braccio robotico» la camera ora parte piano, prende velocità e si ferma morbida e precisa, in un arco continuo di circa tre secondi, senza scatti.",
+            "Ho tolto la scia e il sobbalzo dei passi: un braccio vero è fermo per terra e, col tempo di scatto giusto, l'immagine resta nitida."
+        )),
         Entry("2026-12-29-3", "29 dicembre 2026", "Zoom nell'occhio: il battito di ciglia", listOf(
             "Nello «Zoom nell'occhio», quando la camera arriva sull'occhio, la palpebra si chiude e si riapre: veloce a scendere, più morbida a salire, con le ciglia che la seguono.",
             "Vale per la donna e per l'uomo. Per rivederlo aspetta il giro dopo del video."
