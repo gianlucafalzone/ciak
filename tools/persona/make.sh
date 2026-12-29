@@ -22,7 +22,8 @@ if [ ! -f "$B" ]; then
 fi
 cp "$HERE"/*.py .
 W="$(cygpath -w "$PWD")"
-# il soggetto: maglietta bianca e jeans; le altre persone: giacca e jeans
+# le altre persone: giacca e jeans. Il soggetto uomo di prima (maglietta bianca e jeans) è solo la base:
+# quello di adesso viene dalle foto, vedi foto/uomo/LEGGIMI.md
 $B -b -P build.py -- "$W\\subject.blend" male_casualsuit06 shoes05 short02 young_caucasian_male
 $B -b -P build.py -- "$W\\crowd.blend" male_casualsuit05 shoes01 short04 young_caucasian_male2
 # il soggetto donna non si fa qui: viene dalle foto, vedi foto/LEGGIMI.md (b1.py e donna.py fanno la modella di prima)

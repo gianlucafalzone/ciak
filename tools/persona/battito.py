@@ -16,10 +16,10 @@ OCCHI = {
         piega=[(100,800),(200,640),(350,450),(500,300),(700,205),(900,190),(1100,215),(1300,300),(1450,420),(1560,560)],
         ciglia=260),
     'e': dict(
-        sopra=[(235,795),(400,722),(520,652),(650,590),(800,553),(950,548),(1100,560),(1250,592),(1400,645),(1500,708),(1545,765)],
-        sotto=[(235,800),(380,838),(500,880),(700,908),(900,918),(1100,916),(1300,894),(1450,850),(1545,772)],
-        piega=[(150,790),(300,650),(450,540),(650,450),(850,420),(1100,430),(1300,480),(1450,560),(1650,700)],
-        ciglia=190),
+        sopra=[(60,860),(180,760),(270,685),(400,600),(520,530),(650,485),(800,462),(950,465),(1100,485),(1230,530),(1350,610),(1470,690),(1580,768)],
+        sotto=[(60,868),(180,905),(400,903),(550,935),(700,965),(850,978),(1000,982),(1150,962),(1300,915),(1450,850),(1580,774)],
+        piega=[(60,540),(250,410),(400,350),(600,320),(800,320),(1000,330),(1200,345),(1400,395),(1600,470),(1750,570),(1900,690)],
+        ciglia=180, sotto_occhio=True, tieni_angolo=True),
 }
 
 def linea(punti, xs):
@@ -53,6 +53,9 @@ def fai(cartella, nome, d):
         col = img[int(C[x]) + 6:max(int(C[x]) + 16, int(U[x]) - 8), x]
         l = col @ np.float32([.3, .59, .11])
         tinta[x] = col[(l >= np.percentile(l, 55)) & (l <= np.percentile(l, 90))].mean(0)
+    if d.get('sotto_occhio'):      # la palpebra aperta è in ombra e pare truccata: il colore della pelle da sotto l'occhio
+        for x in range(int(x0) - 60, int(x1) + 60):
+            tinta[x] = np.median(img[int(L[x]) + 62:int(L[x]) + 104, x], 0) * .86
     da, a_ = int(x0) - 60, int(x1) + 60
     tinta[:da] = tinta[da]
     tinta[a_:] = tinta[a_ - 1]
@@ -73,12 +76,14 @@ def fai(cartella, nome, d):
     # vanno via mentre la palpebra scende, al loro posto scendono quelle disegnate
     tondo = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
     chiaro = cv2.morphologyEx((img * 255).astype(np.uint8), cv2.MORPH_CLOSE, tondo).astype(np.float32) / 255
-    zona = (yy > U[None] - d['ciglia'] / 3) & (yy < U[None] + 6) & (xx > x0 + 20) & (xx < x1 + 20)
-    zona |= ((xx - x1 - 18) / 55) ** 2 + ((yy - U[int(x1) - 8] + 8) / 40) ** 2 < 1
+    zona = (yy > U[None] - d['ciglia'] / 3) & (yy < U[None] + 6) & (xx > x0 + 20) & (xx < x1 + (-30 if d.get('tieni_angolo') else 20))
+    if not d.get('tieni_angolo'):
+        zona |= ((xx - x1 - 18) / 55) ** 2 + ((yy - U[int(x1) - 8] + 8) / 40) ** 2 < 1
     fili = zona & ((cv2.GaussianBlur(chiaro, (0, 0), 2) - img) @ np.float32([.3, .59, .11]) > .045)
     # il ciuffo fitto all'angolo di fuori: più grosso di un filo, lo si prende per quanto è scuro
     angolo = ((xx - x1 - 4) / 34) ** 2 + ((yy - U[int(x1) - 8] + 2) / 26) ** 2 < 1
-    fili |= angolo & (lum < np.percentile(lum[angolo], 75) - .04)
+    if not d.get('tieni_angolo'):
+        fili |= angolo & (lum < np.percentile(lum[angolo], 75) - .04)
     fili = cv2.dilate(fili.astype(np.uint8), np.ones((5, 5), np.uint8))
     senza = cv2.inpaint((img * 255 + .5).astype(np.uint8), fili, 7, cv2.INPAINT_TELEA).astype(np.float32) / 255
     senza = img + (senza - img) * np.clip(cv2.GaussianBlur(fili.astype(np.float32) * 2, (0, 0), 1.5), 0, 1)[..., None]

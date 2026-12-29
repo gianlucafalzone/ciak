@@ -89,10 +89,10 @@ object People {
         val lids get() = prefix + "e_blink"
 
         /**
-         * La figura intera di fronte presa dalla stessa foto del viso e dell'occhio, o null se non c'è: la donna la usa
-         * nei movimenti che la vedono sempre di fronte ([frontal]), così avvicinandosi è sempre la stessa persona.
+         * La figura intera di fronte presa dalla stessa foto del viso e dell'occhio: si usa nei movimenti che vedono il
+         * soggetto sempre di fronte ([frontal]), così avvicinandosi è sempre la stessa persona.
          */
-        val portrait get() = if (this == WOMAN) "wr" else null
+        val portrait get() = prefix + "r"
     }
 
     /**

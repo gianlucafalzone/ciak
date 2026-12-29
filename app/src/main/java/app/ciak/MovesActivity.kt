@@ -3160,9 +3160,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
             val headDepth = Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
             val headPx = if (headDepth > Sight.NEAR) Sight.focal(lens, w) / headDepth * k else 0.0
-            // per la donna solo sopra la figura presa dalla stessa foto: sulle altre immagini non combaciano
+            // solo sopra la figura presa dalla stessa foto: sulle altre immagini non combaciano
             if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0 &&
-                (model.portrait == null || shown.group == model.portrait)) for (s in Sprites.details(context, model)) {
+                shown.group == model.portrait) for (s in Sprites.details(context, model)) {
                 if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
                 drawPerson(canvas, b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, s, hair)
@@ -3353,7 +3353,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** Come cammina chi si muove, adesso. */
     private var gaits: Map<Thing, People.Gait> = emptyMap()
     private val walkers = People.Gaits(move)
-    /** Se il soggetto si vede sempre di fronte: allora la donna è quella della foto ([People.Model.portrait]). */
+    /** Se il soggetto si vede sempre di fronte: allora è la figura della foto ([People.Model.portrait]). */
     private val frontal by lazy { People.frontal(move) }
 
     // ---- la scena dall'alto
@@ -3756,10 +3756,9 @@ private object Sprites {
     fun passers(context: Context): List<People.Group> = passers ?: People.PASSERS.mapNotNull { People.parse(index(context, it)) }.also { passers = it }
     private var passers: List<People.Group>? = null
 
-    /** La figura intera dalla foto, per chi ce l'ha ([People.Model.portrait]). */
+    /** La figura intera dalla foto ([People.Model.portrait]). */
     fun portrait(context: Context, model: People.Model): People.Sprite? {
-        val name = model.portrait ?: return null
-        return portraits.getOrPut(model) { People.parse(index(context, name))?.all?.firstOrNull() ?: return null }
+        return portraits.getOrPut(model) { People.parse(index(context, model.portrait))?.all?.firstOrNull() ?: return null }
     }
     private val portraits = HashMap<People.Model, People.Sprite>()
 

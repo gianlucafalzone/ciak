@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-29-5", "29 dicembre 2026", "Un uomo nuovo, dalle tue foto", listOf(
+            "L'uomo ora è quello delle tue foto: capelli scuri mossi, cappotto nero aperto, maglietta e jeans scuri. Prima era un disegno in 3D.",
+            "In «Luci» le tue lampade lo illuminano da ogni lato, con le ombre sul viso e sullo sfondo.",
+            "Nei movimenti si vede da ogni lato, anche da dietro e dall'alto, fermo, in camminata e in corsa. Nello «Zoom nell'occhio» da lontano a vicinissimo è sempre la stessa foto, col battito di ciglia.",
+            "Quello che nelle foto non si vede (il dietro delle gambe, il cappotto sotto la vita) è ricostruito."
+        )),
         Entry("2026-12-29-4", "29 dicembre 2026", "Il braccio robotico si muove fluido", listOf(
             "Nel movimento «Braccio robotico» la camera ora parte piano, prende velocità e si ferma morbida e precisa, in un arco continuo di circa tre secondi, senza scatti.",
             "Ho tolto la scia e il sobbalzo dei passi: un braccio vero è fermo per terra e, col tempo di scatto giusto, l'immagine resta nitida."

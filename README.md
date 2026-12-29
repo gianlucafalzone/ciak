@@ -206,12 +206,13 @@ cambia un movimento con una persona, il test `peopleImages` dice che mancano imm
 hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai movimenti. Il soggetto può essere l'uomo o una donna
 (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»; la scelta vale anche in «Luci» e viceversa): la donna ha gli occhi
 alla stessa altezza e le stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we`. Viene dalle foto fatte con l'AI dal proprietario,
-qui e in «Luci» (`assets/luci/donna`, `tools/luci/foto`): non la fa Blender ma `tools/persona/foto` (vedi `LEGGIMI.md`), che veste
+qui e in «Luci» (`assets/luci/donna`, `tools/luci/foto`), e così l'uomo (`m`, `l`, `n`, `f`, `e`, `r` e `assets/luci/persona`,
+`tools/persona/foto/uomo`): non la fa Blender ma `tools/persona/foto` (vedi `LEGGIMI.md`), che veste
 con le foto un corpo in ogni posa; la corsa di fianco ha le braccia rifatte dopo (`corsa.py`). Al soggetto donna il disegno
 muove i capelli col vento, di più mentre cammina o corre (`People.breeze`, `MoveView.drawPerson`: l'immagine stesa su una
 rete, col viso fermo). Nei movimenti che la vedono sempre ferma e di fronte (`People.frontal`, per esempio
-lo «Zoom nell'occhio») è invece la foto intera ritagliata (`assets/persona/wr`), nella stessa misura del viso e dell'occhio
-(`wf`, `we`), che si vedono solo sopra di lei. Nello «Zoom nell'occhio», a camera ferma sull'occhio, c'è il battito di ciglia
+lo «Zoom nell'occhio») è invece la foto intera ritagliata (`assets/persona/wr`, `r` per l'uomo), nella stessa misura del viso e dell'occhio
+(`wf`, `we`; `f`, `e`), che si vedono solo sopra quella. Nello «Zoom nell'occhio», a camera ferma sull'occhio, c'è il battito di ciglia
 (`People.blink`, `MoveView.eyelid`): sopra `we` (o `e` per l'uomo) si disegnano i pezzi con la palpebra che scende, fatti
 prima da `tools/persona/battito.py`; se il test dice che mancano sue immagini, si aggiungono all'indice e si rifà con `fai.py`. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
