@@ -14,8 +14,12 @@ Python 3 con numpy, scipy, opencv, pillow, moderngl, onnxruntime, pymatting (nel
 4. `modello.py`, `fronte2.py`, `flusso.py`: vestito e capelli dalle sagome, poi ogni foto portata a combaciare
 5. `fai.py <uscita> wm|wl|wn 80 <parte> <parti>` (`PERSONA` = `assets/persona`) e `viso.py <uscita>` per viso e occhio (`avvicina.py`)
 
+6. `corsa.py <assets/persona>` (Issue 39), **dopo** `fai.py wm`: la corsa di fianco con le braccia piegate che oscillano e il busto
+   inclinato; lavora una volta sola sulle immagini appena uscite da `fai.py` (rilanciandolo su quelle già fatte le rovina)
+
 `fai.py` rifà le viste elencate negli indici che ci sono già; `prova.py` mostra un foglio con qualche lato e qualche passo.
-Al passo i capelli si muovono un po' (`soffio` in `resa.py`). Le cartelle attese sono `foto/` e `corpo/`, una accanto all'altra.
+Al passo i capelli si muovono un po' (`soffio` in `resa.py`); il vento vero lo aggiunge l'app mentre disegna
+(`People.breeze`). Le cartelle attese sono `foto/` e `corpo/`, una accanto all'altra.
 
 ## Di fronte: `wr`, `wf`, `we` (Issue 38)
 

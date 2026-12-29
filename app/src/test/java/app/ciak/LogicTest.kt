@@ -1697,4 +1697,21 @@ class LogicTest {
         // chi prova un oggetto resta sull'oggetto
         assertEquals(Stage.Subject.THING, set.copy(subject = Stage.Subject.THING).follow(People.Model.WOMAN).subject)
     }
+    @Test
+    fun ventoSuiCapelli() {
+        fun moved(du: Double, dv: Double, push: Double = 1.0, seen: Double = 1.0) =
+            (0..200).maxOf { People.breeze(du, dv, 0.0, seen, push, it / 50.0).let { (x, y) -> Math.hypot(x, y) } }
+        // il viso e tutto quello che sta sotto le spalle restano fermi
+        assertEquals(0.0, moved(0.0, 0.125), 1e-12)
+        assertEquals(0.0, moved(0.1, 0.4), 1e-12)
+        // ai lati le punte si muovono, piu' della cima della testa, ma mai troppo
+        assertTrue(moved(0.11, 0.15) > 0.015)
+        assertTrue(moved(0.11, 0.15) < 2 * People.HAIR_SWAY)
+        assertTrue(moved(0.03, 0.01) < moved(0.11, 0.15) / 2)
+        // da dietro si muovono anche in mezzo
+        assertTrue(moved(0.0, 0.125, seen = 0.0) > 0.015)
+        // vanno dove soffia il vento
+        val left = (0..200).sumOf { People.breeze(0.11, 0.15, 0.0, 1.0, -1.0, it / 50.0).first }
+        assertTrue(left < 0)
+    }
 }

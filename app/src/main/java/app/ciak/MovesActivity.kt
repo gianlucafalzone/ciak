@@ -633,6 +633,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         private const val PLAN = 0xFF111A27.toInt()
         /** Quanto prima si aprono le immagini delle persone (millesimi). */
         private const val LOOK_AHEAD = 400L
+        /** La rete su cui si stende la donna per muoverle i capelli. */
+        private const val HAIR_COLS = 40
+        private const val HAIR_ROWS = 64
         /** L'opacità di un istante di uno scatto lungo: dove ci sono tutti si arriva a circa l'85%. */
         private val GHOST = (255 * (1 - 0.15.pow(1.0 / Moves.PHOTO_SAMPLES))).roundToInt()
 
@@ -3148,8 +3151,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         sprite.colorFilter = if (haze > 0.01 || dark < 1 || light != Daylight.DAY) hazeFilter(haze, dark, spared) else null
         sprite.alpha = ghost
         val blur = if (softness > 1.2) min(8.0, softness / 1.2).toFloat() else 1f
+        val hair = hairWind(pose, t, shown, bitmap)
         if (blur <= 1f) {
-            canvas.drawBitmap(bitmap, m, sprite)
+            drawPerson(canvas, bitmap, m, shown, hair)
             // vicinissimi, proprio di fronte: sopra il viso nitido e poi l'occhio (immagini apposta, molto più grandi,
             // fatte dallo stesso lato: cadono negli stessi punti)
             // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
@@ -3160,7 +3164,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 (model.portrait == null || shown.group == model.portrait)) for (s in Sprites.details(context, model)) {
                 if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
-                canvas.drawBitmap(b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, sprite)
+                drawPerson(canvas, b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, s, hair)
             }
             return
         }
@@ -3177,7 +3181,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val filter = sprite.colorFilter
         sprite.colorFilter = null
         sprite.alpha = 255
-        sheetCanvas.drawBitmap(bitmap, m, sprite)
+        drawPerson(sheetCanvas, bitmap, m, shown, hair)
         sprite.alpha = ghost
         sprite.colorFilter = filter
         canvas.drawBitmap(sheet, Rect(0, 0, sw, sh), RectF(bounds.left, bounds.top, bounds.left + sw * blur, bounds.top + sh * blur), sprite)
@@ -3225,6 +3229,69 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         // girata al contrario o schiacciata in una riga: meglio niente
         if (a * b <= 0f) return null
         return spriteMatrixOut.apply { setPolyToPoly(src, 0, dst, 0, 3) }
+    }
+
+    /** Il vento sui capelli di chi si sta disegnando: dove stanno la cima della testa e il viso ([People.breeze]). */
+    private class Hair(val crownU: Double, val crownV: Double, val face: Double, val seen: Double, val push: Double)
+
+    /** La cima della testa in ogni immagine (metri a destra e in su dal punto per terra). */
+    private val crowns = HashMap<String, Pair<Double, Double>>()
+    private val strands = FloatArray((HAIR_COLS + 1) * (HAIR_ROWS + 1) * 2)
+
+    /** Null se non c'è niente da muovere: solo il soggetto donna ha i capelli al vento, visto non troppo dall'alto. */
+    private fun hairWind(pose: Pose, t: Thing, s: People.Sprite, bitmap: Bitmap): Hair? {
+        if (model != People.Model.WOMAN || t.kind != Thing.Kind.SUBJECT || t.tone > 0 || s.el > 40) return null
+        val crown = crowns.getOrPut("${s.file} ${bitmap.width}") { crown(s, bitmap) ?: return null }
+        // il vento della scena e, per chi cammina o corre, l'aria che gli viene in faccia: i capelli vanno indietro
+        val ahead = P3(sin(t.facing), cos(t.facing))
+        val gait = gaits[t]
+        val speed = if (gait == null) 0.0 else gait.amount * if (gait.running) 1.0 else 0.45
+        val air = P3(0.55 + 0.35 * wind(t.at), 0.15, 0.0) - ahead * speed
+        val face = P3(0.0, 0.085, 0.0).dot(People.across(s))
+        val seen = ((cos(Math.toRadians(s.az.toDouble())) + 0.5) / 0.5).coerceIn(0.0, 1.0)
+        return Hair(crown.first, crown.second, face, seen, air.dot(pose.right))
+    }
+
+    /** Dalle righe più alte dell'immagine [s]: la cima della testa. */
+    private fun crown(s: People.Sprite, bitmap: Bitmap): Pair<Double, Double>? {
+        val scale = bitmap.width.toDouble() / s.w
+        val rows = min(bitmap.height, (0.4 * s.pxPerM * scale).toInt() + 1)
+        val pixels = IntArray(bitmap.width * rows)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, rows)
+        val top = pixels.indexOfFirst { (it ushr 24) > 128 }
+        if (top < 0) return null
+        val y = top / bitmap.width
+        var sum = 0.0
+        var n = 0
+        for (row in y until min(rows, y + (0.04 * s.pxPerM * scale).toInt() + 1)) for (x in 0 until bitmap.width)
+            if ((pixels[row * bitmap.width + x] ushr 24) > 128) {
+                sum += x
+                n++
+            }
+        return (s.x + sum / n / scale - s.ax) / s.pxPerM to (s.ay - s.y - y / scale) / s.pxPerM
+    }
+
+    /** L'immagine [s] di una persona con la matrice [m]; con i capelli al vento la si stende su una rete che li muove. */
+    private fun drawPerson(canvas: Canvas, bitmap: Bitmap, m: Matrix, s: People.Sprite, hair: Hair?) {
+        if (hair == null) {
+            canvas.drawBitmap(bitmap, m, sprite)
+            return
+        }
+        val ppm = s.pxPerM * bitmap.width / s.w
+        var i = 0
+        for (row in 0..HAIR_ROWS) for (col in 0..HAIR_COLS) {
+            val x = bitmap.width * col / HAIR_COLS.toFloat()
+            val y = bitmap.height * row / HAIR_ROWS.toFloat()
+            val du = (s.x - s.ax) / s.pxPerM + x / ppm - hair.crownU
+            val dv = hair.crownV - ((s.ay - s.y) / s.pxPerM - y / ppm)
+            val (dx, dy) = People.breeze(du, dv, hair.face, hair.seen, hair.push, air)
+            strands[i++] = x + (dx * ppm).toFloat()
+            strands[i++] = y + (dy * ppm).toFloat()
+        }
+        canvas.save()
+        canvas.concat(m)
+        canvas.drawBitmapMesh(bitmap, HAIR_COLS, HAIR_ROWS, strands, 0, null, 0, sprite)
+        canvas.restore()
     }
 
     private val spriteMatrixOut = Matrix()
