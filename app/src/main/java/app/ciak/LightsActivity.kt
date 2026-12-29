@@ -365,7 +365,7 @@ class LightsActivity : CiakActivity() {
             save()
             show()
         }
-        sony.addView(ui.text("Bloccala per vedere quanto schiarisce o scurisce ogni lampada.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 6))
+        sony.addView(ui.text("In automatica la camera compensa la potenza solo in parte. Bloccala per vedere tutta la differenza di ogni lampada.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 6))
         ui.label(sony, "Bilanciamento del bianco")
         ui.tiles(sony, LightSet.WHITES.map { "${it}K" }, "${set.white}K", LightSet.WHITES.size) { label ->
             set = set.copy(white = label.dropLast(1).toInt())
@@ -613,7 +613,7 @@ object Lit {
         subject()
         val lux = set.locked ?: expose(out, back, set)
         wall()
-        val gain = (TONES / TOP / lux).toFloat()
+        val gain = (TONES / TOP / LightMath.seen(lux)).toFloat()
         val px = IntArray(N)
         rows { from, to ->
             for (i in from until to) {
@@ -634,7 +634,7 @@ object Lit {
         for (i in 0 until N step 11) if (back[i] < 0.5f)
             on[n++] = max(0.2126f * out[i * 3] + 0.7152f * out[i * 3 + 1] + 0.0722f * out[i * 3 + 2], max(out[i * 3], out[i * 3 + 2]) * 0.5f)
         val high = if (n == 0) 0f else { on.sort(0, n); on[(n * 0.96).toInt()] }
-        return LightMath.exposure(high / 0.75, set.lights.sumOf { it.lux })
+        return LightMath.exposure(high / 0.66, set.lights.sumOf { it.lux })
     }
 }
 

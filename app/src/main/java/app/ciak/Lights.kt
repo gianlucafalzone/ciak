@@ -301,6 +301,15 @@ object LightMath {
      */
     fun exposure(high: Double, total: Double) = maxOf(high, total / 3, FLOOR)
 
+    /** Con questi lux l'esposizione automatica fa l'immagine a metà: con più luce si vede più chiara, con meno più scura. */
+    const val MIDDLE = 800.0
+
+    /**
+     * I lux per cui si disegna l'immagine esposta per [lux]. La camera compensa la potenza solo in parte, così alzando o
+     * abbassando una lampada si vede la differenza; per la Sony vale sempre l'esposizione giusta, [lux].
+     */
+    fun seen(lux: Double) = lux / (lux / MIDDLE).pow(0.25).coerceIn(0.75, 1.2)
+
     /** L'ISO che ci vuole a f/2.8 e 1/50 perché un foglio bianco con [lux] lux sia appena sotto il massimo. */
     fun iso(lux: Double) = 250 * 2.8 * 2.8 * 50 / lux
 

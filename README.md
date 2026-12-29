@@ -48,7 +48,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   (`Stage.kept`): lo illumina solo la sua lampada, calcolata punto per punto: un alone gaussiano dietro
   il soggetto (`Stage.wallLux`, `Stage.halo`), largo quanto il fascio; con «Spot sullo sfondo» (`Placed.focus`) si stringe e scurisce più in fretta.
   LS 60d e P60x sono le principali (`Lamp.key`), AL-MC e PT1c le luci d'effetto. L'esposizione automatica si misura solo
-  sulla luce del soggetto e non schiarisce oltre ISO 320 (`LightMath.exposure`), così le potenze si vedono per quello che sono. Le
+  sulla luce del soggetto e non schiarisce oltre ISO 320 (`LightMath.exposure`), così le potenze si vedono per quello che sono, e compensa la potenza solo in parte (`LightMath.seen`). Le
   immagini sono fatte prima in Blender, una per direzione della lampada (`assets/luci`, `tools/luci/stage.py`): `Stage.mix` sceglie
   quali servono e `Lit` le somma in luce vera, ognuna con forza e colore della sua lampada. Una luce grande (softbox) è la
   somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi in 3D di prima (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
@@ -208,7 +208,8 @@ hanno una griglia fissa di viste (`People.passerViews`), che non dipende dai mov
 (`People.Model`, si sceglie nel movimento in «Chi c'è davanti»; la scelta vale anche in «Luci» e viceversa): la donna ha gli occhi
 alla stessa altezza e le stesse viste, nei gruppi `wm`, `wl`, `wn`, `wf`, `we`. Viene dalle foto fatte con l'AI dal proprietario,
 qui e in «Luci» (`assets/luci/donna`, `tools/luci/foto`), e così l'uomo (`m`, `l`, `n`, `f`, `e`, `r` e `assets/luci/persona`,
-`tools/persona/foto/uomo`): non la fa Blender ma `tools/persona/foto` (vedi `LEGGIMI.md`), che veste
+`tools/persona/foto/uomo`; in «Luci» le immagini di tutti e due si ripassano con `tools/luci/correggi.py`, che toglie la luce
+della strada rimasta nelle foto): non la fa Blender ma `tools/persona/foto` (vedi `LEGGIMI.md`), che veste
 con le foto un corpo in ogni posa; la corsa di fianco ha le braccia rifatte dopo (`corsa.py`). Al soggetto donna il disegno
 muove i capelli col vento, di più mentre cammina o corre (`People.breeze`, `MoveView.drawPerson`: l'immagine stesa su una
 rete, col viso fermo). Nei movimenti che la vedono sempre ferma e di fronte (`People.frontal`, per esempio

@@ -8,7 +8,8 @@ Come la donna (vedi `../LEGGIMI.md`), con le foto dell'uomo (fatte con l'AI dal 
 Le cartelle attese sono `uomo/` e `corpo/`, una accanto all'altra, più `foto/lib` con le librerie. Nell'ordine:
 
 1. in `uomo/`: `rit.py`, `int.py`, `int2.py <n>` (i ritagli), `reg.py` (l'occhio sul viso), `avv.py` (da lontano a vicinissimo)
-2. in `uomo/`: `python foto_uomo.py - <uscita>` fa le 182 immagini di «Luci» (`assets/luci/persona`)
+2. in `uomo/`: `python foto_uomo.py - <uscita>` fa le 182 immagini di «Luci» (`assets/luci/persona`); poi, una volta sola,
+   `python tools/luci/correggi.py <uscita>` (colore della pelle e ombre; vale anche per `tools/luci/foto/foto.py`, la donna)
 3. in `corpo/`: `scheletro.py -- pose.txt corpo.npz` da Blender con MPFB (vedi `tools/persona/make.sh`; usa `gait.py`)
 4. in `corpo/`: `s2d.py`, `adatta.py`, `fronte2.py`, poi `corri.sh` (`modello.py`, `flusso.py` e il foglio di prova)
 5. in `corpo/`: `fai.py <uscita> m|l|n 80 <parte> <parti>` (`PERSONA` = `assets/persona`, legge da lì l'elenco delle viste e scrive un

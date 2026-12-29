@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-30-1", "30 dicembre 2026", "Luci: colori naturali e ombre più pulite", listOf(
+            "In «Luci» la donna e l'uomo non hanno più quel giallo: a 5600K la pelle ha un colore naturale. Era la luce della strada rimasta nelle foto da cui sono fatti.",
+            "Sul viso e sul corpo ci sono meno chiazze, le ombre hanno bordi più morbidi e non vanno al nero pieno.",
+            "Il viso non viene più bruciato dalla troppa esposizione, e alzando o abbassando la potenza di una lampada ora l'immagine si schiarisce o si scurisce, anche in «Automatica». I dati delle lampade restano quelli di chi le fa."
+        )),
         Entry("2026-12-29-6", "29 dicembre 2026", "Luci: sullo sfondo arriva solo la sua lampada", listOf(
             "In «Luci» le lampade puntate sul soggetto, davanti, di lato o dietro, ora non illuminano più lo sfondo.",
             "Lo sfondo lo illumina solo la lampada che scegli nel riquadro «Sfondo»: resta com'è anche se metti la griglia sulle altre. Senza, è nero."

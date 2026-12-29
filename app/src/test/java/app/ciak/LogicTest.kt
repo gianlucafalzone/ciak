@@ -982,6 +982,12 @@ class LogicTest {
         assertEquals(LightMath.FLOOR, LightMath.exposure(0.0, 0.0), 0.001)
         assertEquals("1/50 · f/2.8 · ISO 320", LightMath.setting(LightMath.FLOOR))
         assertEquals(900.0, LightMath.exposure(900.0, 300.0), 0.001)
+        // la camera compensa solo in parte: con più luce l'immagine resta un po' più chiara (lux / seen cresce), senza esagerare
+        val bright = listOf(LightMath.FLOOR, 500.0, 800.0, 1200.0, 1600.0).map { it / LightMath.seen(it) }
+        assertEquals(bright.sorted(), bright)
+        assertTrue(bright.last() > bright.first() * 1.4)
+        assertEquals(1.0, LightMath.MIDDLE / LightMath.seen(LightMath.MIDDLE), 1e-9)
+        assertEquals(1.2, 50000.0 / LightMath.seen(50000.0), 1e-9)
         // principali solo la 60d e la P60x; chi va sullo sfondo si dice che non serve più per il soggetto
         assertEquals(listOf(Lamp.LS60D, Lamp.P60X), Lamp.entries.filter { it.key })
         assertTrue(LightSet.START.withBackground(Lamp.LS60D).advice().any { "non la puoi usare per il soggetto" in it && "P60x" in it })
