@@ -3165,6 +3165,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
                 if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
                 drawPerson(canvas, b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, s, hair)
+                if (move.id == "eye" && s.group == model.details.last()) eyelid(canvas, pose, t, k, right, ahead, w, h, hair)
             }
             return
         }
@@ -3185,6 +3186,17 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         sprite.alpha = ghost
         sprite.colorFilter = filter
         canvas.drawBitmap(sheet, Rect(0, 0, sw, sh), RectF(bounds.left, bounds.top, bounds.left + sw * blur, bounds.top + sh * blur), sprite)
+    }
+
+    /** Il battito di ciglia sull'occhio da vicino: sopra quello aperto il pezzo con la palpebra al punto giusto. */
+    private fun eyelid(canvas: Canvas, pose: Pose, t: Thing, k: Double, right: P3, ahead: P3, w: Double, h: Double, hair: Hair?) {
+        val lids = Sprites.lids(context, model)
+        // si aprono tutti prima, così al momento del battito sono pronti
+        for (lid in lids) Sprites.load(context, lid.file)
+        val step = People.blink((turn() - People.BLINK_AT) * move.clock.cycle)
+        val lid = lids.getOrNull(step - 1) ?: return
+        val b = Sprites.now(context, lid.file, false) ?: return
+        drawPerson(canvas, b, spriteMatrix(pose, t, lid, k, right, ahead, b, w, h) ?: return, lid, hair)
     }
 
     /**
@@ -3754,6 +3766,13 @@ private object Sprites {
     fun details(context: Context, model: People.Model): List<People.Sprite> = details.getOrPut(model) {
         model.details.mapNotNull { People.parse(index(context, it))?.all?.firstOrNull() }
     }
+
+    /** La palpebra che scende, dal primo gradino (appena socchiusa) all'ultimo (chiusa). */
+    fun lids(context: Context, model: People.Model): List<People.Sprite> = lids.getOrPut(model) {
+        val group = People.parse(index(context, model.lids)) ?: return@getOrPut emptyList()
+        (1..People.BLINK_STEPS).mapNotNull { group.sprites["blink$it"]?.firstOrNull() }
+    }
+    private val lids = HashMap<People.Model, List<People.Sprite>>()
 
     private fun key(file: String, half: Boolean) = if (half) "$file/2" else file
 

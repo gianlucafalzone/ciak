@@ -51,6 +51,28 @@ object People {
     }
 
     /**
+     * Il battito di ciglia nello zoom nell'occhio: in quanti gradini scende la palpebra (le immagini «blink1»…«blink10»,
+     * tools/persona/battito.py), a che punto del giro comincia (la camera è già ferma sull'occhio) e quanto dura.
+     */
+    const val BLINK_STEPS = 10
+    const val BLINK_AT = 0.85
+    const val BLINK_MS = 430.0
+
+    /**
+     * Quanto è chiusa la palpebra (0 aperta, [BLINK_STEPS] chiusa) a [ms] dall'inizio del battito: come quello vero, chiude
+     * in fretta, resta chiusa un attimo e riapre più piano.
+     */
+    fun blink(ms: Double): Int {
+        val closed = when {
+            ms <= 0 || ms >= BLINK_MS -> 0.0
+            ms < 130 -> (ms / 130).let { it * it * (3 - 2 * it) }
+            ms < 180 -> 1.0
+            else -> ((BLINK_MS - ms) / (BLINK_MS - 180)).let { it * it }
+        }
+        return Math.round(closed * BLINK_STEPS).toInt()
+    }
+
+    /**
      * Chi fa il soggetto. La donna di Blender ha gli occhi alla stessa altezza e fa passi lunghi uguali: le viste che
      * servono sono le stesse, e i suoi gruppi hanno il nome con [prefix] davanti.
      */
@@ -62,6 +84,9 @@ object People {
 
         /** Il viso e l'occhio da vicinissimo. */
         val details get() = listOf(prefix + "f", prefix + "e")
+
+        /** L'indice dei pezzi della palpebra che scende, da disegnare sopra l'occhio. */
+        val lids get() = prefix + "e_blink"
 
         /**
          * La figura intera di fronte presa dalla stessa foto del viso e dell'occhio, o null se non c'è: la donna la usa

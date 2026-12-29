@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-29-3", "29 dicembre 2026", "Zoom nell'occhio: il battito di ciglia", listOf(
+            "Nello «Zoom nell'occhio», quando la camera arriva sull'occhio, la palpebra si chiude e si riapre: veloce a scendere, più morbida a salire, con le ciglia che la seguono.",
+            "Vale per la donna e per l'uomo. Per rivederlo aspetta il giro dopo del video."
+        )),
         Entry("2026-12-29-2", "29 dicembre 2026", "Il vento nei capelli e una corsa più vera", listOf(
             "Nei movimenti i capelli della donna ora si muovono col vento: le punte ondeggiano, il viso resta fermo, e quando cammina o corre vanno indietro.",
             "Nella corsa (in «Camera car») le braccia sono piegate e vanno avanti e indietro, le mani sono raccolte e il busto è un po' inclinato in avanti.",

@@ -28,3 +28,9 @@ la vedono sempre di fronte. `wr`, `wf` e `we` sono nella stessa misura: **610 pi
 1,7107 m, foto non ruotata, l'iride di `we` a x = 0,029 m. `viso.py` misura invece sulla distanza fra gli occhi (0,066 m),
 che rimpiccioliva il viso di un quinto rispetto al corpo e raddrizzava la testa: rifacendo `wf` e `we` con quello, vanno
 riportati a questa misura, se no lo zoom sull'occhio torna a sdoppiare viso e capelli.
+
+## Il battito di ciglia (Issue 40)
+
+`python3 tools/persona/battito.py app/src/main/assets/persona` (dalla cartella del repository) rifà, da `we` e da `e`, i
+pezzi `blink1`…`blink10` e gli indici `we_blink.txt` ed `e_blink.txt`. Va rilanciato se cambia l'immagine dell'occhio
+(i punti degli orli sono scritti nello script).

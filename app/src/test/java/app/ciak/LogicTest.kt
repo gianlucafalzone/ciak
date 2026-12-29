@@ -1378,6 +1378,26 @@ class LogicTest {
         }
     }
 
+    /** Il battito di ciglia: chiude in fretta, riapre più piano, a camera ferma; ci sono tutti i pezzi di lui e di lei. */
+    @Test fun blink() {
+        assertEquals(0, People.blink(-10.0))
+        assertEquals(People.BLINK_STEPS, People.blink(150.0))
+        assertEquals(0, People.blink(People.BLINK_MS))
+        val steps = (0..430 step 10).map { People.blink(it.toDouble()) }
+        val closed = steps.indexOf(People.BLINK_STEPS)
+        assertEquals(steps.take(closed + 1).sorted(), steps.take(closed + 1))
+        assertEquals(steps.drop(closed).sortedDescending(), steps.drop(closed))
+        // comincia a movimento finito e finisce prima che il giro ricominci
+        val clock = Moves.byId("eye")!!.clock
+        assertTrue(People.BLINK_AT > clock.to)
+        assertTrue(People.BLINK_AT + People.BLINK_MS / clock.cycle < 1)
+        val assets = java.io.File("src/main/assets")
+        for (model in People.Model.entries) {
+            val group = People.parse(java.io.File(assets, "persona/${model.lids}.txt").readText())!!
+            for (i in 1..People.BLINK_STEPS) assertTrue("$model $i", java.io.File(assets, group.sprites["blink$i"]!!.single().file).exists())
+        }
+    }
+
     /** Nello zoom nell'occhio la donna è sempre la stessa foto; chi gira attorno o cammina usa le viste da ogni lato. */
     @Test fun frontalSubject() {
         assertTrue(People.frontal(Moves.byId("eye")!!))
