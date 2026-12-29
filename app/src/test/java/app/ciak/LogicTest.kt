@@ -1364,7 +1364,7 @@ class LogicTest {
             assertEquals(name, needed[tier], all.map { People.View(it.pose, it.el, it.az) }.toSet())
             assertEquals(name, all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/$name").list()!!.toSet())
         }
-        for (model in People.Model.entries) for (name in model.details) {
+        for (model in People.Model.entries) for (name in model.details + listOfNotNull(model.portrait)) {
             val all = People.parse(java.io.File(assets, "persona/$name.txt").readText())!!.all
             assertEquals(name, listOf("$name/stand_e0_a0.webp"), all.map { it.file.removePrefix("persona/") })
             assertTrue(name, java.io.File(assets, all[0].file).exists())
@@ -1376,6 +1376,15 @@ class LogicTest {
             assertEquals(name, People.passerViews(), group.all.map { People.View(it.pose, it.el, it.az) }.toSet())
             assertEquals(name, group.all.map { it.file.substringAfterLast('/') }.toSet(), java.io.File(assets, "persona/$name").list()!!.toSet())
         }
+    }
+
+    /** Nello zoom nell'occhio la donna è sempre la stessa foto; chi gira attorno o cammina usa le viste da ogni lato. */
+    @Test fun frontalSubject() {
+        assertTrue(People.frontal(Moves.byId("eye")!!))
+        for (id in listOf("orbit", "follow", "turntable", "snorricam")) assertFalse(id, People.frontal(Moves.byId(id)!!))
+        // viso, occhio e figura intera sono nella stessa misura: l'iride cade dove il movimento guarda
+        val eye = People.parse(java.io.File("src/main/assets/persona/we.txt").readText())!!.all.single()
+        assertTrue(People.at(eye, P3(People.EYE.x, 0.0, People.MODEL_EYE))[0] in eye.w * 0.3..eye.w * 0.7)
     }
 
     @Test fun streets() {
