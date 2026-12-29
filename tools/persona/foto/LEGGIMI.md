@@ -16,3 +16,11 @@ Python 3 con numpy, scipy, opencv, pillow, moderngl, onnxruntime, pymatting (nel
 
 `fai.py` rifà le viste elencate negli indici che ci sono già; `prova.py` mostra un foglio con qualche lato e qualche passo.
 Al passo i capelli si muovono un po' (`soffio` in `resa.py`). Le cartelle attese sono `foto/` e `corpo/`, una accanto all'altra.
+
+## Di fronte: `wr`, `wf`, `we` (Issue 38)
+
+`wr` è la foto intera (`tools/luci/foto/intera.jpg`) ritagliata, con sopra la testa di `wf`; serve nei movimenti che
+la vedono sempre di fronte. `wr`, `wf` e `we` sono nella stessa misura: **610 pixel della foto intera per metro**, occhi a
+1,7107 m, foto non ruotata, l'iride di `we` a x = 0,029 m. `viso.py` misura invece sulla distanza fra gli occhi (0,066 m),
+che rimpiccioliva il viso di un quinto rispetto al corpo e raddrizzava la testa: rifacendo `wf` e `we` con quello, vanno
+riportati a questa misura, se no lo zoom sull'occhio torna a sdoppiare viso e capelli.

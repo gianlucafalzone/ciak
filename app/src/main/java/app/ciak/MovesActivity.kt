@@ -3064,6 +3064,7 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** L'immagine giusta di [t] per la camera [from]: la posa dal passo ([gait]) e la vista più vicina, una sola. */
     private fun look(from: Pose, t: Thing, gait: People.Gait?, size: Double): Look? {
         if (t.tone > 0) return Sprites.passers(context).getOrNull(t.tone - 1)?.let { People.passer(it, from.at, t, gaits[t] ?: still) }?.let { Look(it, false) }
+        if (t.kind == Thing.Kind.SUBJECT && frontal) Sprites.portrait(context, model)?.let { return Look(it, size * 2 < it.pxPerM) }
         val group = Sprites.people(context, model)[t.kind == Thing.Kind.SUBJECT] ?: return null
         val (az, el) = People.seen(from.at, t)
         val sprite = People.nearest(group, (gait ?: still).pose(t), el, az) ?: return null
@@ -3108,6 +3109,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
         val want = look(seenFrom ?: pose, t, gaits[t], size) ?: return
         var shown = want.sprite
         var bitmap = Sprites.cached(shown.file, want.half)
+        // la figura dalla foto non ha immagini accanto che le somiglino: la si apre subito
+        if (bitmap == null && shown.group == model.portrait) bitmap = Sprites.now(context, shown.file, want.half) ?: return
         if (bitmap == null) {
             Sprites.load(context, shown.file, want.half)
             val group = (if (t.tone > 0) Sprites.passers(context)[t.tone - 1] else Sprites.people(context, model)[t.kind == Thing.Kind.SUBJECT]) ?: return
@@ -3152,7 +3155,9 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
             // quanto è ingrandita la testa (da vicino molto più del corpo): il viso e poi l'occhio quando servono
             val headDepth = Sight.local(pose, t.at + P3(0.0, 0.0, 1.6 * k)).z
             val headPx = if (headDepth > Sight.NEAR) Sight.focal(lens, w) / headDepth * k else 0.0
-            if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0) for (s in Sprites.details(context, model)) {
+            // per la donna solo sopra la figura presa dalla stessa foto: sulle altre immagini non combaciano
+            if (t.kind == Thing.Kind.SUBJECT && shown.pose == "stand" && shown.az == 0 && shown.el == 0 &&
+                (model.portrait == null || shown.group == model.portrait)) for (s in Sprites.details(context, model)) {
                 if (headPx < s.pxPerM * 0.25) continue
                 val b = Sprites.cached(s.file) ?: run { Sprites.load(context, s.file); null } ?: continue
                 canvas.drawBitmap(b, spriteMatrix(pose, t, s, k, right, ahead, b, w, h) ?: continue, sprite)
@@ -3268,6 +3273,8 @@ class MoveView(context: Context, private val move: Move, private val full: Boole
     /** Come cammina chi si muove, adesso. */
     private var gaits: Map<Thing, People.Gait> = emptyMap()
     private val walkers = People.Gaits(move)
+    /** Se il soggetto si vede sempre di fronte: allora la donna è quella della foto ([People.Model.portrait]). */
+    private val frontal by lazy { People.frontal(move) }
 
     // ---- la scena dall'alto
 
@@ -3668,6 +3675,13 @@ private object Sprites {
     /** Le immagini dei passanti, uno per posto ([People.PASSERS]). */
     fun passers(context: Context): List<People.Group> = passers ?: People.PASSERS.mapNotNull { People.parse(index(context, it)) }.also { passers = it }
     private var passers: List<People.Group>? = null
+
+    /** La figura intera dalla foto, per chi ce l'ha ([People.Model.portrait]). */
+    fun portrait(context: Context, model: People.Model): People.Sprite? {
+        val name = model.portrait ?: return null
+        return portraits.getOrPut(model) { People.parse(index(context, name))?.all?.firstOrNull() ?: return null }
+    }
+    private val portraits = HashMap<People.Model, People.Sprite>()
 
     /** Il viso e poi l'occhio, per i primissimi piani di fronte. */
     fun details(context: Context, model: People.Model): List<People.Sprite> = details.getOrPut(model) {
