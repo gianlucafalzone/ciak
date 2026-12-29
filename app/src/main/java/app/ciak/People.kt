@@ -335,4 +335,34 @@ object People {
         val e = Math.toRadians(minOf(s.el.toDouble(), 89.9))
         return P3(sin(a) * sin(e), -cos(a) * sin(e), cos(e))
     }
+
+    /**
+     * Il vento sui capelli (corti) della donna: di quanto si sposta nell'immagine (metri, a destra e in giù) il punto
+     * che sta a [du] metri a destra e [dv] metri sotto la cima della testa, al secondo [time]. [face] è di quanto il viso
+     * sta a destra della cima (di profilo) e [seen] quanto lo si vede (1 di fronte o di lato, 0 da dietro): il viso non si
+     * muove. [push] è dove soffia il vento sull'immagine, da -1 (a sinistra) a 1, e anche quanto è forte. La cima si muove
+     * appena, le punte di più; dalle spalle in giù niente.
+     */
+    fun breeze(du: Double, dv: Double, face: Double, seen: Double, push: Double, time: Double): Pair<Double, Double> {
+        val high = smooth(-0.03, 0.02, dv) * (1 - smooth(HAIR_END - 0.06, HAIR_END, dv))
+        val wide = 1 - smooth(0.17, 0.22, abs(du))
+        val skin = smooth(1.0, 1.4, hypot((du - face) / 0.108, (dv - 0.18) / 0.12))
+        val weight = high * wide * (1 - seen * (1 - skin)) * (0.3 + 0.7 * smooth(0.02, 0.15, dv))
+        if (weight <= 0.0) return 0.0 to 0.0
+        val wave = sin(time * 9.0 - dv * 40 + du * 18)
+        val flutter = sin(time * 14.0 - dv * 25 - du * 55)
+        val strength = abs(push).coerceAtMost(1.0)
+        val x = weight * HAIR_SWAY * (push.coerceIn(-1.0, 1.0) * (0.75 + 0.25 * wave) + 0.25 * flutter * (0.4 + 0.6 * strength))
+        val y = -weight * HAIR_SWAY * (0.35 * strength + 0.25 * wave * (0.4 + 0.6 * strength))
+        return x to y
+    }
+
+    /** Quanto si spostano al massimo le punte dei capelli (m), e fin dove arrivano sotto la cima della testa. */
+    const val HAIR_SWAY = 0.03
+    const val HAIR_END = 0.31
+
+    private fun smooth(from: Double, to: Double, v: Double): Double {
+        val t = ((v - from) / (to - from)).coerceIn(0.0, 1.0)
+        return t * t * (3 - 2 * t)
+    }
 }
