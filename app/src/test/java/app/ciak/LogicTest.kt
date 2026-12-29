@@ -921,10 +921,18 @@ class LogicTest {
             assertTrue("$n ${s.folder}", java.io.File("src/main/assets/luci/${s.folder}/$n.webp").exists())
         // proprio nel punto di un'immagine basta quella
         assertEquals(mapOf("e10_a40" to 1.0), Stage.mix(near.copy(lamp = Lamp.LS60D, az = 40.0, up = Math.tan(Math.toRadians(10.0)))).filter { it.value > 0.001 }.mapValues { Math.round(it.value * 100) / 100.0 })
-        // con la lampada vicina lo sfondo si scurisce
-        val front = Placed(Lamp.LS60D, dist = 1.5, up = 0.0)
-        assertEquals(1.0, Stage.behind(front), 0.001)
-        assertTrue(Stage.behind(front.copy(dist = 0.5)) < 0.4)
+        // le lampade davanti e di lato sullo sfondo non arrivano, con o senza griglia; il soggetto resta intero
+        for (lamp in Lamp.entries) for (az in listOf(0.0, 45.0, -90.0, 115.0)) for (grid in listOf(false, true)) {
+            val l = Placed(lamp, az = az, box = grid && lamp.boxed != null, grid = grid)
+            assertEquals(0f, Stage.kept(l, 1f), 0f)
+            assertEquals(1f, Stage.kept(l, 0f), 0f)
+            assertEquals(0.5f, Stage.kept(l, 0.5f), 0f)
+        }
+        // in controluce si spegne solo dov'è tutto sfondo: il bordo sui capelli resta
+        Placed(Lamp.PT1C, az = -140.0).let {
+            assertEquals(0f, Stage.kept(it, 1f), 0f)
+            assertEquals(1f, Stage.kept(it, 0.5f), 0f)
+        }
         // i colori: col bianco della camera uguale alla lampada è neutro; più calda, più rosso che blu
         for (c in LightMath.white(5600, 5600)) assertEquals(1.0, c, 0.001)
         LightMath.white(3200, 5600).let { assertTrue(it[0] > 1.2 && it[2] < 0.7) }
@@ -992,11 +1000,6 @@ class LogicTest {
         }
         assertTrue(Stage.wallLux(tight, 0.0, 0.0) > 5 * Stage.wallLux(wide, 0.0, 0.0))
         assertTrue(Stage.wallLux(tight, -0.6, 0.0) / Stage.wallLux(tight, 0.0, 0.0) < Stage.wallLux(wide, -0.6, 0.0) / Stage.wallLux(wide, 0.0, 0.0) / 3)
-        // anche puntata sul soggetto, con la lente stretta fa un alone sullo sfondo; col softbox no
-        val frontal = Placed(Lamp.LS60D, dist = 1.2, up = 0.0, beam = 15)
-        assertEquals(1.0, Stage.halo(frontal, 0.0, 0.0), 0.001)
-        assertTrue(Stage.halo(frontal, 0.6, 0.0) < 0.5)
-        assertEquals(1.0, Stage.halo(frontal.copy(box = true), 0.6, 0.0), 0.0)
         // il centro dell'immagine è lo sfondo dietro il soggetto
         for (s in Stage.Subject.entries) Stage.onWall(s, Stage.W / 2, Stage.H / 2).let { (x, z) ->
             assertEquals(0.0, x, 0.01)

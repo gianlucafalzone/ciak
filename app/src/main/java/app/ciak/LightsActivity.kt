@@ -155,7 +155,7 @@ class LightsActivity : CiakActivity() {
     /** Quale lampada illumina lo sfondo. */
     private fun renderBack() {
         while (back.childCount > 1) back.removeViewAt(1)
-        back.addView(ui.text("La lampada che scegli illumina solo lo sfondo: non la puoi usare per il soggetto. La sua potenza è quella vera, regolala qui sotto.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
+        back.addView(ui.text("La lampada che scegli illumina solo lo sfondo: non la puoi usare per il soggetto. La sua potenza è quella vera, regolala qui sotto. Le altre sullo sfondo non arrivano: senza, resta nero.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 8))
         val none = "Nessuna"
         ui.tiles(back, listOf(none) + set.lights.map { it.lamp.short }, set.background?.short ?: none, set.lights.size + 1) { label ->
             val i = set.lights.indexOfFirst { it.lamp.short == label }
@@ -572,27 +572,21 @@ object Lit {
             }
             mask = set.subject to m
         }
-        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val behind: Float, val light: Placed)
+        class Part(val sum: FloatArray, val r: Float, val g: Float, val b: Float, val light: Placed)
         val on = set.lights.filter { it.on }
         val parts = on.filter { !it.wall }.map { l ->
             val layer = layers.getOrPut(l.lamp) { Layer() }
             fill(context, set.subject, layer, Stage.mix(l))
             val c = LightMath.color(l, set.white)
             val k = Stage.scale(l)
-            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), Stage.behind(l).toFloat() - 1, l)
+            Part(layer.sum, (c[0] * k).toFloat(), (c[1] * k).toFloat(), (c[2] * k).toFloat(), l)
         }
         val out = FloatArray(N * 3)
         fun subject() = rows { from, to ->
             for (p in parts) {
-                val spot = p.light.spot
                 for (i in from until to) {
                     val o = i * 3
-                    var k = 1 + p.behind * back[i]
-                    // con la lente o la griglia il fascio fa un alone anche sullo sfondo
-                    if (spot && back[i] > 0) {
-                        val (x, z) = Stage.onWall(set.subject, i % Stage.W, i / Stage.W)
-                        k *= 1 - back[i] * (1 - Stage.halo(p.light, x, z).toFloat())
-                    }
+                    val k = Stage.kept(p.light, back[i])
                     out[o] += p.sum[o] * p.r * k
                     out[o + 1] += p.sum[o + 1] * p.g * k
                     out[o + 2] += p.sum[o + 2] * p.b * k

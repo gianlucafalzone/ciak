@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-29-6", "29 dicembre 2026", "Luci: sullo sfondo arriva solo la sua lampada", listOf(
+            "In «Luci» le lampade puntate sul soggetto, davanti, di lato o dietro, ora non illuminano più lo sfondo.",
+            "Lo sfondo lo illumina solo la lampada che scegli nel riquadro «Sfondo»: resta com'è anche se metti la griglia sulle altre. Senza, è nero."
+        )),
         Entry("2026-12-29-5", "29 dicembre 2026", "Un uomo nuovo, dalle tue foto", listOf(
             "L'uomo ora è quello delle tue foto: capelli scuri mossi, cappotto nero aperto, maglietta e jeans scuri. Prima era un disegno in 3D.",
             "In «Luci» le tue lampade lo illuminano da ogni lato, con le ombre sul viso e sullo sfondo.",

@@ -73,17 +73,20 @@ data class Placed(val lamp: Lamp, val on: Boolean = true, val az: Double = 0.0, 
     val wallCone get() = cone + (minOf(cone, SPOT_BEAM) - cone) * focus / 100.0
     /** Quanto è svelto a scurire l'alone fuori dal centro: 2 è la gaussiana, di più scurisce prima. */
     val edge get() = 2.0 + focus / 100.0
-    /** Il fascio si vede sullo sfondo: la lente, o la griglia. */
+    /** Il fascio è di quelli che si stringono: la lente, o la griglia. */
     val spot get() = gridded || (lamp.lens && !box)
     /** I lux che arrivano sul soggetto. */
     val lux get() = if (!on || wall) 0.0 else strength / (far * far)
     /** Mezzo angolo di quello che fa luce visto dal soggetto (gradi): piccolo vuol dire ombre nette. */
     val spread get() = Math.toDegrees(atan((if (box && lamp.boxed != null) lamp.boxSize else lamp.size) / far))
 
+    /** Sta dietro il soggetto. */
+    val behind get() = abs(az) > 115
+
     /** Che lavoro fa: dalla posizione. */
     val role get() = when {
         wall -> "Sullo sfondo"
-        abs(az) > 115 -> "Controluce"
+        behind -> "Controluce"
         abs(az) > 65 -> "Di lato"
         else -> "Davanti"
     }
@@ -214,32 +217,19 @@ object Stage {
     }
 
     /**
-     * Con la lente, una lampada puntata sul soggetto fa anche sullo sfondo un alone: quanta della sua luce arriva nel punto
-     * ([x], [z]) del muro rispetto al centro del fascio, che passa per il soggetto. Senza lente né griglia, 1.
+     * Le lampade puntate sul soggetto sullo sfondo non arrivano, con o senza griglia: lo illumina solo la sua lampada.
+     * Quanto resta della loro luce in un punto dell'immagine che per la parte [back] (0–1) è sfondo. Chi sta dietro il
+     * soggetto ([Placed.behind]) lo sfondo non lo prende già nelle immagini: si spegne solo dov'è tutto sfondo, così il
+     * bordo di luce sui capelli resta intero.
      */
-    fun halo(light: Placed, x: Double, z: Double): Double {
-        if (!light.spot || light.wall) return 1.0
-        val vx = x - light.x
-        val vy = WALL - light.y
-        val vz = z - light.up
-        val cos = (-(vx * light.x + vy * light.y + vz * light.up) / (sqrt(vx * vx + vy * vy + vz * vz) * light.far)).coerceIn(-1.0, 1.0)
-        return falloff(Math.toDegrees(acos(cos)), light.cone.toDouble())
+    fun kept(light: Placed, back: Float): Float = when {
+        back >= ALL_WALL -> 0f
+        light.behind -> 1f
+        else -> 1 - back
     }
 
-    /**
-     * Quanto lo sfondo è più chiaro o più scuro che nell'immagine: avvicinando la lampada al soggetto la luce cala più in
-     * fretta, e lo sfondo diventa più scuro.
-     */
-    fun behind(light: Placed): Double {
-        if (light.wall) return 1.0
-        fun ratio(d: Double): Double {
-            val k = d / light.far
-            val gap = light.y * k - WALL
-            val w = (light.x * k).pow(2) + gap * gap + (light.up * k).pow(2)
-            return d * d / max(0.1, w)
-        }
-        return (ratio(light.far) / ratio(DIST)).coerceIn(0.0, 6.0)
-    }
+    /** Da qui in su un punto è solo sfondo (l'immagine che lo dice è compressa: non fa 1 preciso). */
+    const val ALL_WALL = 0.97f
 
     /** La lampada si vede nell'inquadratura? */
     fun inFrame(light: Placed, subject: Subject): Boolean {
