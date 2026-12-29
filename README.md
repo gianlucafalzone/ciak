@@ -211,7 +211,9 @@ con le foto un corpo in ogni posa; la corsa di fianco ha le braccia rifatte dopo
 muove i capelli col vento, di più mentre cammina o corre (`People.breeze`, `MoveView.drawPerson`: l'immagine stesa su una
 rete, col viso fermo). Nei movimenti che la vedono sempre ferma e di fronte (`People.frontal`, per esempio
 lo «Zoom nell'occhio») è invece la foto intera ritagliata (`assets/persona/wr`), nella stessa misura del viso e dell'occhio
-(`wf`, `we`), che si vedono solo sopra di lei; se il test dice che mancano sue immagini, si aggiungono all'indice e si rifà con `fai.py`. `person` sceglie la posa dal passo (`People.Gait`)
+(`wf`, `we`), che si vedono solo sopra di lei. Nello «Zoom nell'occhio», a camera ferma sull'occhio, c'è il battito di ciglia
+(`People.blink`, `MoveView.eyelid`): sopra `we` (o `e` per l'uomo) si disegnano i pezzi con la palpebra che scende, fatti
+prima da `tools/persona/battito.py`; se il test dice che mancano sue immagini, si aggiungono all'indice e si rifà con `fai.py`. `person` sceglie la posa dal passo (`People.Gait`)
 e una sola immagine, la più vicina (`People.nearest`: due sfumate fanno braccia e gambe doppie), più il viso e l'occhio di
 fronte da vicinissimo. Le immagini sono senza prospettiva: `spriteMatrix` la stende
 perché tre punti (`People.at`: due sull'asse del corpo attorno alla parte che la camera ha davanti, uno di fianco; da
