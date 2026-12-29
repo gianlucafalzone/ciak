@@ -62,6 +62,12 @@ object People {
 
         /** Il viso e l'occhio da vicinissimo. */
         val details get() = listOf(prefix + "f", prefix + "e")
+
+        /**
+         * La figura intera di fronte presa dalla stessa foto del viso e dell'occhio, o null se non c'è: la donna la usa
+         * nei movimenti che la vedono sempre di fronte ([frontal]), così avvicinandosi è sempre la stessa persona.
+         */
+        val portrait get() = if (this == WOMAN) "wr" else null
     }
 
     /**
@@ -123,6 +129,13 @@ object People {
         val az = Math.toDegrees(atan2(-d.dot(P3(cos(t.facing), -sin(t.facing))), d.dot(P3(sin(t.facing), cos(t.facing)))))
         val aim = d.z.coerceIn(0.4 * k, MODEL_EYE * k)
         return az to Math.toDegrees(atan2(d.z - aim, hypot(d.x, d.y)))
+    }
+
+    /** La camera di [move] vede il soggetto sempre fermo, di fronte e ad altezza occhi: non serve nessun altro lato. */
+    fun frontal(move: Move): Boolean = (0..100).all { i ->
+        val t = move.subject(i / 100.0)
+        val (az, el) = seen(move.pose(i / 100.0).at, t)
+        !t.walking && abs(az) < AZ_STEP / 2.0 && abs(el) < EL_STEP / 2.0
     }
 
     /** Quanto sono lontane, in gradi, l'immagine [s] e la vista da [el] e [az]: dall'alto girare attorno conta meno. */

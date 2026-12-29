@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2026-12-29-1", "29 dicembre 2026", "Zoom nell'occhio: viso e capelli restano gli stessi", listOf(
+            "Nello «Zoom nell'occhio» e negli altri movimenti che la riprendono sempre di fronte, da lontano a vicinissimo la donna è ora la stessa foto: i capelli non cambiano più forma e il viso non salta di misura.",
+            "La camminata (e le mani che spariscono nel vestito) non è ancora sistemata: le immagini vanno rifatte sul PC."
+        )),
         Entry("2026-12-28-4", "28 dicembre 2026", "Nei movimenti la ragazza delle tue foto", listOf(
             "Nei movimenti la donna ora è la ragazza delle tue foto: capelli corti, vestito bordeaux e scarpe bianche. Prima c'era la B1.",
             "Si vede da ogni lato, anche da dietro e dall'alto, ferma, in camminata e in corsa. Al passo si muovono un po' anche i capelli.",
