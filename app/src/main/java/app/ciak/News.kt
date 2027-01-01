@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-01-2", "1 gennaio 2027", "Foto coi maestri si apre", listOf(
+            "Aprendo «Foto coi maestri» l'app si chiudeva: corretto.",
+            "Da adesso, prima di pubblicare una versione, un Android simulato apre la pagina iniziale e «Foto coi maestri»: se si chiudono, la versione non esce."
+        )),
         Entry("2027-01-01-1", "1 gennaio 2027", "Foto coi maestri", listOf(
             "Nella pagina iniziale c'è «Foto coi maestri». Inquadri largo e l'app guarda con te: lascia chiara la parte che vale la foto, scurisce il resto e ti dice quale regola rispetta.",
             "Le regole sono nove: i terzi, Cartier-Bresson (sezione aurea e diagonali), Ansel Adams (orizzonte), Franco Fontana (fasce di colore), Luigi Ghirri (equilibrio di fronte), Michael Kenna (il vuoto), Fan Ho (luce e ombra), Steve McCurry (il ritratto) e Saul Leiter (il colore in verticale).",
