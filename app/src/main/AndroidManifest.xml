@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- l'indicatore del suono: ascolta e basta, non registra; Android chiede il permesso la prima volta -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- «Foto coi maestri»: la fotocamera del telefono; Android chiede il permesso la prima volta. Le foto vanno in Galleria: il
+         permesso per scriverle serve solo fino ad Android 9 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- l'aggiornamento dall'app (Updater): Android chiede comunque il permesso la prima volta -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -16,6 +20,8 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <queries>
         <intent>
@@ -105,6 +111,10 @@
         <activity
             android:name=".LightsActivity"
             android:exported="false" />
+        <activity
+            android:name=".PhotoActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor" />
         <activity
             android:name=".DroneActivity"
             android:exported="false" />

@@ -11,6 +11,13 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-01-1", "1 gennaio 2027", "Foto coi maestri", listOf(
+            "Nella pagina iniziale c'è «Foto coi maestri». Inquadri largo e l'app guarda con te: lascia chiara la parte che vale la foto, scurisce il resto e ti dice quale regola rispetta.",
+            "Le regole sono nove: i terzi, Cartier-Bresson (sezione aurea e diagonali), Ansel Adams (orizzonte), Franco Fontana (fasce di colore), Luigi Ghirri (equilibrio di fronte), Michael Kenna (il vuoto), Fan Ho (luce e ombra), Steve McCurry (il ritratto) e Saul Leiter (il colore in verticale).",
+            "In «Automatico» sceglie l'app; oppure tocchi il maestro che vuoi. Se l'app non capisce il soggetto, toccalo sull'immagine.",
+            "In alto trovi i consigli: raddrizza, avvicinati, sposta l'inquadratura. Quando la cornice diventa azzurra, scatta.",
+            "Dopo lo scatto vedi la stessa foto con gli occhi degli altri maestri, e salvi quelle che ti piacciono. Vanno in Galleria, nella cartella Ciak."
+        )),
         Entry("2026-12-30-1", "30 dicembre 2026", "Luci: colori naturali e ombre più pulite", listOf(
             "In «Luci» la donna e l'uomo non hanno più quel giallo: a 5600K la pelle ha un colore naturale. Era la luce della strada rimasta nelle foto da cui sono fatti.",
             "Sul viso e sul corpo ci sono meno chiazze, le ombre hanno bordi più morbidi e non vanno al nero pieno.",

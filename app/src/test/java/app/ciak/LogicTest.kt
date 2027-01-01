@@ -1761,4 +1761,103 @@ class LogicTest {
         val left = (0..200).sumOf { People.breeze(0.14, 0.18, 0.0, 1.0, -1.0, it / 50.0).first }
         assertTrue(left < 0)
     }
+
+    /** Una scena finta per «Foto coi maestri»: il colore di ogni punto (rosso, verde, blu da 0 a 1). */
+    private fun scene(faces: List<Box> = emptyList(), touch: Pair<Float, Float>? = null, deg: Int = 0, rgb: (Float, Float) -> Triple<Float, Float, Float>) =
+        Scene.read(deg, 4 / 3f, deg % 180 == 0, faces, touch) { u, v, out ->
+            val (r, g, b) = rgb(u, v)
+            out[0] = 0.299f * r + 0.587f * g + 0.114f * b
+            out[1] = (b - out[0]) * 0.564f
+            out[2] = (r - out[0]) * 0.713f
+        }
+
+    private fun ball(x: Float, y: Float): (Float, Float) -> Triple<Float, Float, Float> = { u, v ->
+        if (hypot((u - x) * 4, (v - y) * 3) < 0.22f) Triple(0.9f, 0.1f, 0.1f) else Triple(0.6f, 0.62f, 0.6f)
+    }
+
+    /** I maestri: ognuno riconosce la sua foto, e nessuno taglia il soggetto o esce dall'immagine. */
+    @Test fun masters() {
+        // il soggetto va su un incrocio dei terzi
+        val spot = scene(rgb = ball(0.55f, 0.45f))
+        assertEquals(0.55f, spot.point.first, 0.03f)
+        assertEquals(0.45f, spot.point.second, 0.03f)
+        for (m in listOf(Master.THIRDS, Master.BRESSON, Master.KENNA)) {
+            val p = m.propose(spot)
+            val at = if (m == Master.BRESSON) 0.382f else 1 / 3f
+            val u = (spot.point.first - p.crop.l) / p.crop.w
+            val v = (spot.point.second - p.crop.t) / p.crop.h
+            assertEquals(m.name, at, minOf(u, 1 - u), 0.06f)
+            assertEquals(m.name, at, minOf(v, 1 - v), 0.06f)
+            assertTrue(m.name, p.crop.l <= spot.subject.l && p.crop.r >= spot.subject.r && p.crop.t <= spot.subject.t && p.crop.b >= spot.subject.b)
+        }
+        // cielo, colza e prato: fasce di colore; l'orizzonte è dove cambia
+        val bands = scene { _, v -> if (v < 0.4f) Triple(0.2f, 0.45f, 0.9f) else if (v < 0.7f) Triple(0.95f, 0.85f, 0.1f) else Triple(0.2f, 0.5f, 0.15f) }
+        assertEquals(Master.FONTANA, Master.all(bands)[0].master)
+        assertTrue(abs(bands.horizon.first - 0.4f) < 0.03f || abs(bands.horizon.first - 0.7f) < 0.03f)
+        assertEquals(1f, bands.horizon.second, 0.01f)
+        // una facciata con le finestre, tutta attorno a un asse
+        val front = scene { u, v ->
+            val x = abs(u - 0.5f)
+            if (x < 0.06f && v > 0.6f || (x * 10).toInt() % 2 == 1 && (v * 8).toInt() % 2 == 1) Triple(0.15f, 0.15f, 0.2f) else Triple(0.8f, 0.72f, 0.6f)
+        }
+        val ghirri = Master.GHIRRI.propose(front)
+        assertEquals(0.5f, ghirri.crop.cx, 0.03f)
+        assertTrue(ghirri.score > 0.6f)
+        // un ritratto: un occhio in mezzo, il volto intero
+        val face = Box(0.4f, 0.25f, 0.6f, 0.45f)
+        val portrait = scene(listOf(face), deg = 90) { _, _ -> Triple(0.5f, 0.45f, 0.4f) }
+        assertEquals(Master.MCCURRY, Master.all(portrait)[0].master)
+        val eye = Master.MCCURRY.propose(portrait).crop
+        assertEquals(0.2f * 0.19f, abs(eye.cx - 0.5f), 0.02f)
+        assertTrue(eye.l < face.l && eye.r > face.r && eye.t < face.t && eye.b > face.b)
+        assertEquals(0f, Master.MCCURRY.propose(spot).score, 0f)
+        for (s in listOf(spot, bands, front, portrait)) for (p in Master.all(s)) {
+            assertTrue(p.master.name, p.crop.l >= 0 && p.crop.t >= 0 && p.crop.r <= 1 && p.crop.b <= 1 && p.score in 0f..1f)
+            val shape = p.crop.w * s.w / (p.crop.h * s.h)
+            assertTrue(p.master.name, p.master.shapes.any { abs(it - shape) < 0.05f })
+        }
+    }
+
+    /** La fotocamera è coricata: l'immagine e i volti si raddrizzano nello stesso verso. */
+    @Test fun sceneTurned() {
+        val box = Box(0.1f, 0.2f, 0.3f, 0.5f)
+        for (deg in listOf(0, 90, 180, 270)) {
+            val back = box.turned(deg).turned(360 - deg)
+            assertEquals(box.l, back.l, 1e-5f); assertEquals(box.t, back.t, 1e-5f); assertEquals(box.r, back.r, 1e-5f); assertEquals(box.b, back.b, 1e-5f)
+            val at = Box(0.7f, 0.3f, 0.7f, 0.3f).turned(deg)
+            val s = scene(deg = deg, rgb = ball(0.7f, 0.3f))
+            assertEquals(deg % 180 == 0, s.w > s.h)
+            assertEquals("$deg", at.l, s.point.first, 0.04f)
+            assertEquals("$deg", at.t, s.point.second, 0.04f)
+        }
+    }
+
+    /** Il dito sceglie il soggetto e lo si insegue; la proposta non trema e diventa «pronta» se la scena è ferma. */
+    @Test fun photoChooser() {
+        fun two(x: Float): (Float, Float) -> Triple<Float, Float, Float> = { u, v ->
+            if (hypot((u - x) * 4, (v - 0.7f) * 3) < 0.2f) Triple(0.3f, 0.35f, 0.7f) else ball(0.65f, 0.4f)(u, v)
+        }
+        val picked = scene(touch = 0.25f to 0.7f, rgb = two(0.25f))
+        assertEquals(0.25f, picked.point.first, 0.05f)
+        assertEquals(0.7f, picked.point.second, 0.05f)
+        val moved = Scene.follow(picked, scene(rgb = two(0.31f)), 0.25f to 0.7f)
+        assertEquals(0.31f, moved.first, 0.02f)
+
+        val chooser = Chooser()
+        val first = chooser.look(scene(rgb = ball(0.5f, 0.45f)))
+        repeat(4) { chooser.look(scene(rgb = ball(0.5f + 0.004f * (it % 2), 0.45f))) }
+        assertEquals(first.crop, chooser.now!!.crop)
+        assertTrue(chooser.ready)
+        // il soggetto va altrove: la cornice lo segue
+        val after = chooser.look(scene(rgb = ball(0.2f, 0.5f)))
+        assertFalse(chooser.ready)
+        assertTrue(after.crop.l < 0.15f)
+        chooser.fixed = Master.KENNA
+        assertEquals(Master.KENNA, chooser.look(scene(rgb = ball(0.5f, 0.45f))).master)
+        // i consigli
+        val s = scene(rgb = ball(0.5f, 0.45f))
+        assertTrue(Chooser.hint(s, first, 4f)!!.contains("4° a destra"))
+        assertNull(Chooser.hint(s, first, 0.5f))
+        assertTrue(Chooser.hint(s, Master.MCCURRY.propose(s), 0f)!!.contains("volto"))
+    }
 }

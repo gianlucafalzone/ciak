@@ -1,0 +1,666 @@
+package app.ciak
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+
+/**
+ * «Foto coi maestri»: si inquadra largo e l'app propone quale parte tenere, con la regola di un grande fotografo ([Master]). La
+ * proposta si vede chiara dentro l'immagine scurita. Lo scatto salva il ritaglio; dopo si può provare un altro maestro sulla
+ * stessa foto.
+ */
+class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, SensorEventListener {
+    companion object {
+        private const val ASK = 41
+        private const val FIXED = "fotoMaestro"
+        /** Il riquadro nella pagina iniziale. */
+        fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
+            ui.menuRow(ui.card(body), "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
+                R.drawable.ic_crop) { activity.startActivity(Intent(activity, PhotoActivity::class.java)) }
+        }
+    }
+
+    /** Una foto scattata: il JPEG intero, di quanto va girato, com'è in piccolo e le proposte di tutti su di lei. */
+    private class Shot(val jpeg: ByteArray, val deg: Int, val small: Bitmap, val crops: Map<Master, Proposal>) {
+        val saved = HashSet<Master>()
+        var whole = false
+    }
+
+    private lateinit var ui: Ui
+    private lateinit var store: Store
+    private val main = Handler(Looper.getMainLooper())
+    private val work = Executors.newSingleThreadExecutor()
+    private var camera: PhotoCamera? = null
+    private val chooser = Chooser()
+
+    private var texture: TextureView? = null
+    private var guide: GuideView? = null
+    private lateinit var hint: TextView
+    private lateinit var name: TextView
+    private lateinit var rule: TextView
+    private lateinit var why: TextView
+    private lateinit var zooms: LinearLayout
+    private lateinit var shutter: View
+    private lateinit var free: TextView
+    private val chips = LinkedHashMap<Master?, TextView>()
+    private var zoom = 1f
+
+    private var scene: Scene? = null
+    private var proposal: Proposal? = null
+    private var shot: Shot? = null
+    private var shooting = false
+    private var asked = false
+    private val down = FloatArray(3)
+    private var tilt: Float? = null
+
+    private val screens = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        // da un lato all'altro in orizzontale Android non rifà la schermata: si raddrizza il video
+        override fun onDisplayChanged(id: Int) = turn()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = Ui(this)
+        store = Store.get(this)
+        chooser.fixed = Master.entries.firstOrNull { it.name == store.prefs.getString(FIXED, null) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ui.edgeToEdge()
+        window.navigationBarColor = Color.BLACK
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(0,
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        else @Suppress("DEPRECATION") run {
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
+                (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
+        }
+        getSystemService(DisplayManager::class.java).registerDisplayListener(screens, main)
+    }
+
+    private fun needs(): List<String> = buildList {
+        add(Manifest.permission.CAMERA)
+        // da Android 10 per salvare in Galleria non serve nessun permesso
+        if (Build.VERSION.SDK_INT < 29) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+    override fun onResume() {
+        super.onResume()
+        val manager = getSystemService(SensorManager::class.java)
+        (manager.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
+            ?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        when {
+            shot != null || camera != null -> Unit
+            // dopo la risposta al permesso Android ripassa di qui
+            needs().isEmpty() -> live()
+            asked -> denied()
+            else -> { asked = true; requestPermissions(needs().toTypedArray(), ASK) }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        getSystemService(SensorManager::class.java).unregisterListener(this)
+        release()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(screens)
+        work.shutdown()
+    }
+
+    private fun release() {
+        camera?.stop()
+        camera = null
+        shooting = false
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (shot != null) again() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    // ---- la schermata
+
+    private val white get() = ui.color(R.color.on_header)
+    private val pale get() = ui.color(R.color.on_header_muted)
+    private val wide get() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    /** L'immagine da una parte, i comandi dall'altra: sotto in verticale, di lato in orizzontale. */
+    private fun frame(stage: View, panel: View) {
+        val root = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            addView(stage, if (wide) LinearLayout.LayoutParams(0, ui.match, 1f) else LinearLayout.LayoutParams(ui.match, 0, 1f))
+            addView(panel, if (wide) LinearLayout.LayoutParams(ui.dp(300), ui.match) else LinearLayout.LayoutParams(ui.match, ui.wrap))
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+            } else ui.bars(insets).let { (top, bottom) -> v.setPadding(0, top, 0, bottom) }
+            insets
+        }
+        setContentView(root)
+    }
+
+    private fun denied() {
+        val page = ui.page("Foto coi maestri", "Serve il permesso della fotocamera")
+        val card = ui.card(page.body)
+        card.addView(ui.text("Per guardare con te, Ciak deve poter usare la fotocamera del telefono. Le immagini restano sul telefono.",
+            15f, ui.color(R.color.muted)), ui.lp())
+        card.addView(ui.button("Apri le impostazioni") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }, ui.lp(top = 14, bottom = 4))
+    }
+
+    private fun live() {
+        if (isFinishing || isDestroyed) return
+        release()
+        shot = null
+        val eye = PhotoCamera(this, { s ->
+            // la scelta si fa fuori dal filo principale: lo schermo resta fluido
+            val p = chooser.look(s)
+            val ready = chooser.ready
+            val all = chooser.all
+            main.post { if (camera != null && shot == null) show(s, p, all, ready) }
+        }, { message -> main.post { if (camera != null && shot == null) say(message) } })
+        camera = eye
+
+        val stage = Fit(this, if (wide) 4 / 3f else 3 / 4f)
+        val view = TextureView(this)
+        texture = view
+        stage.addView(view)
+        val lines = GuideView(this)
+        guide = lines
+        stage.addView(lines)
+        lines.setOnTouchListener(@SuppressLint("ClickableViewAccessibility") { v, e ->
+            if (e.action == MotionEvent.ACTION_UP && v.width > 0) {
+                point((e.x / v.width).coerceIn(0f, 1f) to (e.y / v.height).coerceIn(0f, 1f))
+                v.performClick()
+            }
+            true
+        })
+
+        val box = FrameLayout(this)
+        box.addView(stage, FrameLayout.LayoutParams(ui.match, ui.match))
+        box.addView(ui.iconButton(R.drawable.ic_back, white, 0x66000000) { finish() }.apply { contentDescription = "Indietro" },
+            FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.TOP or Gravity.START).apply { setMargins(ui.dp(10), ui.dp(10), 0, 0) })
+        hint = ui.text("Inquadra largo: al resto penso io", 13.5f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = ui.rounded(0x99000000.toInt(), 8)
+            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+        }
+        box.addView(hint, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { setMargins(ui.dp(58), ui.dp(12), ui.dp(58), 0) })
+
+        val panel = panel()
+        name = ui.text("Guardo…", 19f, white, bold = true)
+        rule = ui.text("", 13.5f, ui.color(R.color.accent)).apply { minLines = 1; maxLines = 2 }
+        why = ui.text("", 13.5f, pale).apply { minLines = 2; maxLines = 3 }
+        panel.addView(name, ui.lp())
+        panel.addView(rule, ui.lp(top = 1))
+        panel.addView(why, ui.lp(top = 3, bottom = 8))
+        masters(panel, chooser.fixed, auto = true) { m ->
+            chooser.fixed = m
+            store.prefs.edit().apply { if (m == null) remove(FIXED) else putString(FIXED, m.name) }.apply()
+            paint(null)
+        }
+
+        val bar = FrameLayout(this)
+        zooms = ui.row()
+        bar.addView(zooms, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL))
+        shutter = ShutterView(this).apply {
+            contentDescription = "Scatta"
+            setOnClickListener { shoot() }
+        }
+        bar.addView(shutter, FrameLayout.LayoutParams(ui.dp(68), ui.dp(68), Gravity.CENTER))
+        free = ui.chip("Togli il punto", white, ui.color(R.color.on_header_chip)) { point(null) }.apply { visibility = View.INVISIBLE }
+        bar.addView(free, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.END or Gravity.CENTER_VERTICAL))
+        panel.addView(bar, ui.lp(top = 8))
+        zoom = zoom.coerceIn(eye.zooms.start, eye.zooms.endInclusive)
+        lenses(eye)
+
+        frame(box, scroll(panel))
+        eye.zoom(zoom)
+        view.surfaceTextureListener = this
+        if (view.isAvailable) view.surfaceTexture?.let { onSurfaceTextureAvailable(it, view.width, view.height) }
+    }
+
+    private fun panel() = ui.column().apply { setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10)) }
+
+    /** In orizzontale lo spazio è poco: i comandi possono scorrere. */
+    private fun scroll(panel: View): View = if (!wide) panel else android.widget.ScrollView(this).apply {
+        isFillViewport = true
+        isVerticalScrollBarEnabled = false
+        addView(panel)
+    }
+
+    /** La fila dei maestri, con «Automatico» davanti se [auto]. */
+    private fun masters(parent: LinearLayout, on: Master?, auto: Boolean, pick: (Master?) -> Unit) {
+        chips.clear()
+        val row = ui.row()
+        for (m in (if (auto) listOf<Master?>(null) else emptyList()) + Master.entries) {
+            val chip = ui.chip(m?.label ?: "Automatico", white, ui.color(R.color.on_header_chip)) { pick(m) }
+            chips[m] = chip
+            row.addView(chip, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
+        }
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
+        parent.addView(scroll, ui.lp())
+        chips[on]?.let { c -> row.post { scroll.scrollTo((c.left - ui.dp(40)).coerceAtLeast(0), 0) } }
+        light(on, emptyList())
+    }
+
+    /** I maestri nella fila: pieno quello scelto, chiari quelli che qui hanno qualcosa da dire, spenti gli altri. */
+    private fun light(on: Master?, all: List<Proposal>) {
+        for ((m, chip) in chips) {
+            val good = all.isEmpty() || m == null || all.any { it.master == m && it.score >= 0.45f }
+            chip.setTextColor(if (m == on) ui.color(R.color.on_primary) else if (good) white else 0x80FFFFFF.toInt())
+            (chip.background as android.graphics.drawable.GradientDrawable).setColor(ui.color(if (m == on) R.color.primary else R.color.on_header_chip))
+            chip.isSelected = m == on
+        }
+    }
+
+    private fun lenses(eye: PhotoCamera) {
+        zooms.removeAllViews()
+        val r = eye.zooms
+        val steps = listOf(r.start.coerceAtMost(1f), 1f, 3f).filter { it in r }.distinct()
+        if (steps.size < 2) return
+        for (z in steps) {
+            val label = (if (z == z.toInt().toFloat()) "${z.toInt()}" else "%.1f".format(java.util.Locale.ITALY, z)) + "×"
+            zooms.addView(ui.chip(label, if (z == zoom) ui.color(R.color.accent) else white, ui.color(R.color.on_header_chip)) {
+                zoom = z
+                camera?.zoom(z)
+                camera?.let { lenses(it) }
+            }.apply { setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)) }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(5) })
+        }
+    }
+
+    private fun say(message: String) { hint.text = message }
+
+    private fun point(p: Pair<Float, Float>?) {
+        camera?.point(p)
+        guide?.touch = p
+        free.visibility = if (p == null) View.INVISIBLE else View.VISIBLE
+    }
+
+    private fun show(s: Scene, p: Proposal, all: List<Proposal>, ready: Boolean) {
+        scene = s
+        // un maestro appena scelto vale dalla lettura dopo
+        if (chooser.fixed != null && chooser.fixed != p.master) return
+        proposal = p
+        guide?.let {
+            if (camera?.touch != null) it.touch = s.touch
+            it.show(p, ready)
+        }
+        say(Chooser.hint(s, p, tilt) ?: listOfNotNull(if (ready) "Ci siamo: scatta" else null, Chooser.better(s, p)).joinToString("\n").ifEmpty { "Tieni fermo…" })
+        paint(p)
+        light(chooser.fixed, all)
+    }
+
+    private fun paint(p: Proposal?) {
+        val m = p?.master ?: chooser.fixed ?: return light(null, emptyList())
+        name.text = if (chooser.fixed == null) "${m.label} · scelto per te" else m.label
+        rule.text = m.rule
+        why.text = if (p == null) m.tip else if (p.score >= 0.4f) "${p.why} ${m.tip}" else "Qui la sua regola si vede poco. ${m.tip}"
+        if (p == null) light(m, emptyList())
+    }
+
+    // ---- il video dal vivo
+
+    private fun degrees(): Int {
+        @Suppress("DEPRECATION")
+        val r = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay)?.rotation ?: Surface.ROTATION_0
+        return r * 90
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        turn()
+        camera?.start(surface)
+    }
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = turn()
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+    /** Il video arriva dritto solo col telefono in verticale: negli altri versi va girato. */
+    private fun turn() {
+        val eye = camera ?: return
+        val view = texture ?: return
+        val deg = degrees()
+        eye.screen(deg)
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w == 0f || h == 0f) return
+        val m = Matrix()
+        if (deg % 180 != 0) {
+            val all = RectF(0f, 0f, w, h)
+            val upright = RectF(0f, 0f, h, w).apply { offset(all.centerX() - centerX(), all.centerY() - centerY()) }
+            m.setRectToRect(all, upright, Matrix.ScaleToFit.FILL)
+            m.postRotate((deg - 180).toFloat(), all.centerX(), all.centerY())
+        } else if (deg == 180) m.postRotate(180f, w / 2, h / 2)
+        view.setTransform(m)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    override fun onSensorChanged(e: SensorEvent) {
+        for (i in 0..2) down[i] += (e.values[i] - down[i]) * 0.2f
+        val (x, y) = when (degrees()) {
+            90 -> -down[1] to down[0]
+            180 -> -down[0] to -down[1]
+            270 -> down[1] to -down[0]
+            else -> down[0] to down[1]
+        }
+        // guardando molto in su o in giù «dritto» non vuol dire niente
+        tilt = if (abs(down[2]) > 8f) null else Math.toDegrees(atan2(-x.toDouble(), y.toDouble())).toFloat()
+    }
+
+    // ---- lo scatto
+
+    private fun shoot() {
+        val eye = camera ?: return
+        val p = proposal ?: return
+        val s = scene ?: return
+        if (shooting) return
+        shooting = true
+        shutter.alpha = 0.4f
+        guide?.flash()
+        eye.shoot { bytes ->
+            if (bytes == null) return@shoot main.post { if (camera === eye) { shooting = false; shutter.alpha = 1f; say("Non è riuscita: riprova") } }.let { }
+            runCatching {
+                work.execute {
+                    val made = runCatching { develop(bytes, s, p) }.getOrNull()
+                    val kept = made != null && runCatching { save(made, p.crop, p.master.label) }.isSuccess
+                    main.post {
+                        if (isFinishing || isDestroyed) return@post
+                        shooting = false
+                        if (made == null) { if (camera === eye) { shutter.alpha = 1f; say("Non è riuscita: riprova") }; return@post }
+                        if (kept) made.saved += p.master
+                        else Toast.makeText(this, "Non riesco a salvare la foto: c'è spazio sul telefono?", Toast.LENGTH_LONG).show()
+                        if (camera === eye) review(made, p.master)
+                    }
+                }
+            }
+            Unit
+        }
+    }
+
+    /** La foto in piccolo e le proposte di tutti; per il maestro di adesso il ritaglio resta quello visto sullo schermo. */
+    private fun develop(jpeg: ByteArray, seen: Scene, now: Proposal): Shot {
+        val deg = when (ExifInterface(ByteArrayInputStream(jpeg)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, size)
+        var k = 1
+        while (maxOf(size.outWidth, size.outHeight) / (k * 2) >= 1600) k *= 2
+        val raw = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = k })
+        val small = turned(raw, deg)
+        val tiny = Bitmap.createScaledBitmap(small, small.width / 3, small.height / 3, true)
+        val still = Scene.read(0, maxOf(tiny.width, tiny.height) / minOf(tiny.width, tiny.height).toFloat(), tiny.width >= tiny.height, seen.faces, seen.touch) { u, v, out ->
+            val c = tiny.getPixel((u * tiny.width).toInt().coerceIn(0, tiny.width - 1), (v * tiny.height).toInt().coerceIn(0, tiny.height - 1))
+            val r = Color.red(c) / 255f
+            val b = Color.blue(c) / 255f
+            out[0] = 0.299f * r + 0.587f * Color.green(c) / 255f + 0.114f * b
+            out[1] = (b - out[0]) * 0.564f
+            out[2] = (r - out[0]) * 0.713f
+        }
+        return Shot(jpeg, deg, small, Master.all(still).associateBy { it.master } + (now.master to now))
+    }
+
+    private fun turned(b: Bitmap, deg: Int): Bitmap =
+        if (deg == 0) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(deg.toFloat()) }, true)
+
+    private fun cut(b: Bitmap, c: Box): Rect {
+        val l = (c.l * b.width).roundToInt().coerceIn(0, b.width - 2)
+        val t = (c.t * b.height).roundToInt().coerceIn(0, b.height - 2)
+        return Rect(l, t, (c.r * b.width).roundToInt().coerceIn(l + 1, b.width), (c.b * b.height).roundToInt().coerceIn(t + 1, b.height))
+    }
+
+    /** Salva il ritaglio [crop] della foto (null = intera) in Galleria, nella cartella Ciak, coi dati di scatto. */
+    private fun save(s: Shot, crop: Box?, by: String) {
+        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+        val file = File(cacheDir, "foto.jpg")
+        try {
+            if (crop == null) file.writeBytes(s.jpeg)
+            else {
+                @Suppress("DEPRECATION")
+                val d = BitmapRegionDecoder.newInstance(s.jpeg, 0, s.jpeg.size, false)!!
+                val c = crop.turned(360 - s.deg)
+                val l = (c.l * d.width).roundToInt().coerceIn(0, d.width - 2)
+                val t = (c.t * d.height).roundToInt().coerceIn(0, d.height - 2)
+                val part = d.decodeRegion(Rect(l, t, (c.r * d.width).roundToInt().coerceIn(l + 1, d.width), (c.b * d.height).roundToInt().coerceIn(t + 1, d.height)), null)
+                d.recycle()
+                file.outputStream().use { check(turned(part, s.deg).compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+                // i dati di scatto passano nel ritaglio; se non riesce la foto vale lo stesso
+                runCatching {
+                    val from = ExifInterface(ByteArrayInputStream(s.jpeg))
+                    val to = ExifInterface(file.path)
+                    for (tag in listOf(ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+                        ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH))
+                        from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
+                    to.saveAttributes()
+                }
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Ciak_${stamp}_${by.replace(' ', '-')}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Ciak")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("galleria")
+            try {
+                contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+                if (Build.VERSION.SDK_INT >= 29)
+                    contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    // ---- la foto fatta
+
+    private fun again() {
+        shot = null
+        proposal = null
+        live()
+    }
+
+    /** La foto appena fatta, ritagliata: sotto, gli altri maestri sulla stessa foto. */
+    private fun review(s: Shot, first: Master) {
+        release()
+        texture = null
+        guide = null
+        shot = s
+        val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)) }
+        val panel = panel()
+        val title = ui.text("", 19f, white, bold = true)
+        val text = ui.text("", 13.5f, pale).apply { minLines = 2; maxLines = 3 }
+        panel.addView(title, ui.lp())
+        panel.addView(text, ui.lp(top = 3, bottom = 8))
+        panel.addView(ui.text("La stessa foto con gli occhi di un altro:", 12.5f, pale), ui.lp(bottom = 6))
+        val keep = ui.pillButton("", white, ui.color(R.color.on_header_chip)) { }
+        val whole = ui.pillButton("", white, ui.color(R.color.on_header_chip)) { }
+        var now = first
+
+        fun paint() {
+            val p = s.crops.getValue(now)
+            val r = cut(s.small, p.crop)
+            picture.setImageBitmap(Bitmap.createBitmap(s.small, r.left, r.top, r.width(), r.height()))
+            picture.contentDescription = "La foto ritagliata: ${now.label}"
+            title.text = now.label
+            text.text = if (p.score >= 0.4f) "${now.rule}. ${p.why}" else "${now.rule}. In questa foto si vede poco."
+            keep.text = if (now in s.saved) "Salvata ✓" else "Salva questa"
+            whole.text = if (s.whole) "Intera salvata ✓" else "Salva l'intera"
+            light(now, s.crops.values.toList())
+        }
+        fun store(crop: Box?, by: String, done: () -> Unit) = work.execute {
+            val ok = runCatching { save(s, crop, by) }.isSuccess
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                if (ok) done() else Toast.makeText(this, "Non riesco a salvare la foto: c'è spazio sul telefono?", Toast.LENGTH_LONG).show()
+                if (shot === s) paint()
+            }
+        }
+        masters(panel, now, auto = false) { now = it!!; paint() }
+        keep.setOnClickListener {
+            val m = now
+            if (s.saved.add(m)) { keep.text = "Salvo…"; store(s.crops.getValue(m).crop, m.label) { } }
+        }
+        whole.setOnClickListener { if (!s.whole) { s.whole = true; whole.text = "Salvo…"; store(null, "intera") { } } }
+        val row = ui.row()
+        row.addView(keep, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(8) })
+        row.addView(whole, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        panel.addView(row, ui.lp(top = 10))
+        panel.addView(ui.button("Scatta ancora") { again() }, ui.lp(top = 8))
+        panel.addView(ui.text("Le foto sono in Galleria, nella cartella Ciak.", 12f, pale).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+        frame(picture, scroll(panel))
+        paint()
+    }
+}
+
+/** Tiene il contenuto nella sua proporzione, in mezzo allo spazio che c'è. */
+@SuppressLint("ViewConstructor")
+private class Fit(context: Context, private val ratio: Float) : FrameLayout(context) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val w = MeasureSpec.getSize(widthSpec)
+        val h = MeasureSpec.getSize(heightSpec)
+        setMeasuredDimension(w, h)
+        val iw = minOf(w, (h * ratio).toInt())
+        val ih = minOf(h, (w / ratio).toInt())
+        for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(iw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ih, MeasureSpec.EXACTLY))
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until childCount) getChildAt(i).let {
+            val x = (r - l - it.measuredWidth) / 2
+            val y = (b - t - it.measuredHeight) / 2
+            it.layout(x, y, x + it.measuredWidth, y + it.measuredHeight)
+        }
+    }
+}
+
+/** La proposta sopra il video: il resto scurito, la cornice e le linee della regola. La cornice scivola, non salta. */
+@SuppressLint("ViewConstructor")
+private class GuideView(context: Context) : View(context) {
+    private val dp = resources.displayMetrics.density
+    private val shade = Paint().apply { color = 0x8C000000.toInt() }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp }
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp; color = 0x80FFFFFF.toInt() }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2 * dp; color = context.getColor(R.color.accent) }
+    private val good = context.getColor(R.color.accent)
+    private var lines: List<FloatArray> = emptyList()
+    private var goal: Box? = null
+    private val at = FloatArray(4)
+    private var ready = false
+    private var blink = 0f
+    var touch: Pair<Float, Float>? = null
+        set(value) { field = value; invalidate() }
+
+    fun show(p: Proposal, ready: Boolean) {
+        if (goal == null) { at[0] = p.crop.l; at[1] = p.crop.t; at[2] = p.crop.r; at[3] = p.crop.b }
+        goal = p.crop
+        lines = p.master.lines()
+        this.ready = ready
+        invalidate()
+    }
+
+    fun flash() { blink = 1f; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        goal?.let { g ->
+            val to = floatArrayOf(g.l, g.t, g.r, g.b)
+            var moving = false
+            for (i in 0..3) {
+                val d = to[i] - at[i]
+                if (abs(d) > 0.001f) { at[i] += d * 0.16f; moving = true } else at[i] = to[i]
+            }
+            val l = at[0] * w; val t = at[1] * h; val r = at[2] * w; val b = at[3] * h
+            canvas.drawRect(0f, 0f, w, t, shade)
+            canvas.drawRect(0f, b, w, h, shade)
+            canvas.drawRect(0f, t, l, b, shade)
+            canvas.drawRect(r, t, w, b, shade)
+            for (x in lines) canvas.drawLine(l + x[0] * (r - l), t + x[1] * (b - t), l + x[2] * (r - l), t + x[3] * (b - t), thin)
+            rim.color = if (ready) good else Color.WHITE
+            canvas.drawRect(l, t, r, b, rim)
+            if (moving) postInvalidateOnAnimation()
+        }
+        touch?.let { canvas.drawCircle(it.first * w, it.second * h, 16 * dp, ring) }
+        if (blink > 0.02f) {
+            canvas.drawColor(Color.argb((blink * 200).toInt(), 0, 0, 0))
+            blink *= 0.85f
+            postInvalidateOnAnimation()
+        }
+    }
+}
+
+/** Il pulsante di scatto: un tondo bianco nel suo anello. */
+private class ShutterView(context: Context) : View(context) {
+    private val dp = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3 * dp }
+    init { isClickable = true; isFocusable = true }
+    override fun onDraw(canvas: Canvas) {
+        val r = width / 2f
+        canvas.drawCircle(r, r, r - 2 * dp, rim)
+        canvas.drawCircle(r, r, r - (if (isPressed) 11 else 7) * dp, fill)
+    }
+    override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
+}
