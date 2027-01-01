@@ -49,6 +49,8 @@ android {
     testOptions {
         // le schermate aperte su un Android simulato (OpenTest)
         unitTests.isIncludeAndroidResources = true
+        // l'Android simulato (150 MB) si prende dalla copia di Maven Central tenuta da Google: l'originale ogni tanto rifiuta GitHub (429)
+        unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") }
     }
     lint {
         // l'app si installa a mano, non dal Play Store
