@@ -46,6 +46,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        // le schermate aperte su un Android simulato (OpenTest)
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
         // l'app si installa a mano, non dal Play Store
         checkReleaseBuilds = false
@@ -65,6 +69,7 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     // nei test android.jar ha solo gli stub (org.json lancia «Stub!»): la libreria vera
     testImplementation("org.json:json:20240303")
 }
