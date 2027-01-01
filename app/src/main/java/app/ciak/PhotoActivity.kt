@@ -359,8 +359,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
     private fun degrees(): Int {
         @Suppress("DEPRECATION")
-        val r = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay)?.rotation ?: Surface.ROTATION_0
-        return r * 90
+        return (windowManager.defaultDisplay?.rotation ?: Surface.ROTATION_0) * 90
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
