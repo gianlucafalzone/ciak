@@ -59,7 +59,28 @@ jobs:
       - name: Test e costruzione
         env:
           VERSION_CODE: ${{ github.run_number }}
-        run: gradle --no-daemon testReleaseUnitTest assembleRelease
+        run: |
+          set -o pipefail
+          gradle --no-daemon testReleaseUnitTest assembleRelease 2>&1 | tee gradle.log
+      # il motivo nell'esito del giro, che si legge anche senza entrare in GitHub
+      - name: Cosa non va
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          def say(title, text): print('::error title=%s::%s' % (title, text[:1500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')))
+          n = 0
+          for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              for c in E.parse(f).getroot().iter('testcase'):
+                  for x in c.findall('failure'):
+                      t = x.text or ''
+                      causes = [l for i, l in enumerate(t.split('\n')) if i < 4 or 'Caused by' in l or 'app.ciak' in l]
+                      say(c.get('name'), '\n'.join(causes)); n += 1
+          if not n:
+              log = open('gradle.log', errors='replace').read().split('\n') if glob.glob('gradle.log') else []
+              bad = [l for l in log if l.startswith('e: ') or 'went wrong' in l or l.startswith('> ') or 'Could not' in l]
+              say('Costruzione', '\n'.join(bad[-25:]))
+          PY
       - run: cp app/build/outputs/apk/release/app-release.apk ciak.apk
       - uses: actions/upload-artifact@v4
         with:
