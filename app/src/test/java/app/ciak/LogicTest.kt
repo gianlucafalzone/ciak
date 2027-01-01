@@ -1883,21 +1883,42 @@ class LogicTest {
         val moved = Scene.follow(picked, scene(rgb = two(0.31f)), 0.25f to 0.7f)
         assertEquals(0.31f, moved.first, 0.02f)
 
+        // il telefono guarda una scena con qualche dettaglio, spostato di [dx]
+        fun world(dx: Float): (Float, Float) -> Triple<Float, Float, Float> = { u, v ->
+            val (r, g, b) = ball(0.5f, 0.45f)(u + dx, v)
+            val n = 0.06f * kotlin.math.sin((u + dx) * 19) * kotlin.math.cos(v * 15 + (u + dx) * 6)
+            Triple((r + n).coerceIn(0f, 1f), (g + n).coerceIn(0f, 1f), (b + n).coerceIn(0f, 1f))
+        }
+        fun grey(f: (Float, Float) -> Triple<Float, Float, Float>) = Gray.read(0, 4 / 3f, true) { u, v -> val (r, g, b) = f(u, v); 0.299f * r + 0.587f * g + 0.114f * b }
         val chooser = Chooser()
-        val first = chooser.look(scene(rgb = ball(0.5f, 0.45f)))
-        repeat(4) { chooser.look(scene(rgb = ball(0.5f + 0.004f * (it % 2), 0.45f))) }
-        assertEquals(first.crop, chooser.now!!.crop)
-        assertTrue(chooser.ready)
-        // il soggetto va altrove: la cornice lo segue
-        val after = chooser.look(scene(rgb = ball(0.2f, 0.5f)))
-        assertFalse(chooser.ready)
-        assertTrue(after.crop.l < 0.15f)
+        var t = 1000L
+        fun look(dx: Float): Proposal? { t += 160; return chooser.look(scene(rgb = world(dx)), grey(world(dx)), t) }
+        // prima studia, poi decide
+        assertNull(look(0f))
+        var first: Proposal? = null
+        repeat(24) { if (first == null) first = look(0.004f * (it % 2)) }
+        val chosen = first!!
+        assertTrue(t in 1800L..5200L)
+        // la mano trema e si sposta piano: stesso maestro, e la cornice resta attaccata alla scena
+        for (i in 1..50) {
+            val dx = 0.0015f * i + 0.004f * (i % 2)
+            val p = look(dx)!!
+            assertEquals(chosen.master, p.master)
+            assertEquals(chosen.crop.cx - dx, p.crop.cx, 0.02f)
+            assertEquals(chosen.crop.w, p.crop.w, 0.02f)
+        }
+        // altrove: la proposta si lascia e se ne studia un'altra
+        val other = { u: Float, v: Float -> val n = 0.5f + 0.35f * kotlin.math.sin(u * 31 + v * 9) * kotlin.math.cos(v * 27); Triple(n, n, 1 - n) }
+        repeat(14) { t += 160; chooser.look(scene(rgb = other), grey(other), t) }
+        assertNull(chooser.now)
+        // scelto a mano vale lui
         chooser.fixed = Master.KENNA
-        assertEquals(Master.KENNA, chooser.look(scene(rgb = ball(0.5f, 0.45f))).master)
+        repeat(30) { look(0f) }
+        assertEquals(Master.KENNA, chooser.now!!.master)
         // i consigli
         val s = scene(rgb = ball(0.5f, 0.45f))
-        assertTrue(Chooser.hint(s, first, 4f)!!.contains("4° a destra"))
-        assertNull(Chooser.hint(s, first, 0.5f))
+        assertTrue(Chooser.hint(s, chosen, 4f)!!.contains("4° a destra"))
+        assertNull(Chooser.hint(s, chosen, 0.5f))
         assertTrue(Chooser.hint(s, Master.MCCURRY.propose(s), 0f)!!.contains("volto"))
     }
 }

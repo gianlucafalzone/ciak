@@ -15,6 +15,9 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val cx get() = (l + r) / 2
     val cy get() = (t + b) / 2
 
+    /** La parte che si vede davvero. */
+    fun clipped() = Box(l.coerceIn(0f, 1f), t.coerceIn(0f, 1f), r.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
+
     /** Lo stesso riquadro dopo aver girato l'immagine di [deg] gradi in senso orario (0, 90, 180, 270). */
     fun turned(deg: Int): Box = when (((deg % 360) + 360) % 360) {
         90 -> Box(1 - b, l, 1 - t, r)
@@ -265,7 +268,7 @@ class Scene(val w: Int, val h: Int, val y: FloatArray, val cb: FloatArray, val c
 /** Il ritaglio che un maestro propone: [crop] nell'immagine, [score] quanto rispetta la sua regola (da 0 a 1), [why] perché. */
 class Proposal(val master: Master, val crop: Box, val score: Float, val why: String) {
     /** Per scegliere fra i maestri: la regola dei terzi va bene quasi sempre, le più particolari di rado. A parità vincono queste. */
-    val rank get() = score + when (master) { Master.THIRDS -> -0.08f; Master.KENNA, Master.LEITER, Master.MCCURRY -> if (score > 0.3f) 0.08f else 0f; else -> 0f }
+    val rank get() = master.rank(score)
 }
 
 /**
@@ -447,6 +450,9 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
         return v.coerceIn(0f, 1f)
     }
 
+    /** Il voto [score] di questo maestro, per il confronto con gli altri. */
+    fun rank(score: Float) = score + when (this) { THIRDS -> -0.08f; KENNA, LEITER, MCCURRY -> if (score > 0.3f) 0.08f else 0f; else -> 0f }
+
     /** Il voto di [crop] in questa scena. */
     fun score(s: Scene, crop: Box): Float {
         val x0 = (crop.l * s.w).roundToInt().coerceIn(0, s.w - 8)
@@ -523,94 +529,5 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
         }
         /** Le proposte di tutti, dalla migliore. */
         fun all(s: Scene): List<Proposal> = entries.map { it.propose(s) }.sortedByDescending { it.rank }
-    }
-}
-
-/**
- * Tiene ferma la proposta mentre si inquadra: il ritaglio cambia solo se quello nuovo è davvero migliore, il maestro solo se un altro
- * lo batte per un po'. [fixed] è il maestro scelto a mano, null se sceglie l'app.
- */
-class Chooser(@Volatile var fixed: Master? = null) {
-    var now: Proposal? = null
-        private set
-    var all: List<Proposal> = emptyList()
-        private set
-    /** Da quante letture la proposta è buona e non si muove. */
-    private var calm = 0
-    private var rival: Master? = null
-    private var wins = 0
-
-    /** Il momento buono: la regola è rispettata e la proposta è ferma. */
-    val ready get() = calm >= 3
-
-    fun look(s: Scene): Proposal {
-        all = Master.all(s)
-        val first = all[0]
-        val old = now
-        val master = when {
-            fixed != null -> fixed!!
-            old == null -> first.master
-            else -> {
-                val mine = all.first { it.master == old.master }
-                if (first.master != old.master && first.rank > mine.rank + 0.05f) {
-                    if (rival == first.master) wins++ else { rival = first.master; wins = 1 }
-                } else wins = 0
-                if (wins >= 4 || mine.score < 0.15f) { wins = 0; first.master } else old.master
-            }
-        }
-        val fresh = all.first { it.master == master }
-        var next = fresh
-        if (old != null && old.master == master) {
-            val held = master.score(s, old.crop)
-            // il soggetto si muove di un soffio: la cornice non trema
-            if (held > fresh.score - 0.06f) next = Proposal(master, old.crop, held, fresh.why)
-        }
-        calm = if (old != null && next.master == old.master && next.crop == old.crop && next.score >= GOOD) calm + 1 else 0
-        now = next
-        return next
-    }
-
-    companion object {
-        /** Da qui in su la regola è rispettata bene. */
-        const val GOOD = 0.6f
-
-        /** Cosa non va, o null. [tilt] sono i gradi di cui pende il telefono (più = a destra). */
-        fun hint(s: Scene, p: Proposal, tilt: Float?): String? {
-            val sub = s.subject
-            val edge = 0.012f
-            return when {
-                tilt != null && abs(tilt) in 1.5f..15f -> "Raddrizza il telefono: pende di ${abs(tilt).roundToInt()}° a ${if (tilt > 0) "destra" else "sinistra"}"
-                p.master == Master.MCCURRY && s.face == null -> "Serve un volto: inquadra una persona"
-                p.score < 0.25f -> when (p.master) {
-                    Master.ADAMS -> "Cerca un paesaggio con l'orizzonte"
-                    Master.FONTANA -> "Cerca due o tre fasce di colore pulite"
-                    Master.GHIRRI -> "Mettiti proprio di fronte, in asse"
-                    Master.FANHO -> "Cerca un posto con ombre scure e una parte chiara"
-                    Master.KENNA -> "Cerca un soggetto piccolo con tanto vuoto attorno"
-                    Master.LEITER -> "Cerca un colore acceso in mezzo a toni spenti"
-                    else -> "Cerca un soggetto che stacchi dal resto"
-                }
-                s.clear < 0.35f || p.master == Master.FONTANA || p.master == Master.ADAMS || p.master == Master.GHIRRI -> null
-                sub.w > 0.8f || sub.h > 0.85f -> "Fai un passo indietro: il soggetto riempie tutto"
-                sub.l < edge -> "Sposta l'inquadratura a sinistra: il soggetto è tagliato"
-                sub.r > 1 - edge -> "Sposta l'inquadratura a destra: il soggetto è tagliato"
-                sub.t < edge -> "Alza l'inquadratura: il soggetto è tagliato"
-                sub.b > 1 - edge -> "Abbassa l'inquadratura: il soggetto è tagliato"
-                else -> null
-            }
-        }
-
-        /** La proposta va già bene: come averla più grande, o null. */
-        fun better(s: Scene, p: Proposal): String? {
-            val w = p.crop.w * s.w
-            val h = p.crop.h * s.h
-            return when {
-                p.crop.w * p.crop.h > 0.55f -> null
-                s.h > s.w && w > h * 1.1f -> "Gira il telefono in orizzontale: viene più grande"
-                s.w > s.h && h > w * 1.1f -> "Gira il telefono in verticale: viene più grande"
-                p.crop.w * p.crop.h < 0.34f -> "Avvicinati: così non butti via metà della foto"
-                else -> null
-            }
-        }
     }
 }

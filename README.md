@@ -56,8 +56,9 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   quale parte tenere secondo la regola di un fotografo (`Master`: terzi, Cartier-Bresson, Adams, Fontana, Ghirri, Kenna, Fan Ho,
   McCurry, Leiter). Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
   soggetto (un volto, trovato dal telefono, o quello che stacca; o il punto toccato, che viene inseguito), l'orizzonte; ogni maestro
-  dà un voto a migliaia di ritagli (`Master.propose`). `Chooser` tiene ferma la proposta e decide quando cambiare maestro, e
-  dà i consigli. Tutto sul telefono, senza internet. «Voglio questa» aggancia la proposta: `Follower` la insegue
+  dà un voto a migliaia di ritagli (`Master.propose`). `Chooser` studia la scena per un
+  paio di secondi (media pesata dei pareri, riallineati al movimento della mano), poi decide e tiene la proposta agganciata alla scena: cambia solo se
+  esce dall'inquadratura o se un'altra è molto migliore per diversi secondi; dà anche i consigli. Tutto sul telefono, senza internet. «Voglio questa» aggancia la proposta: `Follower` la insegue
   mentre ci si avvicina (ingrandimento, rotazione e spostamento, minimi quadrati su tre misure dell'immagine 160×120, con ricerca se si perde) e
   `Follower.aim` guida finché riempie lo schermo, così si scatta con tutto il sensore. Le foto vanno in Galleria (Pictures/Ciak); dopo si
   provano gli altri maestri sulla stessa foto. `OpenTest` apre la schermata su un Android simulato (Robolectric, solo su GitHub).

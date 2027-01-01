@@ -29,6 +29,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
@@ -112,6 +113,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     @Volatile internal var target: Target? = null
     private var shooting = false
     private var asked = false
+    private var advice = ""
+    private var advised = 0
     private val down = FloatArray(3)
     private var tilt: Float? = null
 
@@ -227,15 +230,22 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (isFinishing || isDestroyed) return
         release()
         shot = null
+        chooser.again()
         val eye = PhotoCamera(this, { s, g ->
             // la scelta si fa fuori dal filo principale: lo schermo resta fluido
-            val p = runCatching { chooser.look(s) }.getOrNull() ?: return@PhotoCamera
+            val p = runCatching { chooser.look(s, g, SystemClock.elapsedRealtime()) }.onFailure { chooser.again() }.getOrNull()
+            camera?.holding = p != null
             val ready = chooser.ready
             val all = chooser.all
             main.post { if (camera != null && shot == null && target == null) { gray = g; show(s, p, all, ready) } }
         }, { g ->
             val t = target
-            if (t != null && runCatching { t.follower.step(g) }.isSuccess) {
+            if (t == null) {
+                val p = runCatching { chooser.follow(g, SystemClock.elapsedRealtime()) }.getOrNull()
+                if (p == null) camera?.holding = false
+                val ready = chooser.ready
+                main.post { if (camera != null && shot == null && target == null) { gray = g; place(p, ready) } }
+            } else if (runCatching { t.follower.step(g) }.isSuccess) {
                 val at = t.follower.now
                 val lost = t.follower.lost
                 main.post { if (camera != null && shot == null && target === t) chase(t, at, lost, g.w / g.h.toFloat()) }
@@ -283,6 +293,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         panel.addView(why, ui.lp(top = 3, bottom = 8))
         masters(panel, chooser.fixed, auto = true) { m ->
             chooser.fixed = m
+            // «Automatico» toccato di nuovo: guarda da capo
+            if (m == null) chooser.again()
             store.prefs.edit().apply { if (m == null) remove(FIXED) else putString(FIXED, m.name) }.apply()
             paint(null)
         }
@@ -380,30 +392,48 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     private fun say(message: String) { hint.text = message }
 
     private fun point(p: Pair<Float, Float>?) {
+        // un altro soggetto: la scelta si rifà
+        if ((p == null) != (camera?.touch == null) || p != null) chooser.again()
         camera?.point(p)
         guide?.touch = p
         free.visibility = if (p == null) View.INVISIBLE else View.VISIBLE
     }
 
-    internal fun show(s: Scene, p: Proposal, all: List<Proposal>, ready: Boolean) {
+    internal fun show(s: Scene, p: Proposal?, all: List<Proposal>, ready: Boolean) {
         scene = s
         // un maestro appena scelto vale dalla lettura dopo
-        if (chooser.fixed != null && chooser.fixed != p.master) return
-        proposal = p
-        guide?.let {
-            if (camera?.touch != null) it.touch = s.touch
-            it.show(p, ready)
-        }
-        say(Chooser.hint(s, p, tilt) ?: listOfNotNull(if (ready) "Ci siamo: scatta" else null, Chooser.better(s, p)).joinToString("\n").ifEmpty { "Tieni fermo…" })
-        paint(p)
+        if (chooser.fixed != null && chooser.fixed != p?.master && p != null) return
+        if (camera?.touch != null) guide?.touch = s.touch
+        place(p, ready)
         light(chooser.fixed, all)
+        if (p == null) {
+            say("Studio la scena: tieni fermo · ${(chooser.progress * 100).roundToInt()}%")
+            if (chooser.fixed == null) { name.text = "Automatico"; rule.text = "Guardo per un paio di secondi, poi decido"; why.text = "" } else paint(null)
+            return
+        }
+        paint(p)
+        if (chooser.gone) return say("Torna dov'eri, o resta qui: ne cerco un'altra")
+        // un consiglio nuovo deve valere per qualche lettura: la scritta non balla
+        val text = Chooser.hint(s, p, tilt) ?: listOfNotNull(if (ready) "Ci siamo: tocca «Voglio questa»" else null, Chooser.better(s, p)).joinToString("\n").ifEmpty { "Ti piace? Tocca «Voglio questa»" }
+        if (text == advice) advised++ else { advice = text; advised = 1 }
+        if (advised >= 3 || text.startsWith("Raddrizza") || hint.text.startsWith("Studio") || hint.text.startsWith("Torna")) say(text)
     }
+
+    /** La cornice della proposta [p] sul video, attaccata alla scena; null mentre si studia. */
+    private fun place(p: Proposal?, ready: Boolean) {
+        if (chooser.fixed != null && p != null && chooser.fixed != p.master) return
+        proposal = p.takeIf { !chooser.gone }
+        proposal?.let { guide?.show(it, ready) } ?: guide?.leave()
+    }
+
+    /** La proposta di adesso, o un avviso se la sta ancora scegliendo. */
+    private fun chosen(): Proposal? = proposal.also { if (it == null) Toast.makeText(this, "Un attimo: sto ancora scegliendo.", Toast.LENGTH_SHORT).show() }
 
     // ---- avvicinarsi
 
     /** «Voglio questa»: aggancia la proposta di adesso. */
     internal fun hook() {
-        val p = proposal ?: return
+        val p = chosen() ?: return
         val g = gray ?: return
         val f = Follower(g, p.crop)
         if (!f.holds) {
@@ -418,6 +448,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     /** Si torna alle proposte. */
     internal fun leave() {
         target = null
+        proposal = null
+        chooser.again()
         guide?.leave()
         mode()
         say("Inquadra largo: al resto penso io")
@@ -523,7 +555,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         // agganciata: la foto è tutto lo schermo nel formato del maestro; se no la proposta
         val t = target
         val view = guide ?: return
-        val p = if (t == null) proposal ?: return
+        val p = if (t == null) chosen()?.let { Proposal(it.master, it.crop.clipped(), it.score, it.why) } ?: return
             else Proposal(t.proposal.master, Follower.goal(t.shape, view.width / view.height.coerceAtLeast(1).toFloat()), t.proposal.score, t.proposal.why)
         val s = scene
         shooting = true
@@ -762,7 +794,7 @@ private class GuideView(context: Context) : View(context) {
             var moving = false
             for (i in 0..3) {
                 val d = to[i] - at[i]
-                if (abs(d) > 0.001f) { at[i] += d * (if (frame == null) 0.16f else 0.4f); moving = true } else at[i] = to[i]
+                if (abs(d) > 0.001f) { at[i] += d * 0.4f; moving = true } else at[i] = to[i]
             }
             val l = at[0] * w; val t = at[1] * h; val r = at[2] * w; val b = at[3] * h
             // si scurisce quello che resta fuori dalla foto: avvicinandosi è la cornice da riempire, non la proposta

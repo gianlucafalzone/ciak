@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-01-4", "1 gennaio 2027", "Foto coi maestri: sceglie con calma e non cambia idea", listOf(
+            "Prima di proporre, l'app studia la scena per circa due secondi: fa la media di tante letture e dà più peso a quelle col telefono fermo.",
+            "Quando ha scelto, la tiene: la cornice resta attaccata a quello che inquadri anche se la mano si muove o ti sposti un po'.",
+            "Cambia solo se quella parte esce dall'inquadratura, o se per diversi secondi un'altra è molto migliore. Se ti sposti, a parità resta con lo stesso maestro.",
+            "Vuoi un altro parere? Tocca «Automatico» e ricomincia da capo, oppure scegli tu un maestro o tocca il soggetto."
+        )),
         Entry("2027-01-01-3", "1 gennaio 2027", "Foto coi maestri: ti avvicini tu, scatta tutto il sensore", listOf(
             "Quando la proposta ti piace tocca «Voglio questa»: l'app la aggancia e la segue mentre ti muovi.",
             "Avvicinati finché la cornice azzurra riempie quella bianca. In alto leggi quanto manca e da che parte puntare; se la foto è orizzontale ti dice di girare il telefono, e la parte scelta resta agganciata.",

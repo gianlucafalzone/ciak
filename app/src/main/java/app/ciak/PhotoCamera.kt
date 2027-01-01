@@ -71,8 +71,11 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
         private set
     /** Si sta inseguendo una parte della scena: servono immagini più fitte e solo in bianco e nero. */
     @Volatile var following = false
+    /** C'è una proposta da tenere attaccata alla scena: le letture complete si diradano e fra l'una e l'altra si segue e basta. */
+    @Volatile var holding = false
     private var zoom = 1f
     private var last = 0L
+    private var whole = 0L
     private var before: Scene? = null
     private var waiting: ((ByteArray?) -> Unit)? = null
 
@@ -217,18 +220,19 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
         handler.post { if (!closed) repeat() }
     }
 
-    /** Legge il fotogramma in piccolo, al massimo sei volte al secondo; venti quando si insegue. */
+    /** Legge il fotogramma in piccolo: tutto al massimo sei volte al secondo (meno, se la proposta è già decisa), venti in bianco e nero quando si insegue. */
     private fun look(r: ImageReader) {
         val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
         val now = SystemClock.elapsedRealtime()
-        if (closed || now - last < (if (following) 48 else 160)) { image.close(); return }
+        if (closed || now - last < (if (following || holding) 48 else 160)) { image.close(); return }
         last = now
-        if (following) {
+        if (following || holding && now - whole < (if (touch == null) 600 else 160)) {
             val gray = runCatching { image.use { gray(it) } }.getOrNull() ?: return
-            before = null
+            if (following) before = null
             if (!closed) onFollow(gray)
             return
         }
+        whole = now
         val (scene, gray) = runCatching { image.use { read(it) to gray(it) } }.getOrNull() ?: return
         // il soggetto toccato si insegue, se si muove lui o il telefono
         val finger = touch
