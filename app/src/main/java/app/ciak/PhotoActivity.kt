@@ -441,7 +441,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             return
         }
         point(null)
-        target = Target(p, p.crop.w * g.w / (p.crop.h * g.h), f).also { it.zoom = zoom }
+        target = Target(p, if (p.crop.w * g.w > p.crop.h * g.h) 3 / 2f else 2 / 3f, f).also { it.zoom = zoom }
         mode()
     }
 
@@ -555,7 +555,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         // agganciata: la foto è tutto lo schermo nel formato del maestro; se no la proposta
         val t = target
         val view = guide ?: return
-        val p = if (t == null) chosen()?.let { Proposal(it.master, it.crop.clipped(), it.score, it.why) } ?: return
+        val p = if (t == null) chosen()?.let { Proposal(it.master, it.crop.within(), it.score, it.why) } ?: return
             else Proposal(t.proposal.master, Follower.goal(t.shape, view.width / view.height.coerceAtLeast(1).toFloat()), t.proposal.score, t.proposal.why)
         val s = scene
         shooting = true

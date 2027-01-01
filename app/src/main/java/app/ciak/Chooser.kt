@@ -57,6 +57,8 @@ class Chooser(@Volatile var fixed: Master? = null) {
     private var began = 0L
     private var away = 0L
     private var size = 0f
+    /** Larghezza / altezza dell'immagine. */
+    private var screen = 4 / 3f
     private var style: Master? = null
     @Volatile private var fresh = false
 
@@ -88,6 +90,7 @@ class Chooser(@Volatile var fixed: Master? = null) {
         if (fresh) { fresh = false; style = null; clear() }
         // girato il telefono l'immagine è un'altra
         if (seen != null && seen!!.w != s.w) clear()
+        screen = s.w / s.h.toFloat()
         val held = now
         if (held != null && fixed != null && fixed != held.master) { now = null; anchor = null; away = 0L; gone = false; began = t }
         if (now != null) step(g, t, s) else study(s, g, t)
@@ -234,7 +237,7 @@ class Chooser(@Volatile var fixed: Master? = null) {
         val cy = (y / n).coerceIn(h / 2, 1 - h / 2)
         // le letture in cui la sua parte era fuori valgono zero
         return rank / total + 0.15f * (agree / total - 0.7f) to
-            Proposal(m, Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), score / total, centre.why)
+            Proposal(m, Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2).exact(screen), score / total, centre.why)
     }
 
     companion object {
@@ -299,9 +302,8 @@ class Chooser(@Volatile var fixed: Master? = null) {
             val w = p.crop.w * s.w
             val h = p.crop.h * s.h
             return when {
-                p.crop.w * p.crop.h > 0.55f -> null
-                s.h > s.w && w > h * 1.1f -> "Gira il telefono in orizzontale: viene più grande"
-                s.w > s.h && h > w * 1.1f -> "Gira il telefono in verticale: viene più grande"
+                s.h > s.w && w > h * 1.1f -> "Qui rende di più in orizzontale: gira il telefono"
+                s.w > s.h && h > w * 1.1f -> "Qui rende di più in verticale: gira il telefono"
                 p.crop.w * p.crop.h < 0.34f -> "Avvicinati: così non butti via metà della foto"
                 else -> null
             }

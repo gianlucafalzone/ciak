@@ -11,6 +11,10 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-01-5", "1 gennaio 2027", "Foto coi maestri: sempre in 3:2", listOf(
+            "Ogni proposta ha la proporzione 3:2, quella della fotocamera: niente più quadrati o altri tagli. Vale per tutti i maestri.",
+            "Se la foto rende di più in verticale la cornice è un 3:2 in piedi e in alto leggi «gira il telefono»: tocca «Voglio questa», giralo di 90 gradi e la parte scelta resta agganciata. Lo stesso al contrario."
+        )),
         Entry("2027-01-01-4", "1 gennaio 2027", "Foto coi maestri: sceglie con calma e non cambia idea", listOf(
             "Prima di proporre, l'app studia la scena per circa due secondi: fa la media di tante letture e dà più peso a quelle col telefono fermo.",
             "Quando ha scelto, la tiene: la cornice resta attaccata a quello che inquadri anche se la mano si muove o ti sposti un po'.",

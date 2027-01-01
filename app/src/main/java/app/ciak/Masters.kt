@@ -15,8 +15,24 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val cx get() = (l + r) / 2
     val cy get() = (t + b) / 2
 
-    /** La parte che si vede davvero. */
-    fun clipped() = Box(l.coerceIn(0f, 1f), t.coerceIn(0f, 1f), r.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
+    /** Lo stesso riquadro tutto dentro l'immagine: spostato e, se non ci sta, rimpicciolito; la proporzione non cambia. */
+    fun within(): Box {
+        val k = min(1f, min(1 / w, 1 / h))
+        val a = w * k / 2
+        val b = h * k / 2
+        val x = cx.coerceIn(a, max(a, 1 - a))
+        val y = cy.coerceIn(b, max(b, 1 - b))
+        return Box(x - a, y - b, x + a, y + b)
+    }
+
+    /** Precisamente in 3:2, orizzontale o verticale com'è già: si toglie quel filo che avanza. [screen] è larghezza / altezza dell'immagine. */
+    fun exact(screen: Float): Box {
+        val now = w * screen / h
+        val want = if (now > 1) 3 / 2f else 2 / 3f
+        val a = w * min(1f, want / now) / 2
+        val b = h * min(1f, now / want) / 2
+        return Box(cx - a, cy - b, cx + a, cy + b)
+    }
 
     /** Lo stesso riquadro dopo aver girato l'immagine di [deg] gradi in senso orario (0, 90, 180, 270). */
     fun turned(deg: Int): Box = when (((deg % 360) + 360) % 360) {
@@ -272,7 +288,7 @@ class Proposal(val master: Master, val crop: Box, val score: Float, val why: Str
 }
 
 /**
- * I maestri: ognuno ha la sua regola (ispirata a come inquadrava), i formati che usava e le linee da disegnare sopra. [fit] dice da
+ * I maestri: ognuno ha la sua regola (ispirata a come inquadrava), il verso del 3:2 (orizzontale, verticale o tutti e due) e le linee da disegnare sopra. [fit] dice da
  * 0 a 1 quanto un ritaglio la rispetta.
  */
 enum class Master(val label: String, val rule: String, val tip: String, val shapes: List<Float>) {
@@ -281,17 +297,17 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
     BRESSON("Cartier-Bresson", "Sezione aurea e diagonali: l'immagine è un disegno",
         "Lui non ritagliava quasi mai: avvicinati finché la proposta riempie lo schermo, poi aspetta il momento.", listOf(3 / 2f, 2 / 3f)),
     ADAMS("Ansel Adams", "Il paesaggio: l'orizzonte non sta mai a metà",
-        "Cielo bello, orizzonte basso; terra bella, orizzonte alto. Tieni tutto a fuoco.", listOf(5 / 4f)),
+        "Cielo bello, orizzonte basso; terra bella, orizzonte alto. Tieni tutto a fuoco.", listOf(3 / 2f)),
     FONTANA("Franco Fontana", "Il paesaggio ridotto a fasce di colore",
-        "Togli più che puoi: cerca due o tre colori pieni, separati da linee pulite.", listOf(3 / 2f, 1f)),
+        "Togli più che puoi: cerca due o tre colori pieni, separati da linee pulite.", listOf(3 / 2f)),
     GHIRRI("Luigi Ghirri", "Di fronte, in asse, in equilibrio",
-        "Mettiti proprio davanti e al centro, con le linee verticali dritte.", listOf(5 / 4f, 4 / 5f, 1f)),
-    KENNA("Michael Kenna", "Poco soggetto, tanto vuoto, nel quadrato",
-        "Cerca acqua, neve, nebbia o cielo: il vuoto fa parte della foto.", listOf(1f)),
+        "Mettiti proprio davanti e al centro, con le linee verticali dritte.", listOf(3 / 2f, 2 / 3f)),
+    KENNA("Michael Kenna", "Poco soggetto, tanto vuoto attorno",
+        "Cerca acqua, neve, nebbia o cielo: il vuoto fa parte della foto.", listOf(3 / 2f, 2 / 3f)),
     FANHO("Fan Ho", "Luce e ombra: una figura piccola in una lama di luce",
-        "Esponi per la parte chiara e aspetta che qualcuno ci passi dentro.", listOf(1f, 4 / 5f)),
+        "Esponi per la parte chiara e aspetta che qualcuno ci passi dentro.", listOf(3 / 2f, 2 / 3f)),
     MCCURRY("Steve McCurry", "Il ritratto: un occhio sulla linea di mezzo",
-        "Metti a fuoco l'occhio più vicino e chiedi di guardare dritto in camera.", listOf(2 / 3f, 4 / 5f)),
+        "Metti a fuoco l'occhio più vicino e chiedi di guardare dritto in camera.", listOf(2 / 3f)),
     LEITER("Saul Leiter", "In verticale: un colore acceso in mezzo a masse scure o vuote",
         "Riprendi attraverso un vetro o dietro qualcosa: una parte può restare coperta.", listOf(2 / 3f));
 
@@ -304,8 +320,9 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
         /** Quanta parte del ritaglio prende il soggetto. */
         val size = s.subject.w * s.w * s.subject.h * s.h / (w * h).toFloat()
         val inside = part(s.subject)
-        /** Il lato del ritaglio rispetto a tutto quello che si vede: 1 è tutto. */
-        val side = sqrt(w * h / (s.w * s.h).toFloat())
+        /** Il lato del ritaglio rispetto al più grande possibile in quel verso. Girare il telefono costa poco, ma qualcosa deve rendere. */
+        val side = max(w / min(s.w.toFloat(), s.h * w / h.toFloat()), h / min(s.h.toFloat(), s.w * h / w.toFloat())).coerceAtMost(1f) *
+            (if ((w > h) == (s.w > s.h)) 1f else 0.9f)
 
         fun part(b: Box): Float {
             val a = max(0f, min(b.r * s.w, x1.toFloat()) - max(b.l * s.w, x0.toFloat())) * max(0f, min(b.b * s.h, y1.toFloat()) - max(b.t * s.h, y0.toFloat()))
@@ -479,7 +496,7 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
         val b = best!!
         for (dy in -2..2) for (dx in -2..2) consider(b.x0 + dx, b.y0 + dy, b.w, b.h)
         val c = best!!
-        return Proposal(this, Box(c.x0.toFloat() / s.w, c.y0.toFloat() / s.h, c.x1.toFloat() / s.w, c.y1.toFloat() / s.h), top, why(c))
+        return Proposal(this, Box(c.x0.toFloat() / s.w, c.y0.toFloat() / s.h, c.x1.toFloat() / s.w, c.y1.toFloat() / s.h).exact(s.w / s.h.toFloat()), top, why(c))
     }
 
     /** Perché proprio quel ritaglio, con parole semplici. */

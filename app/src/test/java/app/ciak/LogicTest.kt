@@ -1814,7 +1814,8 @@ class LogicTest {
         for (s in listOf(spot, bands, front, portrait)) for (p in Master.all(s)) {
             assertTrue(p.master.name, p.crop.l >= 0 && p.crop.t >= 0 && p.crop.r <= 1 && p.crop.b <= 1 && p.score in 0f..1f)
             val shape = p.crop.w * s.w / (p.crop.h * s.h)
-            assertTrue(p.master.name, p.master.shapes.any { abs(it - shape) < 0.05f })
+            // sempre 3:2, in orizzontale o in verticale
+            assertEquals(p.master.name, if (shape > 1) 1.5f else 2 / 3f, shape, 0.001f)
         }
     }
 
@@ -1906,11 +1907,17 @@ class LogicTest {
             assertEquals(chosen.master, p.master)
             assertEquals(chosen.crop.cx - dx, p.crop.cx, 0.02f)
             assertEquals(chosen.crop.w, p.crop.w, 0.02f)
+            assertEquals(if (p.crop.w * 4 > p.crop.h * 3) 1.5f else 2 / 3f, p.crop.w * 4 / (p.crop.h * 3), 0.001f)
         }
         // altrove: la proposta si lascia e se ne studia un'altra
         val other = { u: Float, v: Float -> val n = 0.5f + 0.35f * kotlin.math.sin(u * 31 + v * 9) * kotlin.math.cos(v * 27); Triple(n, n, 1 - n) }
         repeat(14) { t += 160; chooser.look(scene(rgb = other), grey(other), t) }
         assertNull(chooser.now)
+        // «Scatta da qui» con la parte un po' fuori: si sposta, non si taglia
+        val part = Box(-0.1f, 0.2f, 0.5f, 0.6f).within()
+        assertEquals(0f, part.l, 1e-4f)
+        assertEquals(0.6f, part.w, 1e-4f)
+        assertEquals(0.4f, part.h, 1e-4f)
         // scelto a mano vale lui
         chooser.fixed = Master.KENNA
         repeat(30) { look(0f) }

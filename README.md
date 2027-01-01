@@ -54,7 +54,7 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi in 3D di prima (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
 - **Foto coi maestri** (`PhotoActivity`, `PhotoCamera`, `Masters`): la fotocamera del telefono (Camera2) guarda largo e l'app propone
   quale parte tenere secondo la regola di un fotografo (`Master`: terzi, Cartier-Bresson, Adams, Fontana, Ghirri, Kenna, Fan Ho,
-  McCurry, Leiter). Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
+  McCurry, Leiter), sempre in 3:2, orizzontale o verticale. Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
   soggetto (un volto, trovato dal telefono, o quello che stacca; o il punto toccato, che viene inseguito), l'orizzonte; ogni maestro
   dà un voto a migliaia di ritagli (`Master.propose`). `Chooser` studia la scena per un
   paio di secondi (media pesata dei pareri, riallineati al movimento della mano), poi decide e tiene la proposta agganciata alla scena: cambia solo se
