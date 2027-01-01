@@ -114,7 +114,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui.edgeToEdge()
         window.navigationBarColor = Color.BLACK
-        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(0,
+        // dalla decorView: window.insetsController qui farebbe chiudere l'app, la finestra non c'è ancora
+        if (Build.VERSION.SDK_INT >= 30) window.decorView.windowInsetsController?.setSystemBarsAppearance(0,
             android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         else @Suppress("DEPRECATION") run {
             window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
@@ -206,7 +207,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         shot = null
         val eye = PhotoCamera(this, { s ->
             // la scelta si fa fuori dal filo principale: lo schermo resta fluido
-            val p = chooser.look(s)
+            val p = runCatching { chooser.look(s) }.getOrNull() ?: return@PhotoCamera
             val ready = chooser.ready
             val all = chooser.all
             main.post { if (camera != null && shot == null) show(s, p, all, ready) }

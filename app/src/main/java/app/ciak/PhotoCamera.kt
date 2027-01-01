@@ -191,8 +191,8 @@ class PhotoCamera(context: Context, private val onScene: (Scene) -> Unit, privat
 
     private fun repeat() {
         val r = request ?: return
-        common(r)
         runCatching {
+            common(r)
             session?.setRepeatingRequest(r.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(s: CameraCaptureSession, q: CaptureRequest, result: TotalCaptureResult) {
                     val a = seen() ?: return
