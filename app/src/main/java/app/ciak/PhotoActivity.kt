@@ -52,13 +52,14 @@ import kotlin.math.roundToInt
 
 /**
  * «Foto coi maestri»: si inquadra largo e l'app propone quale parte tenere, con la regola di un grande fotografo ([Master]). La
- * proposta si vede chiara dentro l'immagine scurita. Lo scatto salva il ritaglio; dopo si può provare un altro maestro sulla
- * stessa foto.
+ * proposta si vede chiara dentro l'immagine scurita. «Voglio questa» la aggancia ([Follower]): ci si avvicina finché riempie lo
+ * schermo e si scatta con tutto il sensore. Dopo si può provare un altro maestro sulla stessa foto.
  */
 class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, SensorEventListener {
     companion object {
         private const val ASK = 41
         private const val FIXED = "fotoMaestro"
+        private const val ALONE = "fotoDaSola"
         /** Il riquadro nella pagina iniziale. */
         fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
             ui.menuRow(ui.card(body), "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
@@ -67,9 +68,18 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     }
 
     /** Una foto scattata: il JPEG intero, di quanto va girato, com'è in piccolo e le proposte di tutti su di lei. */
-    private class Shot(val jpeg: ByteArray, val deg: Int, val small: Bitmap, val crops: Map<Master, Proposal>) {
+    private class Shot(val jpeg: ByteArray, val deg: Int, val pixels: Long, val small: Bitmap, val crops: Map<Master, Proposal>) {
+        /** Quanti megapixel ha un ritaglio. */
+        fun size(c: Box) = "%.1f megapixel".format(java.util.Locale.ITALY, pixels * c.w * c.h / 1e6)
         val saved = HashSet<Master>()
         var whole = false
+    }
+
+    /** La parte agganciata: chi l'ha proposta, il suo formato (larghezza / altezza) e chi la insegue. */
+    internal class Target(val proposal: Proposal, val shape: Float, val follower: Follower) {
+        /** Da quante immagini riempie lo schermo ed è ferma. */
+        @Volatile var still = 0
+        @Volatile var zoom = 1f
     }
 
     private lateinit var ui: Ui
@@ -88,12 +98,18 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     private lateinit var zooms: LinearLayout
     private lateinit var shutter: View
     private lateinit var free: TextView
+    private lateinit var choose: View
+    private lateinit var chase: View
+    private lateinit var row: View
+    private lateinit var alone: TextView
     private val chips = LinkedHashMap<Master?, TextView>()
     private var zoom = 1f
 
     private var scene: Scene? = null
     private var proposal: Proposal? = null
     private var shot: Shot? = null
+    internal var gray: Gray? = null
+    @Volatile internal var target: Target? = null
     private var shooting = false
     private var asked = false
     private val down = FloatArray(3)
@@ -110,6 +126,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         store = Store.get(this)
+        // girando il telefono la schermata si rifà: la parte agganciata resta
+        @Suppress("DEPRECATION")
+        target = lastNonConfigurationInstance as? Target
         chooser.fixed = Master.entries.firstOrNull { it.name == store.prefs.getString(FIXED, null) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui.edgeToEdge()
@@ -123,6 +142,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         }
         getSystemService(DisplayManager::class.java).registerDisplayListener(screens, main)
     }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRetainNonConfigurationInstance(): Any? = target
 
     private fun needs(): List<String> = buildList {
         add(Manifest.permission.CAMERA)
@@ -164,7 +186,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (shot != null) again() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (shot != null) again() else if (target != null) leave() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // ---- la schermata
@@ -205,12 +227,19 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (isFinishing || isDestroyed) return
         release()
         shot = null
-        val eye = PhotoCamera(this, { s ->
+        val eye = PhotoCamera(this, { s, g ->
             // la scelta si fa fuori dal filo principale: lo schermo resta fluido
             val p = runCatching { chooser.look(s) }.getOrNull() ?: return@PhotoCamera
             val ready = chooser.ready
             val all = chooser.all
-            main.post { if (camera != null && shot == null) show(s, p, all, ready) }
+            main.post { if (camera != null && shot == null && target == null) { gray = g; show(s, p, all, ready) } }
+        }, { g ->
+            val t = target
+            if (t != null && runCatching { t.follower.step(g) }.isSuccess) {
+                val at = t.follower.now
+                val lost = t.follower.lost
+                main.post { if (camera != null && shot == null && target === t) chase(t, at, lost, g.w / g.h.toFloat()) }
+            }
         }, { message -> main.post { if (camera != null && shot == null) say(message) } })
         camera = eye
 
@@ -222,7 +251,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         guide = lines
         stage.addView(lines)
         lines.setOnTouchListener(@SuppressLint("ClickableViewAccessibility") { v, e ->
-            if (e.action == MotionEvent.ACTION_UP && v.width > 0) {
+            if (e.action == MotionEvent.ACTION_UP && v.width > 0 && target == null) {
                 point((e.x / v.width).coerceIn(0f, 1f) to (e.y / v.height).coerceIn(0f, 1f))
                 v.performClick()
             }
@@ -240,6 +269,11 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         }
         box.addView(hint, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { setMargins(ui.dp(58), ui.dp(12), ui.dp(58), 0) })
 
+        zooms = ui.row()
+        box.addView(zooms, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.dp(10) })
+        free = ui.chip("Togli il punto", white, 0x99000000.toInt()) { point(null) }.apply { visibility = View.INVISIBLE }
+        box.addView(free, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(10), ui.dp(52)) })
+
         val panel = panel()
         name = ui.text("Guardo…", 19f, white, bold = true)
         rule = ui.text("", 13.5f, ui.color(R.color.accent)).apply { minLines = 1; maxLines = 2 }
@@ -253,21 +287,37 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             paint(null)
         }
 
+        // prima si sceglie («Voglio questa»), poi ci si avvicina e compare lo scatto
         val bar = FrameLayout(this)
-        zooms = ui.row()
-        bar.addView(zooms, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL))
+        val first = ui.row()
+        first.addView(ui.pillButton("Voglio questa", ui.color(R.color.on_primary), ui.color(R.color.primary)) { hook() },
+            LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(8) })
+        first.addView(ui.pillButton("Scatta da qui", white, ui.color(R.color.on_header_chip)) { shoot() }, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        bar.addView(first, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER_VERTICAL))
+        choose = first
+        val second = FrameLayout(this)
+        second.addView(ui.chip("Cambia", white, ui.color(R.color.on_header_chip)) { leave() },
+            FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.START or Gravity.CENTER_VERTICAL))
         shutter = ShutterView(this).apply {
             contentDescription = "Scatta"
             setOnClickListener { shoot() }
         }
-        bar.addView(shutter, FrameLayout.LayoutParams(ui.dp(68), ui.dp(68), Gravity.CENTER))
-        free = ui.chip("Togli il punto", white, ui.color(R.color.on_header_chip)) { point(null) }.apply { visibility = View.INVISIBLE }
-        bar.addView(free, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.END or Gravity.CENTER_VERTICAL))
+        second.addView(shutter, FrameLayout.LayoutParams(ui.dp(68), ui.dp(68), Gravity.CENTER))
+        alone = ui.chip("", white, ui.color(R.color.on_header_chip)) {
+            store.prefs.edit().putBoolean(ALONE, !store.prefs.getBoolean(ALONE, false)).apply()
+            self()
+        }
+        second.addView(alone, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.END or Gravity.CENTER_VERTICAL))
+        self()
+        bar.addView(second, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER_VERTICAL))
+        chase = second
         panel.addView(bar, ui.lp(top = 8))
         zoom = zoom.coerceIn(eye.zooms.start, eye.zooms.endInclusive)
         lenses(eye)
 
         frame(box, scroll(panel))
+        target?.let { zoom = it.zoom; lenses(eye) }
+        mode()
         eye.zoom(zoom)
         view.surfaceTextureListener = this
         if (view.isAvailable) view.surfaceTexture?.let { onSurfaceTextureAvailable(it, view.width, view.height) }
@@ -285,18 +335,19 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     /** La fila dei maestri, con «Automatico» davanti se [auto]. */
     private fun masters(parent: LinearLayout, on: Master?, auto: Boolean, pick: (Master?) -> Unit) {
         chips.clear()
-        val row = ui.row()
+        val line = ui.row()
         for (m in (if (auto) listOf<Master?>(null) else emptyList()) + Master.entries) {
             val chip = ui.chip(m?.label ?: "Automatico", white, ui.color(R.color.on_header_chip)) { pick(m) }
             chips[m] = chip
-            row.addView(chip, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
+            line.addView(chip, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(6) })
         }
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            addView(row)
+            addView(line)
         }
         parent.addView(scroll, ui.lp())
-        chips[on]?.let { c -> row.post { scroll.scrollTo((c.left - ui.dp(40)).coerceAtLeast(0), 0) } }
+        row = scroll
+        chips[on]?.let { c -> line.post { scroll.scrollTo((c.left - ui.dp(40)).coerceAtLeast(0), 0) } }
         light(on, emptyList())
     }
 
@@ -317,7 +368,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (steps.size < 2) return
         for (z in steps) {
             val label = (if (z == z.toInt().toFloat()) "${z.toInt()}" else "%.1f".format(java.util.Locale.ITALY, z)) + "×"
-            zooms.addView(ui.chip(label, if (z == zoom) ui.color(R.color.accent) else white, ui.color(R.color.on_header_chip)) {
+            zooms.addView(ui.chip(label, if (z == zoom) ui.color(R.color.accent) else white, 0x99000000.toInt()) {
+                target?.let { it.follower.zoomed(z / zoom); it.zoom = z }
                 zoom = z
                 camera?.zoom(z)
                 camera?.let { lenses(it) }
@@ -333,7 +385,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         free.visibility = if (p == null) View.INVISIBLE else View.VISIBLE
     }
 
-    private fun show(s: Scene, p: Proposal, all: List<Proposal>, ready: Boolean) {
+    internal fun show(s: Scene, p: Proposal, all: List<Proposal>, ready: Boolean) {
         scene = s
         // un maestro appena scelto vale dalla lettura dopo
         if (chooser.fixed != null && chooser.fixed != p.master) return
@@ -345,6 +397,67 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         say(Chooser.hint(s, p, tilt) ?: listOfNotNull(if (ready) "Ci siamo: scatta" else null, Chooser.better(s, p)).joinToString("\n").ifEmpty { "Tieni fermo…" })
         paint(p)
         light(chooser.fixed, all)
+    }
+
+    // ---- avvicinarsi
+
+    /** «Voglio questa»: aggancia la proposta di adesso. */
+    internal fun hook() {
+        val p = proposal ?: return
+        val g = gray ?: return
+        val f = Follower(g, p.crop)
+        if (!f.holds) {
+            Toast.makeText(this, "Qui è tutto troppo liscio per seguirla: inquadra qualcosa con più dettagli, o scatta da qui.", Toast.LENGTH_LONG).show()
+            return
+        }
+        point(null)
+        target = Target(p, p.crop.w * g.w / (p.crop.h * g.h), f).also { it.zoom = zoom }
+        mode()
+    }
+
+    /** Si torna alle proposte. */
+    internal fun leave() {
+        target = null
+        guide?.leave()
+        mode()
+        say("Inquadra largo: al resto penso io")
+    }
+
+    private fun mode() {
+        val t = target
+        camera?.following = t != null
+        choose.visibility = if (t == null) View.VISIBLE else View.INVISIBLE
+        chase.visibility = if (t == null) View.INVISIBLE else View.VISIBLE
+        row.visibility = if (t == null) View.VISIBLE else View.INVISIBLE
+        if (t != null) {
+            name.text = t.proposal.master.label
+            rule.text = t.proposal.master.rule
+            why.text = "Avvicinati finché la cornice azzurra riempie quella bianca: così la foto usa tutto il sensore. Se non puoi, cambia lente."
+            say("Avvicinati")
+        }
+    }
+
+    private fun self() {
+        val on = store.prefs.getBoolean(ALONE, false)
+        alone.text = if (on) "Da sola: sì" else "Da sola: no"
+        alone.contentDescription = if (on) "Scatta da sola quando è a posto: sì" else "Scatta da sola quando è a posto: no"
+        alone.setTextColor(if (on) ui.color(R.color.accent) else white)
+    }
+
+    /** La parte agganciata adesso è in [at]; [screen] è il formato dello schermo. */
+    internal fun chase(t: Target, at: Box, lost: Boolean, screen: Float) {
+        val goal = Follower.goal(t.shape, screen)
+        if (lost) {
+            t.still = 0
+            guide?.chase(null, goal, t.proposal.master, false)
+            return say("L'ho persa: torna a inquadrarla")
+        }
+        val aim = Follower.aim(at, t.shape, screen)
+        t.still = if (aim.ready) t.still + 1 else 0
+        if (t.still == 1) guide?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        guide?.chase(at, goal, t.proposal.master, aim.ready)
+        say(aim.text)
+        if (t.still >= 8 && store.prefs.getBoolean(ALONE, false)) { t.still = 0; shoot() }
     }
 
     private fun paint(p: Proposal?) {
@@ -406,9 +519,13 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
     private fun shoot() {
         val eye = camera ?: return
-        val p = proposal ?: return
-        val s = scene ?: return
         if (shooting) return
+        // agganciata: la foto è tutto lo schermo nel formato del maestro; se no la proposta
+        val t = target
+        val view = guide ?: return
+        val p = if (t == null) proposal ?: return
+            else Proposal(t.proposal.master, Follower.goal(t.shape, view.width / view.height.coerceAtLeast(1).toFloat()), t.proposal.score, t.proposal.why)
+        val s = scene
         shooting = true
         shutter.alpha = 0.4f
         guide?.flash()
@@ -433,7 +550,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     }
 
     /** La foto in piccolo e le proposte di tutti; per il maestro di adesso il ritaglio resta quello visto sullo schermo. */
-    private fun develop(jpeg: ByteArray, seen: Scene, now: Proposal): Shot {
+    private fun develop(jpeg: ByteArray, seen: Scene?, now: Proposal): Shot {
         val deg = when (ExifInterface(ByteArrayInputStream(jpeg)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90
             ExifInterface.ORIENTATION_ROTATE_180 -> 180
@@ -447,7 +564,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         val raw = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = k })
         val small = turned(raw, deg)
         val tiny = Bitmap.createScaledBitmap(small, small.width / 3, small.height / 3, true)
-        val still = Scene.read(0, maxOf(tiny.width, tiny.height) / minOf(tiny.width, tiny.height).toFloat(), tiny.width >= tiny.height, seen.faces, seen.touch) { u, v, out ->
+        val still = Scene.read(0, maxOf(tiny.width, tiny.height) / minOf(tiny.width, tiny.height).toFloat(), tiny.width >= tiny.height, if (target == null) seen?.faces.orEmpty() else emptyList()) { u, v, out ->
             val c = tiny.getPixel((u * tiny.width).toInt().coerceIn(0, tiny.width - 1), (v * tiny.height).toInt().coerceIn(0, tiny.height - 1))
             val r = Color.red(c) / 255f
             val b = Color.blue(c) / 255f
@@ -455,7 +572,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             out[1] = (b - out[0]) * 0.564f
             out[2] = (r - out[0]) * 0.713f
         }
-        return Shot(jpeg, deg, small, Master.all(still).associateBy { it.master } + (now.master to now))
+        return Shot(jpeg, deg, size.outWidth.toLong() * size.outHeight, small, Master.all(still).associateBy { it.master } + (now.master to now))
     }
 
     private fun turned(b: Bitmap, deg: Int): Bitmap =
@@ -519,6 +636,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     private fun again() {
         shot = null
         proposal = null
+        target = null
         live()
     }
 
@@ -544,7 +662,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             val r = cut(s.small, p.crop)
             picture.setImageBitmap(Bitmap.createBitmap(s.small, r.left, r.top, r.width(), r.height()))
             picture.contentDescription = "La foto ritagliata: ${now.label}"
-            title.text = now.label
+            title.text = "${now.label} · ${s.size(p.crop)}"
             text.text = if (p.score >= 0.4f) "${now.rule}. ${p.why}" else "${now.rule}. In questa foto si vede poco."
             keep.text = if (now in s.saved) "Salvata ✓" else "Salva questa"
             whole.text = if (s.whole) "Intera salvata ✓" else "Salva l'intera"
@@ -609,6 +727,8 @@ private class GuideView(context: Context) : View(context) {
     private val at = FloatArray(4)
     private var ready = false
     private var blink = 0f
+    /** Il posto da riempire, quando si insegue una parte della scena. */
+    private var frame: Box? = null
     var touch: Pair<Float, Float>? = null
         set(value) { field = value; invalidate() }
 
@@ -620,6 +740,18 @@ private class GuideView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** La parte agganciata è in [at] (null se persa) e deve riempire [frame]. */
+    fun chase(at: Box?, frame: Box, by: Master, ready: Boolean) {
+        if (goal == null && at != null) { this.at[0] = at.l; this.at[1] = at.t; this.at[2] = at.r; this.at[3] = at.b }
+        goal = at
+        this.frame = frame
+        lines = by.lines()
+        this.ready = ready
+        invalidate()
+    }
+
+    fun leave() { frame = null; goal = null; ready = false; invalidate() }
+
     fun flash() { blink = 1f; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
@@ -630,17 +762,25 @@ private class GuideView(context: Context) : View(context) {
             var moving = false
             for (i in 0..3) {
                 val d = to[i] - at[i]
-                if (abs(d) > 0.001f) { at[i] += d * 0.16f; moving = true } else at[i] = to[i]
+                if (abs(d) > 0.001f) { at[i] += d * (if (frame == null) 0.16f else 0.4f); moving = true } else at[i] = to[i]
             }
             val l = at[0] * w; val t = at[1] * h; val r = at[2] * w; val b = at[3] * h
-            canvas.drawRect(0f, 0f, w, t, shade)
-            canvas.drawRect(0f, b, w, h, shade)
-            canvas.drawRect(0f, t, l, b, shade)
-            canvas.drawRect(r, t, w, b, shade)
+            // si scurisce quello che resta fuori dalla foto: avvicinandosi è la cornice da riempire, non la proposta
+            val out = frame?.let { f -> floatArrayOf(f.l * w, f.t * h, f.r * w, f.b * h) } ?: floatArrayOf(l, t, r, b)
+            canvas.drawRect(0f, 0f, w, out[1], shade)
+            canvas.drawRect(0f, out[3], w, h, shade)
+            canvas.drawRect(0f, out[1], out[0], out[3], shade)
+            canvas.drawRect(out[2], out[1], w, out[3], shade)
             for (x in lines) canvas.drawLine(l + x[0] * (r - l), t + x[1] * (b - t), l + x[2] * (r - l), t + x[3] * (b - t), thin)
-            rim.color = if (ready) good else Color.WHITE
+            rim.color = if (ready || frame != null) good else Color.WHITE
             canvas.drawRect(l, t, r, b, rim)
             if (moving) postInvalidateOnAnimation()
+        }
+        frame?.let {
+            // bianca la meta, azzurra la parte agganciata; combaciano: tutta azzurra
+            rim.color = if (ready) good else Color.WHITE
+            val d = rim.strokeWidth / 2
+            canvas.drawRect(it.l * w + d, it.t * h + d, it.r * w - d, it.b * h - d, rim)
         }
         touch?.let { canvas.drawCircle(it.first * w, it.second * h, 16 * dp, ring) }
         if (blink > 0.02f) {

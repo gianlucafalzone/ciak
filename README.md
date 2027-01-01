@@ -57,7 +57,9 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   McCurry, Leiter). Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
   soggetto (un volto, trovato dal telefono, o quello che stacca; o il punto toccato, che viene inseguito), l'orizzonte; ogni maestro
   dà un voto a migliaia di ritagli (`Master.propose`). `Chooser` tiene ferma la proposta e decide quando cambiare maestro, e
-  dà i consigli. Tutto sul telefono, senza internet. Lo scatto salva il ritaglio a piena misura in Galleria (Pictures/Ciak); dopo si
+  dà i consigli. Tutto sul telefono, senza internet. «Voglio questa» aggancia la proposta: `Follower` la insegue
+  mentre ci si avvicina (ingrandimento, rotazione e spostamento, minimi quadrati su tre misure dell'immagine 160×120, con ricerca se si perde) e
+  `Follower.aim` guida finché riempie lo schermo, così si scatta con tutto il sensore. Le foto vanno in Galleria (Pictures/Ciak); dopo si
   provano gli altri maestri sulla stessa foto. `OpenTest` apre la schermata su un Android simulato (Robolectric, solo su GitHub).
 - **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo. «Controlli automatici» (`Checks`) dice ogni quanto le attività nel cloud guardano le richieste, e le mette in pausa: è una Issue con quel titolo, sempre la stessa, che loro leggono per prima.
 

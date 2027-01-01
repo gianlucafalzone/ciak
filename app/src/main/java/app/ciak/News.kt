@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-01-3", "1 gennaio 2027", "Foto coi maestri: ti avvicini tu, scatta tutto il sensore", listOf(
+            "Quando la proposta ti piace tocca «Voglio questa»: l'app la aggancia e la segue mentre ti muovi.",
+            "Avvicinati finché la cornice azzurra riempie quella bianca. In alto leggi quanto manca e da che parte puntare; se la foto è orizzontale ti dice di girare il telefono, e la parte scelta resta agganciata.",
+            "Quando combaciano il telefono vibra: scatti con tutto il sensore, alla massima qualità. Con «Da sola: sì» scatta lei.",
+            "Se non puoi avvicinarti cambia lente, oppure «Scatta da qui» ritaglia come prima. Dopo lo scatto leggi quanti megapixel ha la foto."
+        )),
         Entry("2027-01-01-2", "1 gennaio 2027", "Foto coi maestri si apre", listOf(
             "Aprendo «Foto coi maestri» l'app si chiudeva: corretto.",
             "Da adesso, prima di pubblicare una versione, un Android simulato apre la pagina iniziale e «Foto coi maestri»: se si chiudono, la versione non esce."

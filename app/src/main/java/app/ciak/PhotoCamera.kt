@@ -31,7 +31,8 @@ import kotlin.math.max
  * [SurfaceTexture], qualche volta al secondo una lettura in piccolo ([Scene], coi volti che trova il telefono) e la foto intera.
  * Se ne fa una nuova ogni volta che si apre la schermata: [start], poi [stop].
  */
-class PhotoCamera(context: Context, private val onScene: (Scene) -> Unit, private val onError: (String) -> Unit) {
+class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, private val onFollow: (Gray) -> Unit,
+                  private val onError: (String) -> Unit) {
     private val manager = context.getSystemService(CameraManager::class.java)
     private val id: String? = runCatching {
         manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK }
@@ -68,6 +69,8 @@ class PhotoCamera(context: Context, private val onScene: (Scene) -> Unit, privat
     /** Il punto toccato, da 0 a 1 nell'immagine dritta; lo legge anche la messa a fuoco. */
     @Volatile var touch: Pair<Float, Float>? = null
         private set
+    /** Si sta inseguendo una parte della scena: servono immagini più fitte e solo in bianco e nero. */
+    @Volatile var following = false
     private var zoom = 1f
     private var last = 0L
     private var before: Scene? = null
@@ -214,13 +217,19 @@ class PhotoCamera(context: Context, private val onScene: (Scene) -> Unit, privat
         handler.post { if (!closed) repeat() }
     }
 
-    /** Legge il fotogramma in piccolo, al massimo sei volte al secondo. */
+    /** Legge il fotogramma in piccolo, al massimo sei volte al secondo; venti quando si insegue. */
     private fun look(r: ImageReader) {
         val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
         val now = SystemClock.elapsedRealtime()
-        if (closed || now - last < 160) { image.close(); return }
+        if (closed || now - last < (if (following) 48 else 160)) { image.close(); return }
         last = now
-        val scene = runCatching { image.use { read(it) } }.getOrNull() ?: return
+        if (following) {
+            val gray = runCatching { image.use { gray(it) } }.getOrNull() ?: return
+            before = null
+            if (!closed) onFollow(gray)
+            return
+        }
+        val (scene, gray) = runCatching { image.use { read(it) to gray(it) } }.getOrNull() ?: return
         // il soggetto toccato si insegue, se si muove lui o il telefono
         val finger = touch
         val old = before
@@ -229,7 +238,18 @@ class PhotoCamera(context: Context, private val onScene: (Scene) -> Unit, privat
             if (touch == finger) touch = moved
         }
         before = scene
-        if (!closed) onScene(scene)
+        if (!closed) onScene(scene, gray)
+    }
+
+    private fun gray(image: Image): Gray {
+        val w = image.width
+        val h = image.height
+        val p = image.planes[0]
+        val b = p.buffer
+        val deg = turn
+        return Gray.read(deg, max(w, h) / minOf(w, h).toFloat(), deg % 180 == 0) { u, v ->
+            (b.get((v * h).toInt().coerceIn(0, h - 1) * p.rowStride + (u * w).toInt().coerceIn(0, w - 1) * p.pixelStride).toInt() and 255) / 255f
+        }
     }
 
     private fun read(image: Image): Scene {

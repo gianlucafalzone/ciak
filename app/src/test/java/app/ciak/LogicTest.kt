@@ -1818,6 +1818,46 @@ class LogicTest {
         }
     }
 
+    /** La parte scelta si insegue mentre ci si avvicina, anche girando il telefono; e la guida dice cosa fare. */
+    @Test fun follower() {
+        // una scena con tante macchie, sempre le stesse
+        val r = java.util.Random(7)
+        val spots = List(60) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.02f + 0.06f * r.nextFloat(), r.nextFloat() - 0.5f) }
+        fun light(x: Float, y: Float) = (0.5f + spots.sumOf { s -> (s[3] * kotlin.math.exp(-((x - s[0]) * (x - s[0]) + (y - s[1]) * (y - s[1])) / (s[2] * s[2]))).toDouble() }.toFloat()).coerceIn(0f, 1f)
+        // la camera guarda (cx, cy) da vicino [z]; la scena è larga 1 e alta 3/4
+        fun view(cx: Float, cy: Float, z: Float, wide: Boolean = true) = Gray.read(0, 4 / 3f, wide) { u, v ->
+            light(cx + (u - 0.5f) * (if (wide) 1f else 0.75f) / z, cy + (v - 0.5f) * (if (wide) 0.75f else 1f) / z)
+        }
+        val crop = Box(0.5f, 0.3f, 0.95f, 0.7f)
+        val x = 0.725f
+        val y = 0.375f
+        val f = Follower(view(0.5f, 0.375f, 1f), crop)
+        assertTrue(f.holds)
+        for (i in 1..25) {
+            val k = i / 25f
+            f.step(view(0.5f + (x - 0.5f) * k, y, 1 + 1.2f * k))
+            assertFalse(f.lost)
+        }
+        assertEquals(0.5f, f.now.cx, 0.01f)
+        assertEquals(0.5f, f.now.cy, 0.01f)
+        assertEquals(0.45f * 2.2f, f.now.w, 0.03f)
+        assertTrue(Follower.aim(f.now, 1.5f, 4 / 3f).ready)
+        // altrove la perde, tornando la ritrova, anche in verticale
+        f.step(view(5f, 5f, 1f))
+        assertTrue(f.lost)
+        f.step(view(x, y, 1.2f, wide = false))
+        assertFalse(f.lost)
+        assertEquals(0.5f, f.now.cx, 0.02f)
+        assertFalse(Follower(Gray.read(0, 4 / 3f, true) { _, _ -> 0.5f }, crop).holds)
+
+        assertEquals("Gira il telefono in orizzontale", Follower.aim(Box(0.2f, 0.3f, 0.8f, 0.6f), 1.5f, 0.75f).text)
+        assertEquals("Avvicinati · 50%", Follower.aim(Box(0.25f, 0.28f, 0.75f, 0.72f), 1.5f, 4 / 3f).text)
+        assertTrue(Follower.aim(Box(0.5f, 0.28f, 1f, 0.72f), 1.5f, 4 / 3f).text.startsWith("Punta un po' più a destra"))
+        assertEquals("Un passetto indietro", Follower.aim(Box(-0.1f, -0.03f, 1.1f, 1.03f), 1.5f, 4 / 3f).text)
+        val goal = Follower.goal(2 / 3f, 0.75f)
+        assertEquals(2 / 3f, goal.w * 0.75f / goal.h, 1e-4f)
+    }
+
     /** La fotocamera è coricata: l'immagine e i volti si raddrizzano nello stesso verso. */
     @Test fun sceneTurned() {
         val box = Box(0.1f, 0.2f, 0.3f, 0.5f)
