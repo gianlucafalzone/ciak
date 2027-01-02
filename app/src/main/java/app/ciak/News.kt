@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-2", "2 gennaio 2027", "Foto coi maestri: apri una foto da 50 o 200 megapixel", listOf(
+            "Il telefono può tenere le risoluzioni più alte per la sua fotocamera. Se servono, scatta con quella, un po' più largo, e poi tocca «Apri una foto».",
+            "I maestri scelgono l'inquadratura in 4:3 e leggi quanti megapixel restano. La tua foto non cambia: quella inquadrata si aggiunge in Galleria, nella cartella Ciak.",
+            "Dalla Galleria va bene anche «Condividi» › Ciak. E toccando i megapixel, accanto alle lenti, trovi tutti i passaggi."
+        )),
         Entry("2027-01-02-1", "2 gennaio 2027", "Foto coi maestri: 4:3, megapixel e quattro regole nuove", listOf(
             "Le proposte sono in 4:3, come il sensore del telefono, in orizzontale o in verticale. Quando la cornice riempie lo schermo si salva la foto intera, così com'esce dalla fotocamera.",
             "Accanto alle lenti vedi i megapixel. Tocca per scegliere fra quelli che il telefono dà alle app. Se 50 e 200 li tiene per la sua fotocamera, te lo dice e la apre.",

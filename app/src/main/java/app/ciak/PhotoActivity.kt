@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -47,6 +48,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -55,7 +57,8 @@ import kotlin.math.roundToInt
 /**
  * «Foto coi maestri»: si inquadra largo e l'app propone quale parte tenere, con la regola di un grande fotografo ([Master]). La
  * proposta si vede chiara dentro l'immagine scurita. «Voglio questa» la aggancia ([Follower]): ci si avvicina finché riempie lo
- * schermo e si scatta con tutto il sensore. Dopo si può provare un altro maestro sulla stessa foto.
+ * schermo e si scatta con tutto il sensore. Dopo si può provare un altro maestro sulla stessa foto. Si può anche aprire una foto già
+ * fatta: serve per quelle da 50 e 200 megapixel, che tanti telefoni fanno solo con la loro fotocamera.
  */
 class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, SensorEventListener {
     companion object {
@@ -63,8 +66,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         private const val FIXED = "fotoMaestro"
         private const val ALONE = "fotoDaSola"
         private const val MEGA = "fotoMegapixel"
-        /** Un ritaglio più grande di così (in pixel) non sta nella memoria: si salva a metà lato. */
-        private const val MOST = 60_000_000L
+        private const val OPEN = 42
+        /** Un file più pesante non si apre (byte). */
+        private const val HEAVY = 200_000_000L
         /** Il riquadro nella pagina iniziale. */
         fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
             ui.menuRow(ui.card(body), "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
@@ -72,13 +76,18 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         }
     }
 
-    /** Una foto scattata: il JPEG intero, di quanto va girato, com'è in piccolo e le proposte di tutti su di lei. */
-    private class Shot(val jpeg: ByteArray, val deg: Int, val pixels: Long, val small: Bitmap, val crops: Map<Master, Proposal>) {
+    /**
+     * Una foto scattata o aperta ([opened]): il file intero, di quanto va girato, com'è in piccolo e le proposte di tutti su di lei.
+     * [most] è il ritaglio più grande (in pixel) che sta nella memoria: oltre si salva a metà lato.
+     */
+    private class Shot(val jpeg: ByteArray, val deg: Int, val pixels: Long, val small: Bitmap, val crops: Map<Master, Proposal>, var now: Master,
+                       val opened: Boolean, val most: Long) {
+        fun half(c: Box) = !whole(c) && pixels * c.w * c.h > most
         /** Il ritaglio è tutta la foto: si salva il file com'è uscito dalla fotocamera. */
         fun whole(c: Box) = c.w > 0.995f && c.h > 0.995f
         /** Quanti megapixel ha un ritaglio. */
         fun size(c: Box): String {
-            val n = pixels * c.w * c.h / if (!whole(c) && pixels * c.w * c.h > MOST) 4 else 1
+            val n = pixels * c.w * c.h / if (half(c)) 4 else 1
             return "%.1f megapixel".format(java.util.Locale.ITALY, n / 1e6)
         }
         val saved = HashSet<Master>()
@@ -91,6 +100,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         @Volatile var still = 0
         @Volatile var zoom = 1f
     }
+
+    /** Quello che resta girando il telefono: la schermata si rifà. */
+    private class Kept(val target: Target?, val shot: Shot?, val opening: Uri?)
 
     private lateinit var ui: Ui
     private lateinit var store: Store
@@ -108,6 +120,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     private lateinit var zooms: LinearLayout
     private lateinit var shutter: View
     private lateinit var free: TextView
+    private lateinit var file: View
     private lateinit var choose: View
     private lateinit var here: TextView
     private lateinit var chase: View
@@ -122,6 +135,10 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     internal var gray: Gray? = null
     @Volatile internal var target: Target? = null
     private var shooting = false
+    /** La foto che si sta aprendo. */
+    private var opening: Uri? = null
+    /** Arrivata con «Condividi»: tornando indietro si torna alla Galleria. */
+    private var shared = false
     private var asked = false
     private var advice = ""
     private var advised = 0
@@ -141,7 +158,15 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         store = Store.get(this)
         // girando il telefono la schermata si rifà: la parte agganciata resta
         @Suppress("DEPRECATION")
-        target = lastNonConfigurationInstance as? Target
+        val kept = lastNonConfigurationInstance as? Kept
+        target = kept?.target
+        shot = kept?.shot
+        opening = kept?.opening
+        shared = intent?.action == Intent.ACTION_SEND
+        if (shared && kept == null && savedInstanceState == null) {
+            @Suppress("DEPRECATION")
+            opening = intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        }
         chooser.fixed = Master.entries.firstOrNull { it.name == store.prefs.getString(FIXED, null) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui.edgeToEdge()
@@ -157,7 +182,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onRetainNonConfigurationInstance(): Any? = target
+    override fun onRetainNonConfigurationInstance(): Any? = Kept(target, shot, opening)
 
     private fun needs(): List<String> = buildList {
         add(Manifest.permission.CAMERA)
@@ -170,8 +195,18 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         val manager = getSystemService(SensorManager::class.java)
         (manager.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
             ?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        awake = true
+        begin()
+    }
+
+    private fun begin() {
+        // in secondo piano la fotocamera non si apre: ci pensa onResume
+        if (!awake) return
+        val file = opening
         when {
-            shot != null || camera != null -> Unit
+            shot != null -> if (!reviewing) review(shot!!)
+            file != null -> if (!loading) load(file)
+            camera != null -> Unit
             // dopo la risposta al permesso Android ripassa di qui
             needs().isEmpty() -> live()
             asked -> denied()
@@ -179,8 +214,61 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         }
     }
 
+    // ---- una foto già fatta
+
+    private var awake = false
+    private var loading = false
+    private var reviewing = false
+
+    private fun pick() {
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), OPEN)
+        }.onFailure { Toast.makeText(this, "Non riesco ad aprire la Galleria.", Toast.LENGTH_LONG).show() }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(request, result, data)
+        // subito dopo Android passa da onResume, che la apre
+        if (request == OPEN && result == RESULT_OK) data?.data?.let { opening = it; shot = null; target = null }
+    }
+
+    /** Legge la foto [uri] e la fa guardare ai maestri. */
+    private fun load(uri: Uri) {
+        loading = true
+        release()
+        texture = null
+        guide = null
+        val page = ui.page("Foto coi maestri", "Apro la foto")
+        ui.card(page.body).addView(ui.text("I maestri la stanno guardando. Se è da 200 megapixel ci vuole qualche secondo…", 15f, ui.color(R.color.muted)), ui.lp())
+        work.execute {
+            val made = runCatching {
+                // solo foto che arrivano da un'altra app, non file presi per nome
+                require(uri.scheme == "content" && uri.authority?.startsWith(packageName) != true)
+                val bytes = contentResolver.openInputStream(uri)!!.use { from ->
+                    val size = runCatching { contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1
+                    require(size < HEAVY)
+                    from.readBytes()
+                }
+                develop(bytes, null, null)
+            }
+            main.post {
+                loading = false
+                if (isFinishing || isDestroyed) return@post
+                opening = null
+                made.onSuccess { shot = it; review(it) }.onFailure {
+                    Toast.makeText(this, "Non riesco ad aprire questa foto: prova con un'altra, in formato JPG.", Toast.LENGTH_LONG).show()
+                    if (shared) finish() else begin()
+                }
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        awake = false
         getSystemService(SensorManager::class.java).unregisterListener(this)
         release()
     }
@@ -199,7 +287,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (shot != null) again() else if (target != null) leave() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (shot != null && shared) finish() else if (shot != null) again() else if (target != null) leave() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // ---- la schermata
@@ -240,6 +328,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (isFinishing || isDestroyed) return
         release()
         shot = null
+        reviewing = false
         chooser.again()
         val eye = PhotoCamera(this, store.prefs.getInt(MEGA, 0), { s, g ->
             // la scelta si fa fuori dal filo principale: lo schermo resta fluido
@@ -293,6 +382,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         zooms = ui.row()
         box.addView(zooms, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.dp(10) })
         free = ui.chip("Togli il punto", white, 0x99000000.toInt()) { point(null) }.apply { visibility = View.INVISIBLE }
+        file = ui.chip("Apri una foto", white, 0x99000000.toInt()) { pick() }
+        box.addView(file, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { setMargins(ui.dp(10), 0, 0, ui.dp(52)) })
         box.addView(free, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(10), ui.dp(52)) })
 
         val panel = panel()
@@ -399,7 +490,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
                 else { camera?.zoom(z); camera?.let { lenses(it) } }
             }.apply { setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)) }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(5) })
         }
-        zooms.addView(ui.chip("${eye.chosen.label} MP", if (eye.big) ui.color(R.color.accent) else white, 0x99000000.toInt()) { resolution(eye) }
+        zooms.addView(ui.chip("${eye.chosen.label} MP" + if (eye.sizes.size == 1) " · di più?" else "", if (eye.big) ui.color(R.color.accent) else white, 0x99000000.toInt()) { resolution(eye) }
             .apply { setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Risoluzione: ${eye.chosen.label} megapixel" })
     }
 
@@ -410,8 +501,10 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (all.size > 1) dialog.setSingleChoiceItems(all.map { m ->
             if (m === all[0]) "${m.label} MP · veloce, meglio con poca luce" else "${m.label} MP · più dettaglio, con tanta luce e mano ferma"
         }.toTypedArray(), all.indexOf(eye.chosen)) { d, i -> d.dismiss(); mega(if (i == 0) 0 else all[i].label) }
-        else dialog.setMessage("Questo telefono dà alle altre app foto da ${all[0].label} megapixel. Le risoluzioni più alte (50 o 200), se le ha, " +
-            "le usa solo la sua fotocamera.\n\nPer averle: scegli qui l'inquadratura, avvicinati finché riempie lo schermo, poi apri la fotocamera del telefono, metti 50 o 200 MP in 4:3 e scatta dallo stesso punto.")
+        else dialog.setMessage("Questo telefono dà alle altre app foto da ${all[0].label} megapixel: vanno bene quasi sempre, e usano tutto il sensore.\n\n" +
+            "Se ne servono di più (50 o 200):\n1. tocca «Apri la fotocamera», scegli 50 o 200 MP in 4:3 e scatta un po' più largo;\n" +
+            "2. torna qui e tocca «Apri una foto»: i maestri scelgono l'inquadratura e si salva con tutti i suoi megapixel.\n\nDalla Galleria va bene anche «Condividi» › Ciak.")
+            .setPositiveButton("Apri una foto") { _, _ -> pick() }
         dialog.setNeutralButton("Apri la fotocamera") { _, _ ->
             runCatching { startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
                 .onFailure { Toast.makeText(this, "Non trovo la fotocamera del telefono.", Toast.LENGTH_LONG).show() }
@@ -509,6 +602,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         choose.visibility = if (t == null) View.VISIBLE else View.INVISIBLE
         chase.visibility = if (t == null) View.INVISIBLE else View.VISIBLE
         row.visibility = if (t == null) View.VISIBLE else View.INVISIBLE
+        file.visibility = row.visibility
         if (t != null) {
             name.text = t.proposal.master.label
             rule.text = t.proposal.master.rule
@@ -621,7 +715,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
                         if (made == null) { if (camera === eye) { shutter.alpha = 1f; say("Non è riuscita: riprova") }; return@post }
                         if (kept) { made.saved += p.master; made.all = made.whole(p.crop) }
                         else Toast.makeText(this, "Non riesco a salvare la foto: c'è spazio sul telefono?", Toast.LENGTH_LONG).show()
-                        if (camera === eye) review(made, p.master)
+                        if (camera === eye) review(made)
                     }
                 }
             }
@@ -629,22 +723,57 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         }
     }
 
-    /** La foto in piccolo e le proposte di tutti; per il maestro di adesso il ritaglio resta quello visto sullo schermo. */
-    private fun develop(jpeg: ByteArray, seen: Scene?, now: Proposal): Shot {
-        val deg = when (ExifInterface(ByteArrayInputStream(jpeg)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+    /** Quanti pixel al massimo per un ritaglio: un sedicesimo della memoria del telefono, a quattro byte per pixel. */
+    private fun most(): Long {
+        val m = android.app.ActivityManager.MemoryInfo()
+        getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(m)
+        return (m.totalMem / 64).coerceAtLeast(30_000_000L)
+    }
+
+    private fun jpg(b: ByteArray) = b.size > 2 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
+
+    /** Legge una foto che non è un JPG (HEIC…), già dritta: [adjust] dice quanto grande e quale parte. */
+    private fun other(b: ByteArray, adjust: (ImageDecoder, android.util.Size) -> Unit): Bitmap {
+        check(Build.VERSION.SDK_INT >= 28)
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(b))) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            adjust(d, info.size)
+        }
+    }
+
+    /**
+     * La foto in piccolo e le proposte di tutti. [now] è la proposta con cui si è scattato: resta quella vista sullo schermo; null se la
+     * foto è stata aperta, e allora si comincia dal maestro che ci sta meglio.
+     */
+    private fun develop(jpeg: ByteArray, seen: Scene?, now: Proposal?): Shot {
+        val deg = if (!jpg(jpeg)) 0 else when (ExifInterface(ByteArrayInputStream(jpeg)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90
             ExifInterface.ORIENTATION_ROTATE_180 -> 180
             ExifInterface.ORIENTATION_ROTATE_270 -> 270
             else -> 0
         }
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, size)
-        var k = 1
-        while (maxOf(size.outWidth, size.outHeight) / (k * 2) >= 1600) k *= 2
-        val raw = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = k })
-        val small = turned(raw, deg)
+        val pixels: Long
+        val small: Bitmap
+        if (jpg(jpeg)) {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, size)
+            pixels = size.outWidth.toLong() * size.outHeight
+            var k = 1
+            while (maxOf(size.outWidth, size.outHeight) / (k * 2) >= 1600) k *= 2
+            small = turned(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = k }), deg)
+        } else {
+            var n = 0L
+            small = other(jpeg) { d, size ->
+                n = size.width.toLong() * size.height
+                d.setTargetSampleSize((maxOf(size.width, size.height) / 1600).coerceAtLeast(1))
+            }
+            pixels = n
+        }
+        // una striscia o una miniatura non danno niente da scegliere
+        require(minOf(small.width, small.height) >= 100 && maxOf(small.width, small.height) < 2.4f * minOf(small.width, small.height))
+        val faces = if (now == null) faces(small) else if (target == null) seen?.faces.orEmpty() else emptyList()
         val tiny = Bitmap.createScaledBitmap(small, small.width / 3, small.height / 3, true)
-        val still = Scene.read(0, maxOf(tiny.width, tiny.height) / minOf(tiny.width, tiny.height).toFloat(), tiny.width >= tiny.height, if (target == null) seen?.faces.orEmpty() else emptyList()) { u, v, out ->
+        val still = Scene.read(0, maxOf(tiny.width, tiny.height) / minOf(tiny.width, tiny.height).toFloat(), tiny.width >= tiny.height, faces) { u, v, out ->
             val c = tiny.getPixel((u * tiny.width).toInt().coerceIn(0, tiny.width - 1), (v * tiny.height).toInt().coerceIn(0, tiny.height - 1))
             val r = Color.red(c) / 255f
             val b = Color.blue(c) / 255f
@@ -652,8 +781,28 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             out[1] = (b - out[0]) * 0.564f
             out[2] = (r - out[0]) * 0.713f
         }
-        return Shot(jpeg, deg, size.outWidth.toLong() * size.outHeight, small, Master.all(still).associateBy { it.master } + (now.master to now))
+        val all = Master.all(still)
+        return Shot(jpeg, deg, pixels, small, all.associateBy { it.master } + listOfNotNull(now).associateBy { it.master }, now?.master ?: all[0].master, now == null, most())
     }
+
+    /** I volti in una foto aperta (nel video li trova la fotocamera). */
+    private fun faces(b: Bitmap): List<Box> = runCatching {
+        // vuole una larghezza pari e pochi colori
+        val k = 640f / maxOf(b.width, b.height)
+        val w = (b.width * k).toInt() / 2 * 2
+        val h = (b.height * k).toInt()
+        val grey = Bitmap.createScaledBitmap(b, w, h, true).copy(Bitmap.Config.RGB_565, false)
+        val found = arrayOfNulls<android.media.FaceDetector.Face>(6)
+        val n = android.media.FaceDetector(w, h, found.size).findFaces(grey, found)
+        found.take(n).filterNotNull().filter { it.confidence() > 0.51f }.map {
+            val p = android.graphics.PointF().also(it::getMidPoint)
+            // dagli occhi al volto: fra loro c'è poco più di un terzo della sua larghezza
+            val fw = it.eyesDistance() / 0.38f
+            val fh = fw * 1.3f
+            val cy = p.y + fh * 0.1f
+            Box(((p.x - fw / 2) / w).coerceIn(0f, 1f), ((cy - fh / 2) / h).coerceIn(0f, 1f), ((p.x + fw / 2) / w).coerceIn(0f, 1f), ((cy + fh / 2) / h).coerceIn(0f, 1f))
+        }.filter { it.w > 0.03f && it.h > 0.02f }
+    }.getOrDefault(emptyList())
 
     private fun turned(b: Bitmap, deg: Int): Bitmap =
         if (deg == 0) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(deg.toFloat()) }, true)
@@ -664,21 +813,37 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         return Rect(l, t, (c.r * b.width).roundToInt().coerceIn(l + 1, b.width), (c.b * b.height).roundToInt().coerceIn(t + 1, b.height))
     }
 
+    /** Il ritaglio [crop] dal file intero, a piena risoluzione o a metà lato se [half]. */
+    private fun region(s: Shot, crop: Box, half: Boolean): Bitmap {
+        fun rect(c: Box, w: Int, h: Int): Rect {
+            val l = (c.l * w).roundToInt().coerceIn(0, w - 2)
+            val t = (c.t * h).roundToInt().coerceIn(0, h - 2)
+            return Rect(l, t, (c.r * w).roundToInt().coerceIn(l + 1, w), (c.b * h).roundToInt().coerceIn(t + 1, h))
+        }
+        if (!jpg(s.jpeg)) return other(s.jpeg) { d, size ->
+            val k = if (half) 2 else 1
+            d.setTargetSize(size.width / k, size.height / k)
+            d.crop = rect(crop, size.width / k, size.height / k)
+        }
+        @Suppress("DEPRECATION")
+        val d = BitmapRegionDecoder.newInstance(s.jpeg, 0, s.jpeg.size, false)!!
+        try {
+            return d.decodeRegion(rect(crop.turned(360 - s.deg), d.width, d.height), BitmapFactory.Options().apply { inSampleSize = if (half) 2 else 1 })
+        } finally {
+            d.recycle()
+        }
+    }
+
     /** Salva il ritaglio [crop] della foto (null = intera) in Galleria, nella cartella Ciak, coi dati di scatto. */
     private fun save(s: Shot, crop: Box?, by: String) {
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val file = File(cacheDir, "foto.jpg")
         try {
-            if (crop == null || s.whole(crop)) file.writeBytes(s.jpeg)
+            if (jpg(s.jpeg) && (crop == null || s.whole(crop))) file.writeBytes(s.jpeg)
             else {
-                @Suppress("DEPRECATION")
-                val d = BitmapRegionDecoder.newInstance(s.jpeg, 0, s.jpeg.size, false)!!
-                val c = crop.turned(360 - s.deg)
-                val l = (c.l * d.width).roundToInt().coerceIn(0, d.width - 2)
-                val t = (c.t * d.height).roundToInt().coerceIn(0, d.height - 2)
-                val part = d.decodeRegion(Rect(l, t, (c.r * d.width).roundToInt().coerceIn(l + 1, d.width), (c.b * d.height).roundToInt().coerceIn(t + 1, d.height)),
-                    BitmapFactory.Options().apply { inSampleSize = if (s.pixels * crop.w * crop.h > MOST) 2 else 1 })
-                d.recycle()
+                val c = crop ?: Box(0f, 0f, 1f, 1f)
+                // se la memoria non basta davvero, a metà lato: meglio una foto più piccola che nessuna
+                val part = try { region(s, c, s.half(c)) } catch (e: OutOfMemoryError) { region(s, c, true) }
                 file.outputStream().use { check(part.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
                 part.recycle()
                 // non si gira l'immagine (ci vorrebbe il doppio della memoria): si scrive da che parte sta l'alto
@@ -728,11 +893,12 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         shot = null
         proposal = null
         target = null
-        live()
+        begin()
     }
 
-    /** La foto appena fatta, ritagliata: sotto, gli altri maestri sulla stessa foto. */
-    private fun review(s: Shot, first: Master) {
+    /** La foto appena fatta o aperta, ritagliata: sotto, gli altri maestri sulla stessa foto. */
+    private fun review(s: Shot) {
+        reviewing = true
         release()
         texture = null
         guide = null
@@ -746,7 +912,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         panel.addView(ui.text("La stessa foto con gli occhi di un altro:", 12.5f, pale), ui.lp(bottom = 6))
         val keep = ui.pillButton("", white, ui.color(R.color.on_header_chip)) { }
         val whole = ui.pillButton("", white, ui.color(R.color.on_header_chip)) { }
-        var now = first
+        var now = s.now
 
         fun paint() {
             val p = s.crops.getValue(now)
@@ -767,7 +933,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
                 if (shot === s) paint()
             }
         }
-        masters(panel, now, auto = false) { now = it!!; paint() }
+        masters(panel, now, auto = false) { now = it!!; s.now = now; paint() }
         keep.setOnClickListener {
             val m = now
             if (s.saved.add(m)) { keep.text = "Salvo…"; store(s.crops.getValue(m).crop, m.label) { } }
@@ -775,10 +941,12 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         whole.setOnClickListener { if (!s.all) { s.all = true; whole.text = "Salvo…"; store(null, "intera") { } } }
         val row = ui.row()
         row.addView(keep, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(8) })
-        row.addView(whole, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        // di una foto aperta l'intera c'è già
+        if (s.opened) row.addView(ui.pillButton("Apri un'altra", white, ui.color(R.color.on_header_chip)) { pick() }, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        else row.addView(whole, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         panel.addView(row, ui.lp(top = 10))
-        panel.addView(ui.button("Scatta ancora") { again() }, ui.lp(top = 8))
-        panel.addView(ui.text("Le foto sono in Galleria, nella cartella Ciak.", 12f, pale).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+        panel.addView(ui.button(if (s.opened) "Vai alla fotocamera" else "Scatta ancora") { shared = false; again() }, ui.lp(top = 8))
+        panel.addView(ui.text(if (s.opened) "La tua foto resta com'è: in Galleria, nella cartella Ciak, si aggiunge quella inquadrata." else "Le foto sono in Galleria, nella cartella Ciak.", 12f, pale).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
         frame(picture, scroll(panel))
         paint()
     }

@@ -114,8 +114,16 @@
             android:exported="false" />
         <activity
             android:name=".PhotoActivity"
-            android:exported="false"
-            android:screenOrientation="fullSensor" />
+            android:exported="true"
+            android:label="Foto coi maestri"
+            android:screenOrientation="fullSensor">
+            <!-- una foto condivisa dalla Galleria («Condividi» › Ciak) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".DroneActivity"
             android:exported="false" />
