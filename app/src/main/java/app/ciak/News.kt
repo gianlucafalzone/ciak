@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-5", "2 gennaio 2027", "Cortometraggi: ogni fotogramma spiegato passo per passo", listOf(
+            "Di ogni fotogramma ora leggi cosa si vede nel film e, sotto, «Come si fa»: cosa preparare, dove metterti e cosa fare.",
+            "Il disegno della foto (numero 8) è nuovo: si capisce che è il telefono in mano, con te ripreso di spalle.",
+            "Gli stessi passaggi sono nelle note delle riprese quando crei il progetto. Se l'avevi già creato, cancellalo e ricrealo per averli."
+        )),
         Entry("2027-01-02-4", "2 gennaio 2027", "Cortometraggi: storie pronte da girare", listOf(
             "Nella pagina iniziale c'è «Cortometraggi». Il primo è «Non accendere la luce»: suspense in casa, di notte, da girare da solo.",
             "Undici fotogrammi disegnati: di ognuno la lente, dove mettere la camera, la luce, cosa fare e il suono.",

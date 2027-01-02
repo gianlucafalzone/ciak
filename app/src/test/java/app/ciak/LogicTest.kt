@@ -1839,6 +1839,7 @@ class LogicTest {
         for (s in ShortFilm.ALL) {
             for (f in s.frames) assertTrue(f.image, java.io.File("src/main/assets/${s.file(f)}").length() in 1000L..400_000L)
             assertEquals(s.frames.map { it.image }.toSet(), java.io.File("src/main/assets/corti/${s.id}").list()!!.map { it.removeSuffix(".webp") }.toSet())
+            for (f in s.frames) assertTrue(f.title, f.see.length > 20 && f.steps.size in 3..5)
             val p = s.project()
             assertEquals((1..s.frames.size).toSet(), p.shots.map { it.title.substringBefore('.').toInt() }.toSet())
             assertEquals(s.frames.size, p.shots.map { it.id }.toSet().size)

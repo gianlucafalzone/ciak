@@ -77,13 +77,16 @@ class ShortsActivity : CiakActivity() {
             val card = ui.card(body)
             card.addView(frame(s.file(f), "Fotogramma ${i + 1}: ${f.title}"), ui.lp())
             card.addView(ui.text("${i + 1}. ${f.title}", 17f, bold = true), ui.lp(top = 12))
-            card.addView(ui.text("${f.seconds} secondi · ${f.place}", 13f, ui.color(R.color.muted)), ui.lp(top = 1, bottom = 4))
+            card.addView(ui.text("${f.seconds} secondi · ${f.place}", 13f, ui.color(R.color.muted)), ui.lp(top = 1, bottom = 8))
+            card.addView(ui.text(f.see, 15f), ui.lp(bottom = 6))
             for ((k, v) in listOf("Lente" to f.lens, "Camera" to f.camera, "Luce" to f.light, "Azione" to f.action, "Suono" to f.sound)) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 row.addView(ui.text(k, 13f, ui.color(R.color.accent_text), bold = true), LinearLayout.LayoutParams(ui.dp(66), ui.wrap))
                 row.addView(ui.text(v, 14f), LinearLayout.LayoutParams(0, ui.wrap, 1f))
                 card.addView(row, ui.lp(top = 5, bottom = 2))
             }
+            ui.caption(card, "Come si fa", top = 14)
+            f.steps.forEachIndexed { n, x -> ui.step(card, n + 1, x) }
         }
 
         val order = ui.card(body, "In che ordine girare")
