@@ -254,6 +254,9 @@ class Chooser(@Volatile var fixed: Master? = null) {
         private const val PATIENCE = 6000L
         private const val MARGIN = 0.18f
 
+        /** I maestri che guardano tutta la scena, non un soggetto da tenere intero. */
+        private val LOOSE = setOf(Master.FONTANA, Master.ADAMS, Master.GHIRRI, Master.BASILICO, Master.KERTESZ, Master.GURSKY)
+
         /** Quanta parte di [b] si vede. */
         private fun inside(b: Box) = max(0f, min(1f, b.r) - max(0f, b.l)) * max(0f, min(1f, b.b) - max(0f, b.t)) / max(1e-4f, b.w * b.h)
 
@@ -284,10 +287,14 @@ class Chooser(@Volatile var fixed: Master? = null) {
                     Master.GHIRRI -> "Mettiti proprio di fronte, in asse"
                     Master.FANHO -> "Cerca un posto con ombre scure e una parte chiara"
                     Master.KENNA -> "Cerca un soggetto piccolo con tanto vuoto attorno"
+                    Master.BASILICO -> "Cerca una strada, un muro o una scala che va lontano"
+                    Master.KERTESZ -> "Cerca una porta, un arco o dei rami da usare come cornice"
+                    Master.CAPA -> "Avvicinati: il soggetto deve riempire la foto"
+                    Master.GURSKY -> "Cerca tante cose uguali in fila: finestre, sedie, scaffali"
                     Master.LEITER -> "Cerca un colore acceso in mezzo a toni spenti"
                     else -> "Cerca un soggetto che stacchi dal resto"
                 }
-                s.clear < 0.35f || p.master == Master.FONTANA || p.master == Master.ADAMS || p.master == Master.GHIRRI -> null
+                s.clear < 0.35f || p.master in LOOSE -> null
                 sub.w > 0.8f || sub.h > 0.85f -> "Fai un passo indietro: il soggetto riempie tutto"
                 sub.l < edge -> "Sposta l'inquadratura a sinistra: il soggetto è tagliato"
                 sub.r > 1 - edge -> "Sposta l'inquadratura a destra: il soggetto è tagliato"

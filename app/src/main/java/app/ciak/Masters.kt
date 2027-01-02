@@ -25,10 +25,10 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
         return Box(x - a, y - b, x + a, y + b)
     }
 
-    /** Precisamente in 3:2, orizzontale o verticale com'è già: si toglie quel filo che avanza. [screen] è larghezza / altezza dell'immagine. */
+    /** Precisamente in 4:3, orizzontale o verticale com'è già: si toglie quel filo che avanza. [screen] è larghezza / altezza dell'immagine. */
     fun exact(screen: Float): Box {
         val now = w * screen / h
-        val want = if (now > 1) 3 / 2f else 2 / 3f
+        val want = if (now > 1) 4 / 3f else 3 / 4f
         val a = w * min(1f, want / now) / 2
         val b = h * min(1f, now / want) / 2
         return Box(cx - a, cy - b, cx + a, cy + b)
@@ -204,6 +204,67 @@ class Scene(val w: Int, val h: Int, val y: FloatArray, val cb: FloatArray, val c
         best.toFloat() / h to (top / 0.16f).coerceIn(0f, 1f)
     }
 
+    /**
+     * Le linee guida: il punto verso cui portano le linee oblique (x, y) e quanto è vero, da 0 a 1. Ogni contorno obliquo vota i punti
+     * che stanno sul suo prolungamento; servono linee da almeno due direzioni diverse, se no è una riga sola.
+     */
+    val lead: Triple<Float, Float, Float> by lazy {
+        val px = ArrayList<FloatArray>()
+        for (j in 1 until h - 1) for (i in 1 until w - 1) {
+            val gx = y[j * w + i + 1] - y[j * w + i - 1]
+            val gy = y[(j + 1) * w + i] - y[(j - 1) * w + i]
+            val e = hypot(gx, gy)
+            // le linee dritte in piedi o coricate non portano da nessuna parte
+            if (e > 0.08f && abs(gx) > 0.2f * e && abs(gy) > 0.2f * e) px += floatArrayOf(i.toFloat(), j.toFloat(), gx / e, gy / e, min(e, 0.4f))
+        }
+        val all = px.sumOf { it[4].toDouble() }.toFloat()
+        var best = Triple(0.5f, 0.5f, 0f)
+        if (all > w * h * 0.004f) for (b in 2..10) for (a in 2..14) {
+            val x = a / 16f * w
+            val t = b / 12f * h
+            val ways = FloatArray(6)
+            var far = 0f
+            for (q in px) {
+                val dx = x - q[0]
+                val dy = t - q[1]
+                val d = hypot(dx, dy)
+                if (d < 10) continue
+                far += q[4]
+                if (abs(dx * q[2] + dy * q[3]) < 0.13f * d)
+                    ways[((kotlin.math.atan2(dy, dx) / Math.PI.toFloat() + 1) * 3).toInt().coerceIn(0, 5)] += q[4]
+            }
+            ways.sort()
+            // a caso ne punterebbe circa una su dodici
+            val share = ((ways.sum() / max(1e-3f, far) - 0.14f) / 0.17f).coerceIn(0f, 1f)
+            val two = (ways[4] / max(1e-3f, ways[5]) / 0.4f).coerceIn(0f, 1f)
+            val v = share * two * (all / (w * h * 0.012f)).coerceIn(0f, 1f)
+            if (v > best.third) best = Triple(x / w, t / h, v)
+        }
+        best
+    }
+
+    /** La ripetizione: quanto l'immagine torna uguale spostandola di un passo, da 0 (mai) a 1. */
+    val rhythm: Float by lazy {
+        val v = FloatArray(w * h) { k -> y[k] - box(light, k % w, k / w, 9) }
+        var power = 0f
+        for (x in v) power += x * x
+        power /= v.size
+        fun along(dx: Int, dy: Int, most: Int): Float {
+            var low = 1f
+            var top = 0f
+            for (n in 2..most) {
+                var sum = 0f
+                var c = 0
+                for (j in 0 until h - dy * n) for (i in 0 until w - dx * n) { sum += v[j * w + i] * v[(j + dy * n) * w + i + dx * n]; c++ }
+                val a = sum / max(1, c) / max(1e-6f, power)
+                // conta solo un picco che torna su dopo essere sceso
+                if (a < low) low = a else top = max(top, a - max(low, -0.3f))
+            }
+            return top
+        }
+        if (power < 0.0008f) 0f else ((max(along(1, 0, w / 4), along(0, 1, h / 4)) - 0.2f) / 0.5f).coerceIn(0f, 1f)
+    }
+
     /** Quanto è varia la luce in un rettangolo (scarto medio). */
     fun contrast(x0: Int, y0: Int, x1: Int, y1: Int): Float {
         val m = light.mean(x0, y0, x1, y1)
@@ -288,28 +349,36 @@ class Proposal(val master: Master, val crop: Box, val score: Float, val why: Str
 }
 
 /**
- * I maestri: ognuno ha la sua regola (ispirata a come inquadrava), il verso del 3:2 (orizzontale, verticale o tutti e due) e le linee da disegnare sopra. [fit] dice da
+ * I maestri: ognuno ha la sua regola (ispirata a come inquadrava), il verso del 4:3 (orizzontale, verticale o tutti e due) e le linee da disegnare sopra. [fit] dice da
  * 0 a 1 quanto un ritaglio la rispetta.
  */
 enum class Master(val label: String, val rule: String, val tip: String, val shapes: List<Float>) {
     THIRDS("Regola dei terzi", "Il soggetto su un incrocio, l'orizzonte su una linea",
-        "Lascia più spazio dalla parte verso cui il soggetto guarda o si muove.", listOf(3 / 2f, 2 / 3f)),
+        "Lascia più spazio dalla parte verso cui il soggetto guarda o si muove.", listOf(4 / 3f, 3 / 4f)),
     BRESSON("Cartier-Bresson", "Sezione aurea e diagonali: l'immagine è un disegno",
-        "Lui non ritagliava quasi mai: avvicinati finché la proposta riempie lo schermo, poi aspetta il momento.", listOf(3 / 2f, 2 / 3f)),
+        "Lui non ritagliava quasi mai: avvicinati finché la proposta riempie lo schermo, poi aspetta il momento.", listOf(4 / 3f, 3 / 4f)),
     ADAMS("Ansel Adams", "Il paesaggio: l'orizzonte non sta mai a metà",
-        "Cielo bello, orizzonte basso; terra bella, orizzonte alto. Tieni tutto a fuoco.", listOf(3 / 2f)),
+        "Cielo bello, orizzonte basso; terra bella, orizzonte alto. Tieni tutto a fuoco.", listOf(4 / 3f)),
     FONTANA("Franco Fontana", "Il paesaggio ridotto a fasce di colore",
-        "Togli più che puoi: cerca due o tre colori pieni, separati da linee pulite.", listOf(3 / 2f)),
+        "Togli più che puoi: cerca due o tre colori pieni, separati da linee pulite.", listOf(4 / 3f)),
     GHIRRI("Luigi Ghirri", "Di fronte, in asse, in equilibrio",
-        "Mettiti proprio davanti e al centro, con le linee verticali dritte.", listOf(3 / 2f, 2 / 3f)),
+        "Mettiti proprio davanti e al centro, con le linee verticali dritte.", listOf(4 / 3f, 3 / 4f)),
     KENNA("Michael Kenna", "Poco soggetto, tanto vuoto attorno",
-        "Cerca acqua, neve, nebbia o cielo: il vuoto fa parte della foto.", listOf(3 / 2f, 2 / 3f)),
+        "Cerca acqua, neve, nebbia o cielo: il vuoto fa parte della foto.", listOf(4 / 3f, 3 / 4f)),
     FANHO("Fan Ho", "Luce e ombra: una figura piccola in una lama di luce",
-        "Esponi per la parte chiara e aspetta che qualcuno ci passi dentro.", listOf(3 / 2f, 2 / 3f)),
+        "Esponi per la parte chiara e aspetta che qualcuno ci passi dentro.", listOf(4 / 3f, 3 / 4f)),
     MCCURRY("Steve McCurry", "Il ritratto: un occhio sulla linea di mezzo",
-        "Metti a fuoco l'occhio più vicino e chiedi di guardare dritto in camera.", listOf(2 / 3f)),
+        "Metti a fuoco l'occhio più vicino e chiedi di guardare dritto in camera.", listOf(3 / 4f)),
     LEITER("Saul Leiter", "In verticale: un colore acceso in mezzo a masse scure o vuote",
-        "Riprendi attraverso un vetro o dietro qualcosa: una parte può restare coperta.", listOf(2 / 3f));
+        "Riprendi attraverso un vetro o dietro qualcosa: una parte può restare coperta.", listOf(3 / 4f)),
+    BASILICO("Gabriele Basilico", "Le linee guida: strade e muri portano l'occhio in un punto",
+        "Parti con una linea da un angolo in basso e controlla che non esca dalla foto.", listOf(4 / 3f, 3 / 4f)),
+    KERTESZ("André Kertész", "Una cornice dentro la foto: una porta, un arco, dei rami",
+        "Mettiti più indietro, al buio, e lascia che i bordi scuri chiudano la scena.", listOf(4 / 3f, 3 / 4f)),
+    CAPA("Robert Capa", "Riempi la foto: se non è abbastanza buona non sei abbastanza vicino",
+        "Fai ancora un passo avanti e togli dai bordi tutto quello che non serve.", listOf(4 / 3f, 3 / 4f)),
+    GURSKY("Andreas Gursky", "La ripetizione: tante cose uguali riempiono tutta la foto",
+        "Mettiti dritto davanti e non far vedere dove finisce: sembrerà infinito.", listOf(4 / 3f, 3 / 4f));
 
     /** Un ritaglio mentre lo si prova: i quadretti e dove cade il soggetto, da 0 a 1 dentro il ritaglio. */
     private class Cut(val s: Scene, val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
@@ -413,7 +482,7 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
                 // un muro vuoto o un orizzonte sono simmetrici ma non dicono niente: qualcosa deve cambiare anche da sinistra a destra
                 val some = (s.edges.mean(c.x0, c.y0, c.x1, c.y1) / 0.07f).coerceIn(0f, 1f) * (spread / 0.1f).coerceIn(0f, 1f) *
                     (across / max(1, n) / 0.05f).coerceIn(0f, 1f)
-                sqrt(same) * some * (0.6f + 0.4f * near(c.u - 0.5f, 0.1f)) * (0.5f + 0.5f * c.side)
+                sqrt(same) * some * (0.6f + 0.4f * near(c.u - 0.5f, 0.1f)) * (0.25f + 0.75f * c.side)
             }
             KENNA -> {
                 val total = s.edges.mean(c.x0, c.y0, c.x1, c.y1)
@@ -447,6 +516,38 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
                 val calm = (1 - (s.edges.mean(c.x0, c.y0, c.x1, c.y1) - 0.05f) / 0.08f).coerceIn(0.2f, 1f)
                 accent * s.clear * aside * calm * band(c.size, 0.008f, 0.16f)
             }
+            BASILICO -> {
+                val (lx, ly, strong) = s.lead
+                val u = (lx * s.w - c.x0) / c.w
+                val v = (ly * s.h - c.y0) / c.h
+                val across = max(near(u - 0.5f, 0.06f), near(min(abs(u - 1 / 3f), abs(u - 2 / 3f)), 0.06f))
+                val up = near(min(abs(v - 1 / 3f), abs(v - 0.5f)), 0.08f)
+                (if (s.face != null) 0.3f else 1f) * strong * (0.3f + 0.7f * across * up) * (0.5f + 0.5f * c.side)
+            }
+            KERTESZ -> {
+                // i bordi scuri e quieti, la parte in mezzo chiara e piena di cose: bastano tre lati, come in una porta
+                val a = max(2, c.w / 7)
+                val b = max(2, c.h / 7)
+                val middle = s.dark.mean(c.x0 + 2 * a, c.y0 + 2 * b, c.x1 - 2 * a, c.y1 - 2 * b)
+                val sides = floatArrayOf(s.dark.mean(c.x0, c.y0, c.x0 + a, c.y1), s.dark.mean(c.x1 - a, c.y0, c.x1, c.y1),
+                    s.dark.mean(c.x0, c.y0, c.x1, c.y0 + b), s.dark.mean(c.x0, c.y1 - b, c.x1, c.y1))
+                sides.sort()
+                val closed = ((sides[1] - 0.35f) / 0.25f).coerceIn(0f, 1f) * ((0.4f - middle) / 0.2f).coerceIn(0f, 1f)
+                val some = (s.edges.mean(c.x0 + 2 * a, c.y0 + 2 * b, c.x1 - 2 * a, c.y1 - 2 * b) / 0.07f).coerceIn(0f, 1f)
+                // un bordo pieno di dettagli non fa da cornice
+                val ring = (s.edges.total(c.x0, c.y0, c.x1, c.y1) - s.edges.total(c.x0 + a, c.y0 + b, c.x1 - a, c.y1 - b)).toFloat() / (c.w * c.h - (c.w - 2 * a) * (c.h - 2 * b))
+                closed * (0.4f + 0.6f * some) * (1 - (ring - 0.07f) / 0.08f).coerceIn(0f, 1f) * (0.25f + 0.75f * c.side)
+            }
+            CAPA -> band(c.size, 0.34f, 0.62f).let { it * it } * s.clear * near(c.u - 0.5f, 0.13f) * near(c.v - 0.48f, 0.15f)
+            GURSKY -> {
+                // tutti i sedici quadri devono essere pieni allo stesso modo
+                val full = FloatArray(16) { n ->
+                    s.edges.mean(c.x0 + n % 4 * c.w / 4, c.y0 + n / 4 * c.h / 4, c.x0 + (n % 4 + 1) * c.w / 4, c.y0 + (n / 4 + 1) * c.h / 4)
+                }
+                val m = full.average().toFloat()
+                val uneven = sqrt(full.sumOf { ((it - m) * (it - m)).toDouble() }.toFloat() / 16) / max(1e-3f, m)
+                (if (s.face != null) 0.2f else 1f) * s.rhythm * (1 - (uneven - 0.2f) / 0.5f).coerceIn(0f, 1f) * (m / 0.08f).coerceIn(0f, 1f) * (0.4f + 0.6f * c.side)
+            }
         }.coerceIn(0f, 1f)
     }
 
@@ -456,8 +557,8 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
         if (rule <= 0.02f) return 0f
         val s = c.s
         // fasce, simmetrie e paesaggi non hanno un soggetto da tenere intero
-        val needs = when (this) { FONTANA -> 0.15f; GHIRRI, ADAMS -> 0.35f; else -> 1f }
-        var v = 0.8f * rule + 0.1f * s.pulls.total(c.x0, c.y0, c.x1, c.y1).toFloat() + 0.1f * c.side
+        val needs = when (this) { FONTANA, GURSKY -> 0.15f; ADAMS, BASILICO -> 0.35f; GHIRRI, KERTESZ -> 0.7f; else -> 1f }
+        var v = 0.75f * rule + 0.1f * s.pulls.total(c.x0, c.y0, c.x1, c.y1).toFloat() + 0.15f * c.side
         v -= 0.9f * (1 - c.inside) * needs * max(0.3f, s.clear)
         for (f in s.faces) if (c.part(f) in 0.04f..0.97f) v -= 0.3f
         // sul bordo non deve restare a metà qualcosa che attira l'occhio
@@ -468,7 +569,7 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
     }
 
     /** Il voto [score] di questo maestro, per il confronto con gli altri. */
-    fun rank(score: Float) = score + when (this) { THIRDS -> -0.08f; KENNA, LEITER, MCCURRY -> if (score > 0.3f) 0.08f else 0f; else -> 0f }
+    fun rank(score: Float) = score + when (this) { THIRDS -> -0.08f; KENNA, LEITER, MCCURRY, BASILICO, KERTESZ -> if (score > 0.3f) 0.08f else 0f; else -> 0f }
 
     /** Il voto di [crop] in questa scena. */
     fun score(s: Scene, crop: Box): Float {
@@ -516,6 +617,10 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
             FANHO -> "Il buio incornicia la parte chiara, $corner."
             MCCURRY -> if (c.s.face != null) "Un occhio è proprio sulla linea di mezzo, a un terzo dall'alto." else "Serve un volto: inquadra una persona."
             LEITER -> "L'accento di colore sta di lato, $corner, e il resto fa da sipario."
+            BASILICO -> if (c.s.lead.third > 0.25f) "Le linee portano l'occhio verso lo stesso punto." else "Qui non vedo linee che portano in un punto."
+            KERTESZ -> "I bordi scuri fanno da cornice alla parte chiara."
+            CAPA -> "Il soggetto riempie la foto: niente lo distrae."
+            GURSKY -> if (c.s.rhythm > 0.25f) "Le forme si ripetono da un bordo all'altro." else "Qui non vedo niente che si ripete."
         }
     }
 
@@ -532,6 +637,10 @@ enum class Master(val label: String, val rule: String, val tip: String, val shap
             KENNA -> listOf(v(1 / 3f), v(2 / 3f), o(1 / 3f), o(2 / 3f))
             FANHO -> listOf(floatArrayOf(0f, 1f, 1f, 0f), o(2 / 3f))
             MCCURRY -> listOf(v(0.5f), o(0.36f))
+            BASILICO -> listOf(floatArrayOf(0f, 1f, 0.5f, 0.4f), floatArrayOf(1f, 1f, 0.5f, 0.4f))
+            KERTESZ -> listOf(v(1 / 7f), v(6 / 7f), o(1 / 7f), o(6 / 7f))
+            CAPA -> listOf(v(0.5f), o(0.5f))
+            GURSKY -> listOf(v(0.25f), v(0.5f), v(0.75f), o(0.25f), o(0.5f), o(0.75f))
         }
     }
 

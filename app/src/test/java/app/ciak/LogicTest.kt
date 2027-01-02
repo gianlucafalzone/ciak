@@ -1811,11 +1811,26 @@ class LogicTest {
         assertEquals(0.2f * 0.19f, abs(eye.cx - 0.5f), 0.02f)
         assertTrue(eye.l < face.l && eye.r > face.r && eye.t < face.t && eye.b > face.b)
         assertEquals(0f, Master.MCCURRY.propose(spot).score, 0f)
-        for (s in listOf(spot, bands, front, portrait)) for (p in Master.all(s)) {
+        // una strada che va lontano: le linee portano in fondo
+        fun grey(f: (Float, Float) -> Float) = scene { u, v -> f(u, v).let { Triple(it, it, it) } }
+        val road = grey { u, v -> val k = (v - 0.4f) / 0.6f; val x = abs(u - 0.5f); if (v < 0.4f) 0.8f else if (x < 0.02f * k) 0.9f else if (x < 0.45f * k) 0.35f else 0.6f }
+        assertEquals(Master.BASILICO, Master.all(road)[0].master)
+        assertEquals(0.5f, road.lead.first, 0.04f)
+        assertEquals(0.4f, road.lead.second, 0.1f)
+        // dal buio attraverso una porta; tante finestre uguali; un soggetto che riempie la foto
+        val door = grey { u, v -> if (u in 0.28f..0.72f && v > 0.18f) 0.75f + 0.15f * kotlin.math.sin(u * 50) * kotlin.math.sin(v * 40) else 0.08f }
+        assertEquals(Master.KERTESZ, Master.all(door)[0].master)
+        val windows = grey { u, v -> if (u * 12 % 1f in 0.3f..0.7f && v * 9 % 1f in 0.25f..0.75f) 0.2f else 0.75f }
+        assertTrue(Master.GURSKY.propose(windows).score > 0.8f)
+        val near = grey { u, v -> if (hypot((u - 0.5f) * 4, (v - 0.5f) * 3) < 0.75f) 0.15f else 0.7f }
+        assertEquals(Master.CAPA, Master.all(near)[0].master)
+        // dove non c'entrano, tacciono
+        for (m in listOf(Master.BASILICO, Master.KERTESZ, Master.GURSKY)) assertTrue(m.name, m.propose(spot).score < 0.3f)
+        for (s in listOf(spot, bands, front, portrait, road, door, windows, near)) for (p in Master.all(s)) {
             assertTrue(p.master.name, p.crop.l >= 0 && p.crop.t >= 0 && p.crop.r <= 1 && p.crop.b <= 1 && p.score in 0f..1f)
             val shape = p.crop.w * s.w / (p.crop.h * s.h)
-            // sempre 3:2, in orizzontale o in verticale
-            assertEquals(p.master.name, if (shape > 1) 1.5f else 2 / 3f, shape, 0.001f)
+            // sempre 4:3, in orizzontale o in verticale
+            assertEquals(p.master.name, if (shape > 1) 4 / 3f else 3 / 4f, shape, 0.001f)
         }
     }
 
@@ -1907,7 +1922,7 @@ class LogicTest {
             assertEquals(chosen.master, p.master)
             assertEquals(chosen.crop.cx - dx, p.crop.cx, 0.02f)
             assertEquals(chosen.crop.w, p.crop.w, 0.02f)
-            assertEquals(if (p.crop.w * 4 > p.crop.h * 3) 1.5f else 2 / 3f, p.crop.w * 4 / (p.crop.h * 3), 0.001f)
+            assertEquals(if (p.crop.w * 4 > p.crop.h * 3) 4 / 3f else 3 / 4f, p.crop.w * 4 / (p.crop.h * 3), 0.001f)
         }
         // altrove: la proposta si lascia e se ne studia un'altra
         val other = { u: Float, v: Float -> val n = 0.5f + 0.35f * kotlin.math.sin(u * 31 + v * 9) * kotlin.math.cos(v * 27); Triple(n, n, 1 - n) }

@@ -54,13 +54,13 @@ App Android per pianificare le riprese (soprattutto video) e collegarsi alla Son
   somma di tante vicine. Dai lux vengono l'esposizione consigliata per la Sony e i consigli (`LightSet.advice`). Con «Donna», «Scegli la modella» mostra gli esempi in 3D di prima (`ModelExamples`, `assets/visi`, `tools/persona/esempi`).
 - **Foto coi maestri** (`PhotoActivity`, `PhotoCamera`, `Masters`): la fotocamera del telefono (Camera2) guarda largo e l'app propone
   quale parte tenere secondo la regola di un fotografo (`Master`: terzi, Cartier-Bresson, Adams, Fontana, Ghirri, Kenna, Fan Ho,
-  McCurry, Leiter), sempre in 3:2, orizzontale o verticale. Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
+  McCurry, Leiter, Basilico per le linee guida, Kertész per la cornice naturale, Capa per riempire l'inquadratura, Gursky per la ripetizione), sempre in 4:3 come il sensore, orizzontale o verticale. Sei volte al secondo `Scene` riduce l'immagine a 96×72 quadretti e ne ricava cosa attira l'occhio, il
   soggetto (un volto, trovato dal telefono, o quello che stacca; o il punto toccato, che viene inseguito), l'orizzonte; ogni maestro
   dà un voto a migliaia di ritagli (`Master.propose`). `Chooser` studia la scena per un
   paio di secondi (media pesata dei pareri, riallineati al movimento della mano), poi decide e tiene la proposta agganciata alla scena: cambia solo se
   esce dall'inquadratura o se un'altra è molto migliore per diversi secondi; dà anche i consigli. Tutto sul telefono, senza internet. «Voglio questa» aggancia la proposta: `Follower` la insegue
   mentre ci si avvicina (ingrandimento, rotazione e spostamento, minimi quadrati su tre misure dell'immagine 160×120, con ricerca se si perde) e
-  `Follower.aim` guida finché riempie lo schermo, così si scatta con tutto il sensore. Le foto vanno in Galleria (Pictures/Ciak); dopo si
+  `Follower.aim` guida finché riempie lo schermo, così si scatta con tutto il sensore e si salva il JPEG originale. `PhotoCamera.sizes` elenca i megapixel che il telefono dà alle app (50 e 200 solo se dichiara il sensore ad altissima risoluzione; il Galaxy S25 Ultra pare fermarsi a 12): se non vanno si torna ai normali. Le foto vanno in Galleria (Pictures/Ciak); dopo si
   provano gli altri maestri sulla stessa foto. `OpenTest` apre la schermata su un Android simulato (Robolectric, solo su GitHub).
 - **Menu dell'omino**: aggiornamento dell'app, novità di ogni aggiornamento, idee e richieste da mandare a Claude (Issue su GitHub) o su WhatsApp, link per un altro telefono. Per ogni richiesta si sceglie «Falla da solo» (senza revisione, già scelto) o «Con me» (complessa): nella Issue lo dice una riga sotto il testo. «Controlli automatici» (`Checks`) dice ogni quanto le attività nel cloud guardano le richieste, e le mette in pausa: è una Issue con quel titolo, sempre la stessa, che loro leggono per prima.
 

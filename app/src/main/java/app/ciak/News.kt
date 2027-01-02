@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-1", "2 gennaio 2027", "Foto coi maestri: 4:3, megapixel e quattro regole nuove", listOf(
+            "Le proposte sono in 4:3, come il sensore del telefono, in orizzontale o in verticale. Quando la cornice riempie lo schermo si salva la foto intera, così com'esce dalla fotocamera.",
+            "Accanto alle lenti vedi i megapixel. Tocca per scegliere fra quelli che il telefono dà alle app. Se 50 e 200 li tiene per la sua fotocamera, te lo dice e la apre.",
+            "«Scatta da qui» dice quanti megapixel resterebbero senza avvicinarti.",
+            "Quattro regole nuove: le linee guida (Basilico), la cornice dentro la foto (Kertész), riempire l'inquadratura (Capa), la ripetizione (Gursky)."
+        )),
         Entry("2027-01-01-5", "1 gennaio 2027", "Foto coi maestri: sempre in 3:2", listOf(
             "Ogni proposta ha la proporzione 3:2, quella della fotocamera: niente più quadrati o altri tagli. Vale per tutti i maestri.",
             "Se la foto rende di più in verticale la cornice è un 3:2 in piedi e in alto leggi «gira il telefono»: tocca «Voglio questa», giralo di 90 gradi e la parte scelta resta agganciata. Lo stesso al contrario."

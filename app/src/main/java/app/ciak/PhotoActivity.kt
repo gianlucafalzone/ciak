@@ -3,6 +3,7 @@ package app.ciak
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -61,6 +62,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         private const val ASK = 41
         private const val FIXED = "fotoMaestro"
         private const val ALONE = "fotoDaSola"
+        private const val MEGA = "fotoMegapixel"
+        /** Un ritaglio più grande di così (in pixel) non sta nella memoria: si salva a metà lato. */
+        private const val MOST = 60_000_000L
         /** Il riquadro nella pagina iniziale. */
         fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
             ui.menuRow(ui.card(body), "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
@@ -70,10 +74,15 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
     /** Una foto scattata: il JPEG intero, di quanto va girato, com'è in piccolo e le proposte di tutti su di lei. */
     private class Shot(val jpeg: ByteArray, val deg: Int, val pixels: Long, val small: Bitmap, val crops: Map<Master, Proposal>) {
+        /** Il ritaglio è tutta la foto: si salva il file com'è uscito dalla fotocamera. */
+        fun whole(c: Box) = c.w > 0.995f && c.h > 0.995f
         /** Quanti megapixel ha un ritaglio. */
-        fun size(c: Box) = "%.1f megapixel".format(java.util.Locale.ITALY, pixels * c.w * c.h / 1e6)
+        fun size(c: Box): String {
+            val n = pixels * c.w * c.h / if (!whole(c) && pixels * c.w * c.h > MOST) 4 else 1
+            return "%.1f megapixel".format(java.util.Locale.ITALY, n / 1e6)
+        }
         val saved = HashSet<Master>()
-        var whole = false
+        var all = false
     }
 
     /** La parte agganciata: chi l'ha proposta, il suo formato (larghezza / altezza) e chi la insegue. */
@@ -100,6 +109,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
     private lateinit var shutter: View
     private lateinit var free: TextView
     private lateinit var choose: View
+    private lateinit var here: TextView
     private lateinit var chase: View
     private lateinit var row: View
     private lateinit var alone: TextView
@@ -231,7 +241,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         release()
         shot = null
         chooser.again()
-        val eye = PhotoCamera(this, { s, g ->
+        val eye = PhotoCamera(this, store.prefs.getInt(MEGA, 0), { s, g ->
             // la scelta si fa fuori dal filo principale: lo schermo resta fluido
             val p = runCatching { chooser.look(s, g, SystemClock.elapsedRealtime()) }.onFailure { chooser.again() }.getOrNull()
             camera?.holding = p != null
@@ -250,8 +260,9 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
                 val lost = t.follower.lost
                 main.post { if (camera != null && shot == null && target === t) chase(t, at, lost, g.w / g.h.toFloat()) }
             }
-        }, { message -> main.post { if (camera != null && shot == null) say(message) } })
+        }, { message -> main.post { if (camera != null && shot == null && !small()) say(message) } })
         camera = eye
+        if (eye.big) { target?.follower?.zoomed(1 / zoom); target?.zoom = 1f; zoom = 1f }
 
         val stage = Fit(this, if (wide) 4 / 3f else 3 / 4f)
         val view = TextureView(this)
@@ -304,7 +315,8 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         val first = ui.row()
         first.addView(ui.pillButton("Voglio questa", ui.color(R.color.on_primary), ui.color(R.color.primary)) { hook() },
             LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(8) })
-        first.addView(ui.pillButton("Scatta da qui", white, ui.color(R.color.on_header_chip)) { shoot() }, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        here = ui.pillButton("Scatta da qui", white, ui.color(R.color.on_header_chip)) { shoot() }
+        first.addView(here, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         bar.addView(first, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.CENTER_VERTICAL))
         choose = first
         val second = FrameLayout(this)
@@ -377,16 +389,47 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         zooms.removeAllViews()
         val r = eye.zooms
         val steps = listOf(r.start.coerceAtMost(1f), 1f, 3f).filter { it in r }.distinct()
-        if (steps.size < 2) return
-        for (z in steps) {
+        if (steps.size > 1) for (z in steps) {
             val label = (if (z == z.toInt().toFloat()) "${z.toInt()}" else "%.1f".format(java.util.Locale.ITALY, z)) + "×"
             zooms.addView(ui.chip(label, if (z == zoom) ui.color(R.color.accent) else white, 0x99000000.toInt()) {
                 target?.let { it.follower.zoomed(z / zoom); it.zoom = z }
                 zoom = z
-                camera?.zoom(z)
-                camera?.let { lenses(it) }
+                // i megapixel in più ci sono solo con la lente principale
+                if (eye.big && z != 1f) mega(0)
+                else { camera?.zoom(z); camera?.let { lenses(it) } }
             }.apply { setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)) }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { rightMargin = ui.dp(5) })
         }
+        zooms.addView(ui.chip("${eye.chosen.label} MP", if (eye.big) ui.color(R.color.accent) else white, 0x99000000.toInt()) { resolution(eye) }
+            .apply { setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Risoluzione: ${eye.chosen.label} megapixel" })
+    }
+
+    /** I megapixel della foto: quelli che il telefono dà alle app, e la sua fotocamera per gli altri. */
+    private fun resolution(eye: PhotoCamera) {
+        val all = eye.sizes
+        val dialog = AlertDialog.Builder(this).setTitle("Risoluzione")
+        if (all.size > 1) dialog.setSingleChoiceItems(all.map { m ->
+            if (m === all[0]) "${m.label} MP · veloce, meglio con poca luce" else "${m.label} MP · più dettaglio, con tanta luce e mano ferma"
+        }.toTypedArray(), all.indexOf(eye.chosen)) { d, i -> d.dismiss(); mega(if (i == 0) 0 else all[i].label) }
+        else dialog.setMessage("Questo telefono dà alle altre app foto da ${all[0].label} megapixel. Le risoluzioni più alte (50 o 200), se le ha, " +
+            "le usa solo la sua fotocamera.\n\nPer averle: scegli qui l'inquadratura, avvicinati finché riempie lo schermo, poi apri la fotocamera del telefono, metti 50 o 200 MP in 4:3 e scatta dallo stesso punto.")
+        dialog.setNeutralButton("Apri la fotocamera") { _, _ ->
+            runCatching { startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
+                .onFailure { Toast.makeText(this, "Non trovo la fotocamera del telefono.", Toast.LENGTH_LONG).show() }
+        }.setNegativeButton("Chiudi", null).show()
+    }
+
+    /** Cambia risoluzione (0 = normale): la fotocamera va riaperta, la parte agganciata resta. */
+    private fun mega(n: Int) {
+        store.prefs.edit().putInt(MEGA, n).apply()
+        live()
+    }
+
+    /** Se la risoluzione grande non funziona torna a quella normale; dice se l'ha fatto. */
+    private fun small(): Boolean {
+        if (camera?.big != true) return false
+        Toast.makeText(this, "A ${camera?.chosen?.label} MP il telefono non ce la fa da questa app: torno a ${camera?.sizes?.get(0)?.label} MP.", Toast.LENGTH_LONG).show()
+        mega(0)
+        return true
     }
 
     private fun say(message: String) { hint.text = message }
@@ -424,6 +467,11 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         if (chooser.fixed != null && p != null && chooser.fixed != p.master) return
         proposal = p.takeIf { !chooser.gone }
         proposal?.let { guide?.show(it, ready) } ?: guide?.leave()
+        // quanti megapixel resterebbero scattando senza avvicinarsi
+        val size = camera?.chosen?.size
+        val n = proposal?.crop?.within()?.let { c -> size?.let { it.width.toLong() * it.height * c.w * c.h / 1e6 } }
+        val text = if (n == null) "Scatta da qui" else "Scatta da qui · ${n.roundToInt()} MP"
+        if (here.text.toString() != text) here.text = text
     }
 
     /** La proposta di adesso, o un avviso se la sta ancora scegliendo. */
@@ -441,7 +489,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             return
         }
         point(null)
-        target = Target(p, if (p.crop.w * g.w > p.crop.h * g.h) 3 / 2f else 2 / 3f, f).also { it.zoom = zoom }
+        target = Target(p, if (p.crop.w * g.w > p.crop.h * g.h) 4 / 3f else 3 / 4f, f).also { it.zoom = zoom }
         mode()
     }
 
@@ -562,7 +610,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         shutter.alpha = 0.4f
         guide?.flash()
         eye.shoot { bytes ->
-            if (bytes == null) return@shoot main.post { if (camera === eye) { shooting = false; shutter.alpha = 1f; say("Non è riuscita: riprova") } }.let { }
+            if (bytes == null) return@shoot main.post { if (camera === eye && !small()) { shooting = false; shutter.alpha = 1f; say("Non è riuscita: riprova") } }.let { }
             runCatching {
                 work.execute {
                     val made = runCatching { develop(bytes, s, p) }.getOrNull()
@@ -571,7 +619,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
                         if (isFinishing || isDestroyed) return@post
                         shooting = false
                         if (made == null) { if (camera === eye) { shutter.alpha = 1f; say("Non è riuscita: riprova") }; return@post }
-                        if (kept) made.saved += p.master
+                        if (kept) { made.saved += p.master; made.all = made.whole(p.crop) }
                         else Toast.makeText(this, "Non riesco a salvare la foto: c'è spazio sul telefono?", Toast.LENGTH_LONG).show()
                         if (camera === eye) review(made, p.master)
                     }
@@ -621,16 +669,27 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val file = File(cacheDir, "foto.jpg")
         try {
-            if (crop == null) file.writeBytes(s.jpeg)
+            if (crop == null || s.whole(crop)) file.writeBytes(s.jpeg)
             else {
                 @Suppress("DEPRECATION")
                 val d = BitmapRegionDecoder.newInstance(s.jpeg, 0, s.jpeg.size, false)!!
                 val c = crop.turned(360 - s.deg)
                 val l = (c.l * d.width).roundToInt().coerceIn(0, d.width - 2)
                 val t = (c.t * d.height).roundToInt().coerceIn(0, d.height - 2)
-                val part = d.decodeRegion(Rect(l, t, (c.r * d.width).roundToInt().coerceIn(l + 1, d.width), (c.b * d.height).roundToInt().coerceIn(t + 1, d.height)), null)
+                val part = d.decodeRegion(Rect(l, t, (c.r * d.width).roundToInt().coerceIn(l + 1, d.width), (c.b * d.height).roundToInt().coerceIn(t + 1, d.height)),
+                    BitmapFactory.Options().apply { inSampleSize = if (s.pixels * crop.w * crop.h > MOST) 2 else 1 })
                 d.recycle()
-                file.outputStream().use { check(turned(part, s.deg).compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+                file.outputStream().use { check(part.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+                part.recycle()
+                // non si gira l'immagine (ci vorrebbe il doppio della memoria): si scrive da che parte sta l'alto
+                if (s.deg != 0) ExifInterface(file.path).apply {
+                    setAttribute(ExifInterface.TAG_ORIENTATION, when (s.deg) {
+                        90 -> ExifInterface.ORIENTATION_ROTATE_90
+                        180 -> ExifInterface.ORIENTATION_ROTATE_180
+                        else -> ExifInterface.ORIENTATION_ROTATE_270
+                    }.toString())
+                    saveAttributes()
+                }
                 // i dati di scatto passano nel ritaglio; se non riesce la foto vale lo stesso
                 runCatching {
                     val from = ExifInterface(ByteArrayInputStream(s.jpeg))
@@ -697,7 +756,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             title.text = "${now.label} · ${s.size(p.crop)}"
             text.text = if (p.score >= 0.4f) "${now.rule}. ${p.why}" else "${now.rule}. In questa foto si vede poco."
             keep.text = if (now in s.saved) "Salvata ✓" else "Salva questa"
-            whole.text = if (s.whole) "Intera salvata ✓" else "Salva l'intera"
+            whole.text = if (s.all) "Intera salvata ✓" else "Salva l'intera"
             light(now, s.crops.values.toList())
         }
         fun store(crop: Box?, by: String, done: () -> Unit) = work.execute {
@@ -713,7 +772,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
             val m = now
             if (s.saved.add(m)) { keep.text = "Salvo…"; store(s.crops.getValue(m).crop, m.label) { } }
         }
-        whole.setOnClickListener { if (!s.whole) { s.whole = true; whole.text = "Salvo…"; store(null, "intera") { } } }
+        whole.setOnClickListener { if (!s.all) { s.all = true; whole.text = "Salvo…"; store(null, "intera") { } } }
         val row = ui.row()
         row.addView(keep, LinearLayout.LayoutParams(0, ui.wrap, 1f).apply { rightMargin = ui.dp(8) })
         row.addView(whole, LinearLayout.LayoutParams(0, ui.wrap, 1f))

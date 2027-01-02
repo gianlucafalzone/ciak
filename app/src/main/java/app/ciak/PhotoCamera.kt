@@ -15,6 +15,9 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
+import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
@@ -25,13 +28,15 @@ import android.util.Size
 import android.view.Surface
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * La fotocamera dietro del telefono per «Foto coi maestri» (Camera2, senza librerie): il video dal vivo su una
  * [SurfaceTexture], qualche volta al secondo una lettura in piccolo ([Scene], coi volti che trova il telefono) e la foto intera.
- * Se ne fa una nuova ogni volta che si apre la schermata: [start], poi [stop].
+ * Se ne fa una nuova ogni volta che si apre la schermata: [start], poi [stop]. [mega] sono i megapixel voluti: se il telefono non
+ * li dà alle app si usa la misura normale ([sizes]).
  */
-class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, private val onFollow: (Gray) -> Unit,
+class PhotoCamera(context: Context, mega: Int, private val onScene: (Scene, Gray) -> Unit, private val onFollow: (Gray) -> Unit,
                   private val onError: (String) -> Unit) {
     private val manager = context.getSystemService(CameraManager::class.java)
     private val id: String? = runCatching {
@@ -41,11 +46,45 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
     private val info: CameraCharacteristics? = id?.let { runCatching { manager.getCameraCharacteristics(it) }.getOrNull() }
     private val sensor = info?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
     private val active: Rect? = info?.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-    private val sizes = info?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+    private val map = info?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
 
-    val preview: Size = pick(sizes?.getOutputSizes(SurfaceTexture::class.java)) { it.width <= 1920 && it.height <= 1440 }
-    private val small: Size = pick(sizes?.getOutputSizes(ImageFormat.YUV_420_888)) { it.width <= 720 }
-    private val full: Size = pick(sizes?.getOutputSizes(ImageFormat.JPEG)) { it.width.toLong() * it.height <= 17_000_000L }
+    val preview: Size = pick(map?.getOutputSizes(SurfaceTexture::class.java)) { it.width <= 1920 && it.height <= 1440 }
+    private val small: Size = pick(map?.getOutputSizes(ImageFormat.YUV_420_888)) { it.width <= 720 }
+
+    /** Una misura della foto; [raw] se per averla il sensore deve leggere ogni pixel da solo invece che a gruppi. */
+    class Mega(val size: Size, val raw: Boolean) {
+        /** Come li chiama il telefono: 12, 50, 200. */
+        val label get() = (size.width.toLong() * size.height / 1e6).let { if (it < 13) it.toInt() else (it / 2).roundToInt() * 2 }
+    }
+
+    /** Le misure che il telefono dà a questa app, dalla normale alla più grande. Tanti telefoni tengono le più grandi per la loro fotocamera. */
+    val sizes: List<Mega> = run {
+        val normal = Mega(pick(map?.getOutputSizes(ImageFormat.JPEG)) { pixels(it) <= NORMAL }, false)
+        val more = runCatching {
+            jpegs(map).map { Mega(it, false) } + whole()
+        }.getOrDefault(emptyList())
+        listOf(normal) + more.filter { pixels(it.size) > NORMAL && abs(it.size.width / it.size.height.toFloat() - 4 / 3f) < 0.02f }
+            .groupBy { it.label }.map { (_, same) -> same.minByOrNull { it.raw }!! }.sortedBy { it.label }
+    }
+    /** La misura in uso. */
+    val chosen: Mega = sizes.firstOrNull { it.label == mega } ?: sizes[0]
+    /** Si scatta con più pixel del normale: solo con la lente principale, senza zoom. */
+    val big = chosen !== sizes[0]
+    private val full get() = chosen.size
+
+    private fun jpegs(m: StreamConfigurationMap?): List<Size> =
+        listOfNotNull(m?.getOutputSizes(ImageFormat.JPEG), m?.getHighResolutionOutputSizes(ImageFormat.JPEG)).flatMap { it.toList() }
+
+    private fun pixels(s: Size) = s.width.toLong() * s.height
+
+    /** Le misure a sensore pieno: valgono solo se il telefono dichiara di saperle dare davvero. */
+    private fun whole(): List<Mega> {
+        if (Build.VERSION.SDK_INT < 31) return emptyList()
+        val able = info?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return emptyList()
+        if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR !in able) return emptyList()
+        val m = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION) ?: return emptyList()
+        return jpegs(m).map { Mega(it, true) }
+    }
 
     /** Quanto si può allargare e stringere con le lenti del telefono (1 = la lente principale). */
     val zooms: ClosedFloatingPointRange<Float> = info?.let {
@@ -100,7 +139,7 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
             reader = ImageReader.newInstance(small.width, small.height, ImageFormat.YUV_420_888, 3).apply {
                 setOnImageAvailableListener({ r -> look(r) }, eyeHandler)
             }
-            jpeg = ImageReader.newInstance(full.width, full.height, ImageFormat.JPEG, 2).apply {
+            jpeg = ImageReader.newInstance(full.width, full.height, ImageFormat.JPEG, if (big) 1 else 2).apply {
                 setOnImageAvailableListener({ r ->
                     val bytes = runCatching {
                         r.acquireNextImage()?.use { image -> image.planes[0].buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } } }
@@ -147,14 +186,19 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
                 common(this)
                 faceMode()?.let { set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, it) }
             }
-            d.createCaptureSession(listOf(live, look, photo), object : CameraCaptureSession.StateCallback() {
+            val state = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
                     if (closed || device == null) return
                     session = s
                     repeat()
                 }
                 override fun onConfigureFailed(s: CameraCaptureSession) = onError("Non riesco ad avviare la fotocamera.")
-            }, handler)
+            }
+            if (Build.VERSION.SDK_INT >= 31 && chosen.raw) {
+                val outputs = listOf(OutputConfiguration(live), OutputConfiguration(look),
+                    OutputConfiguration(photo).apply { addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION) })
+                d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, { handler.post(it) }, state))
+            } else d.createCaptureSession(listOf(live, look, photo), state, handler)
         } catch (e: Exception) {
             onError("Non riesco ad avviare la fotocamera.")
         }
@@ -286,11 +330,19 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
                 val b = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
                 b.addTarget(target)
                 common(b)
+                if (Build.VERSION.SDK_INT >= 31 && chosen.raw) {
+                    b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+                    // a sensore pieno le coordinate sono altre: il fuoco e la luce restano quelli già trovati dal video
+                    b.set(CaptureRequest.CONTROL_AF_REGIONS, null)
+                    b.set(CaptureRequest.CONTROL_AE_REGIONS, null)
+                }
                 b.set(CaptureRequest.JPEG_ORIENTATION, turn)
                 b.set(CaptureRequest.JPEG_QUALITY, 97.toByte())
                 s.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {
                     override fun onCaptureFailed(s: CameraCaptureSession, q: CaptureRequest, f: CaptureFailure) = give(null)
                 }, handler)
+                // una foto enorme ci mette un po', ma non per sempre
+                handler.postDelayed({ if (waiting === done) give(null) }, 20_000)
             } catch (e: Exception) {
                 give(null)
             }
@@ -325,5 +377,10 @@ class PhotoCamera(context: Context, private val onScene: (Scene, Gray) -> Unit, 
         runCatching { surface?.release() }
         surface = null
         thread.quitSafely()
+    }
+
+    private companion object {
+        /** Fin qui è la misura normale (12 megapixel o poco più); oltre, lo scatto è lento e pesa tanto. */
+        const val NORMAL = 17_000_000L
     }
 }
