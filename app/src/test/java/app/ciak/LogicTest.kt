@@ -1851,6 +1851,28 @@ class LogicTest {
         assertEquals(listOf(1, 2, 3, 5), ShortFilm.of("luce")!!.numbers("Camera da letto"))
     }
 
+    /** Il telefono di scena: nero, si accende dopo l'attesa, si spegne se deve; e si salva com'è. */
+    @Test fun prop() {
+        val p = Prop(Prop.Kind.CLOCK, "3:07", rain = true, delay = 5, off = 6, buzz = true)
+        assertEquals(0f, p.lit(0), 0f)
+        assertEquals(0f, p.lit(4_999), 0f)
+        assertTrue(p.lit(5_090) in 0.3f..0.7f)
+        assertEquals(1f, p.lit(10_900), 0f)
+        assertEquals(0f, p.lit(11_400), 0f)
+        assertEquals(1f, p.copy(off = 0).lit(3_600_000), 0f)
+        assertEquals(1f, p.copy(delay = 0, off = 0).lit(1_000), 0f)
+        assertEquals(p, Prop.parse(p.toJson().toString(), p.copy(time = "1:00")))
+        assertEquals(p, Prop.parse(null, p))
+        assertEquals(p, Prop.parse("{rotto", p))
+        for (s in ShortFilm.ALL) for (f in s.frames) f.prop?.let {
+            assertTrue(f.title, it.delay in Prop.DELAYS && it.off in Prop.OFFS && it.color in Prop.COLORS.map { c -> c.second })
+            assertEquals(it, Prop.parse(it.toJson().toString(), p))
+        }
+        val luce = ShortFilm.of("luce")!!
+        assertEquals(listOf(1, 2, 3, 8, 9, 11), luce.frames.indices.filter { luce.frames[it].prop != null }.map { it + 1 })
+        assertEquals("3:07", luce.frames[0].prop!!.time)
+    }
+
     /** Ogni maestro ha la sua pagina, le immagini ci sono e dicono di chi sono. */
     @Test fun photographers() {
         assertEquals(Master.entries - Master.THIRDS, Photographer.ALL.map { it.master })

@@ -26,11 +26,16 @@ data class ShortFilm(
                      /** cosa si vede nel film, in parole semplici */
                      val see: String,
                      /** come si prepara e si gira, passo per passo */
-                     val steps: List<String>)
+                     val steps: List<String>,
+                     /** cosa mostra il telefono in scena, se c'è ([PropActivity]) */
+                     val prop: Prop? = null)
 
     val seconds: Int get() = frames.sumOf { it.seconds }
 
     fun file(f: Frame) = "corti/$id/${f.image}.webp"
+
+    /** Sotto che nome si salva il telefono di scena dell'inquadratura [i] (da 0). */
+    fun propKey(i: Int) = "$id-${i + 1}"
 
     /** I numeri delle inquadrature (da 1) da girare in [place]. */
     fun numbers(place: String): List<Int> = frames.indices.filter { frames[it].place == place }.map { it + 1 }
@@ -68,10 +73,11 @@ data class ShortFilm(
                     "Nero per tre secondi, poi lo schermo si accende: 3:07.",
                     "Vibrazione sul legno, fortissima nel silenzio.",
                     "Un comodino al buio. All'improvviso lo schermo del telefono si accende: sono le 3:07.",
-                    listOf("Nelle impostazioni del telefono metti l'ora a mano sulle 3:07. Togli le notifiche.",
-                        "Appoggialo sul comodino, un po' inclinato verso la camera, con il bicchiere d'acqua accanto.",
-                        "Spegni tutto e fai partire la registrazione col telefono spento: tre secondi di nero.",
-                        "Accendilo col tasto laterale, tenendo la mano fuori dall'inquadratura. Non toccarlo più.")),
+                    listOf("Qui sotto apri il telefono di scena: è pronto, con le 3:07 su una pioggia blu. Scegli colore e luminosità.",
+                        "Appoggialo coricato sul comodino, un po' inclinato verso la camera, con il bicchiere d'acqua accanto.",
+                        "Spegni le luci, avvia la registrazione e poi tocca «Avvia»: hai dieci secondi di nero per togliere la mano.",
+                        "Si accende da solo e vibra. Non toccarlo più: al montaggio tieni tre secondi di nero e tre di schermo acceso."),
+                    Prop(Prop.Kind.CLOCK, "3:07", rain = true, delay = 10, buzz = true)),
                 Frame("L'occhio si apre", 5, "eye", "Camera da letto", "65 mm f/2, Super 35",
                     "Alla distanza minima, f/4. Inquadri circa 16 cm di viso: stringi sull'occhio al montaggio, oppure usa un tubo di prolunga.",
                     "Il telefono appena fuori campo, a sinistra e a 20 cm: si riflette nella pupilla.",
@@ -79,19 +85,21 @@ data class ShortFilm(
                     "Il respiro si ferma.",
                     "Solo un tuo occhio chiuso, che si apre. Nella pupilla c'è il riflesso bianco del telefono.",
                     listOf("Sdraiati sul letto. La Sony è sul cavalletto, davanti al viso.",
-                        "Metti sul telefono un'immagine bianca e tienilo di lato, a 20 cm, fuori dall'inquadratura.",
+                        "Avvia il telefono di scena: qui è tutto bianco, già acceso. Tienilo di lato, a 20 cm, fuori dall'inquadratura.",
                         "Metti a fuoco sulle ciglia, poi non muovere più la testa.",
-                        "Chiudi gli occhi, conta fino a cinque, apri piano e guarda verso il telefono.")),
+                        "Chiudi gli occhi, conta fino a cinque, apri piano e guarda verso il telefono."),
+                    Prop(Prop.Kind.LIGHT, color = Prop.WHITE, delay = 0, light = 60)),
                 Frame("Il messaggio", 5, "msg", "Camera da letto", "65 mm f/2, Super 35",
                     "Lo schermo riempie il quadro. Camera sopra la tua spalla.",
                     "Lo schermo, a luminosità bassa: le scritte non devono bruciarsi.",
                     "Il pollice resta sospeso e non tocca nulla.",
                     "Un ronzio elettrico appena percepibile.",
                     "Il telefono nella tua mano, ripreso da sopra la spalla. Si legge: «Io. Non accendere la luce.»",
-                    listOf("Prepara l'immagine del messaggio: manda a te stesso la frase su WhatsApp e fai uno screenshot, oppure scrivila in una nota.",
-                        "Aprila a schermo intero, così non arrivano notifiche.",
+                    listOf("Apri il telefono di scena qui sotto: il messaggio è già scritto, con «Io» e le 3:07.",
+                        "Abbassa la luminosità finché le scritte non si bruciano, poi tocca «Avvia».",
                         "Metti la Sony dietro di te, sopra la spalla, col fuoco sulle scritte. Il viso non si vede.",
-                        "Tieni il telefono fermo: il pollice si avvicina allo schermo e si ferma prima di toccarlo.")),
+                        "Tieni il telefono fermo: il pollice si avvicina allo schermo e si ferma prima di toccarlo."),
+                    Prop(Prop.Kind.MESSAGE, "3:07", "Io", "Non accendere la luce.", color = 0xFF7C8790.toInt(), delay = 3, light = 25, wide = false)),
                 Frame("La mano si ferma", 6, "sw", "Interruttore", "65 mm f/2, Super 35",
                     "Strettissima sull'interruttore, di profilo. Fuoco sul tasto, non sulla mano.",
                     "Lampada nell'altra stanza, rimbalzata sul muro: sfiora la placca.",
@@ -139,9 +147,10 @@ data class ShortFilm(
                     "Parte il suono basso che cresce.",
                     "Il telefono nella tua mano, con una foto: sei tu, di spalle, in quel corridoio. Qualcuno ti ha appena fotografato da dietro.",
                     listOf("Prima scatta la foto: telefono in fondo al corridoio all'altezza del petto, autoscatto a 10 secondi. Tu a 2–3 metri, di spalle, con gli stessi vestiti e solo la lampada in fondo accesa.",
-                        "In Galleria mettila subito dopo un'immagine tutta nera.",
+                        "Apri il telefono di scena qui sotto e scegli quella foto.",
                         "Metti la Sony dietro di te, sopra la spalla, col fuoco sullo schermo. Si vedono il telefono in orizzontale e le tue dita, mai il viso.",
-                        "Parti dal nero e scorri: appare la foto. Resta fermo tre secondi, poi abbassa la mano di un centimetro.")),
+                        "Tocca «Avvia»: dopo dieci secondi di nero la foto appare da sola. Resta fermo tre secondi, poi abbassa la mano di un centimetro."),
+                    Prop(Prop.Kind.PHOTO, "3:09", delay = 10, light = 35, buzz = true)),
                 Frame("Qualcosa dietro", 8, "both", "Corridoio", "105 mm f/1.4, Super 35",
                     "Occhio a sinistra, buio a destra. Da un metro, f/1.4: a fuoco c'è solo l'occhio.",
                     "Telefono di lato sul viso, lampada debole dietro la sagoma.",
@@ -150,8 +159,9 @@ data class ShortFilm(
                     "A sinistra il tuo occhio, nitido. A destra, lontana e sfocata, una sagoma in piedi dietro di te.",
                     listOf("Appendi una giacca col cappuccio a una gruccia, 2 metri dietro di te, all'altezza di una persona.",
                         "Metti una lampada debole dietro la giacca, verso il muro: si deve vedere solo il contorno.",
-                        "Tieni il telefono acceso di lato al viso, fuori campo, e metti a fuoco sull'occhio.",
-                        "Guarda nel vuoto per tre secondi, poi sposta solo la pupilla verso la giacca. La testa resta ferma.")),
+                        "Avvia il telefono di scena, che qui fa solo luce, tienilo di lato al viso, fuori campo, e metti a fuoco sull'occhio.",
+                        "Guarda nel vuoto per tre secondi, poi sposta solo la pupilla verso la giacca. La testa resta ferma."),
+                    Prop(Prop.Kind.LIGHT, color = Prop.ICE, delay = 0, light = 50)),
                 Frame("Clic", 3, "press", "Interruttore", "65 mm f/2, Super 35",
                     "Identica alla 4: stesso cavalletto, stesso fuoco.",
                     "Come la 4. Tagli al nero esattamente sul clic.",
@@ -168,10 +178,11 @@ data class ShortFilm(
                     "Nessuno in quadro. Dopo sei secondi lo schermo si spegne da solo.",
                     "La vibrazione sul pavimento, poi silenzio.",
                     "Il telefono a terra, da solo, acceso: «Te l'avevo detto.» Poi si spegne. Di te non c'è traccia.",
-                    listOf("Prepara l'immagine con la scritta, come per il messaggio della 3, e aprila a schermo intero.",
-                        "Imposta lo spegnimento dello schermo a 15 secondi.",
+                    listOf("Apri il telefono di scena qui sotto: la scritta è pronta e dopo sei secondi lo schermo si spegne da solo.",
+                        "Avvia la registrazione, poi tocca «Avvia»: hai venti secondi di nero.",
                         "Appoggia il telefono a terra, leggermente inclinato su un oggetto nascosto, con la Sony rasoterra davanti.",
-                        "Esci dall'inquadratura e aspetta che lo schermo si spenga. Al montaggio tieni gli ultimi sei secondi e un po' di nero."))),
+                        "Esci dall'inquadratura e aspetta che si accenda e si spenga. Al montaggio tieni i sei secondi accesi e un po' di nero."),
+                    Prop(Prop.Kind.MESSAGE, text = "Te l'avevo detto.", color = 0xFF7C8790.toInt(), delay = 20, off = 6, buzz = true))),
             listOf(
                 "Non girare senza luce: verrebbe solo rumore. Tieni una luce piccola per inquadratura e lascia nero tutto il resto.",
                 "La luce arriva sempre di lato o da dietro, mai da dove sta la camera. Metà faccia deve restare nera.",
@@ -193,7 +204,7 @@ data class ShortFilm(
                 "Super 35 per stringere" to "Con APS-C/Super 35 acceso il 65 inquadra come un 98 e il 105 come un 158, dalla stessa distanza.",
                 "Tutto in 2,39:1" to "Gli anamorfici, allargati di 1,6, si tagliano un po' ai lati; le altre lenti sopra e sotto.",
                 "Fuoco manuale" to "Metti un oggetto dove starai tu, metti a fuoco con l'ingranditore, poi prendi il suo posto."),
-            "Prima di tutto prepara sul telefono: la foto di te di spalle nel corridoio (come si fa è nella 8), le immagini dei due messaggi, una tutta nera e una tutta bianca.",
+            "Prima di tutto scatta la foto di te di spalle nel corridoio (come si fa è nella 8). Gli altri schermi sono già pronti nel telefono di scena.",
             listOf("Camera da letto", "Interruttore", "Corridoio", "Pavimento"),
             listOf(
                 "Cavalletto sempre, schermo della Sony girato verso di te.",

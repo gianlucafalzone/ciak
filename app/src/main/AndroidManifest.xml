@@ -13,6 +13,8 @@
          permesso per scriverle serve solo fino ad Android 9 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- il telefono di scena vibra quando si accende -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- l'aggiornamento dall'app (Updater): Android chiede comunque il permesso la prima volta -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -129,6 +131,14 @@
             android:exported="false" />
         <activity
             android:name=".ShortsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".PropActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <activity
+            android:name=".PropStageActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false" />
         <activity
             android:name=".DroneActivity"

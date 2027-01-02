@@ -63,6 +63,7 @@ class ShortsActivity : CiakActivity() {
             card.isFocusable = true
             card.setOnClickListener { open(this, s) }
         }
+        ui.menuRow(ui.card(body), "Telefono di scena", "Lo schermo si accende da solo, con l'ora, il messaggio e il colore che vuoi", R.drawable.ic_sun) { PropActivity.open(this) }
     }
 
     private fun detail(s: ShortFilm) {
@@ -87,6 +88,7 @@ class ShortsActivity : CiakActivity() {
             }
             ui.caption(card, "Come si fa", top = 14)
             f.steps.forEachIndexed { n, x -> ui.step(card, n + 1, x) }
+            if (f.prop != null) card.addView(ui.soft("Telefono di scena") { PropActivity.open(this, s.propKey(i)) }, ui.lp(top = 10))
         }
 
         val order = ui.card(body, "In che ordine girare")

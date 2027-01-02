@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-7", "2 gennaio 2027", "Telefono di scena: si accende da solo alle 3:07", listOf(
+            "In «Cortometraggi» c'è il telefono di scena: lo schermo resta nero e, dopo i secondi che scegli, si accende da solo.",
+            "Può mostrare l'ora che scrivi tu, un messaggio, una foto o solo luce. Scegli colore, pioggia sullo sfondo, luminosità, vibrazione e quando si spegne.",
+            "In «Non accendere la luce» è già pronto per le riprese 1, 2, 3, 8, 9 e 11: lo apri dal pulsante sotto «Come si fa».",
+            "Nella 8 devi solo scegliere la foto. Se avevi già creato il progetto, cancellalo e ricrealo per avere i passaggi nuovi nelle note."
+        )),
         Entry("2027-01-02-6", "2 gennaio 2027", "Cortometraggi: tutto in S-Log3", listOf(
             "Le undici riprese di «Non accendere la luce» sono in S-Log3, con le impostazioni giuste per il buio: ISO 800 o 3200, esposizione, zebra, assistenza gamma.",
             "In fondo c'è anche come fare il colore al montaggio.",
