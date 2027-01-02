@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-3", "2 gennaio 2027", "I grandi fotografi: una pagina per ognuno", listOf(
+            "Nella pagina iniziale, sotto «Foto coi maestri», trovi i dodici fotografi: chi sono, la loro regola disegnata su una foto d'esempio, cosa copiare.",
+            "Di ognuno ci sono le foto più famose e cosa guardare: toccane una per vederla su internet. Nell'app non si possono mettere, sono protette dal diritto d'autore.",
+            "Di Ansel Adams ci sono anche quattro foto vere: le fece per il governo americano e sono di tutti.",
+            "In «Foto coi maestri» tocca il nome del maestro per aprire la sua pagina; da lì «Prova con la fotocamera» torna a inquadrare con la sua regola."
+        )),
         Entry("2027-01-02-2", "2 gennaio 2027", "Foto coi maestri: apri una foto da 50 o 200 megapixel", listOf(
             "Il telefono può tenere le risoluzioni più alte per la sua fotocamera. Se servono, scatta con quella, un po' più largo, e poi tocca «Apri una foto».",
             "I maestri scelgono l'inquadratura in 4:3 e leggi quanti megapixel restano. La tua foto non cambia: quella inquadrata si aggiunge in Galleria, nella cartella Ciak.",

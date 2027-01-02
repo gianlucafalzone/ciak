@@ -1834,6 +1834,19 @@ class LogicTest {
         }
     }
 
+    /** Ogni maestro ha la sua pagina, le immagini ci sono e dicono di chi sono. */
+    @Test fun photographers() {
+        assertEquals(Master.entries - Master.THIRDS, Photographer.ALL.map { it.master })
+        for (p in Photographer.ALL) {
+            assertTrue(p.master.name, p.works.size >= 3 && p.copy.size >= 3 && p.site.second.startsWith("https://"))
+            for (x in p.own + p.sample) {
+                assertTrue(x.file, java.io.File("src/main/assets/maestri/${x.file}").length() in 1000L..400_000L)
+                assertTrue(x.file, x.credit.length > 5)
+            }
+            assertFalse(p.search(p.works[0]).substringAfter("q=").contains(" "))
+        }
+    }
+
     /** La parte scelta si insegue mentre ci si avvicina, anche girando il telefono; e la guida dice cosa fare. */
     @Test fun follower() {
         // una scena con tante macchie, sempre le stesse

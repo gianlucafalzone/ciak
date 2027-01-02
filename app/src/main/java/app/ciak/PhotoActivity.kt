@@ -71,8 +71,16 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         private const val HEAVY = 200_000_000L
         /** Il riquadro nella pagina iniziale. */
         fun entry(activity: Activity, ui: Ui, body: LinearLayout) {
-            ui.menuRow(ui.card(body), "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
-                R.drawable.ic_crop) { activity.startActivity(Intent(activity, PhotoActivity::class.java)) }
+            val card = ui.card(body)
+            ui.menuRow(card, "Foto coi maestri", "Inquadra largo: l'app ti propone la foto, con la regola di un grande fotografo",
+                R.drawable.ic_crop) { open(activity) }
+            ui.menuRow(card, "I grandi fotografi", "Chi sono, le foto famose e cosa copiare da ognuno", R.drawable.ic_eye, divider = true) { PhotographersActivity.open(activity) }
+        }
+
+        /** Apre la fotocamera, già col maestro [m] se c'è. */
+        fun open(activity: Activity, m: Master? = null) {
+            m?.let { Store.get(activity).prefs.edit().putString(FIXED, it.name).apply() }
+            activity.startActivity(Intent(activity, PhotoActivity::class.java))
         }
     }
 
@@ -388,6 +396,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
 
         val panel = panel()
         name = ui.text("Guardo…", 19f, white, bold = true)
+        who(name) { target?.proposal?.master ?: proposal?.master ?: chooser.fixed }
         rule = ui.text("", 13.5f, ui.color(R.color.accent)).apply { minLines = 1; maxLines = 2 }
         why = ui.text("", 13.5f, pale).apply { minLines = 2; maxLines = 3 }
         panel.addView(name, ui.lp())
@@ -436,6 +445,14 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         eye.zoom(zoom)
         view.surfaceTextureListener = this
         if (view.isAvailable) view.surfaceTexture?.let { onSurfaceTextureAvailable(it, view.width, view.height) }
+    }
+
+    /** Toccando il nome si apre la pagina del fotografo. */
+    private fun who(view: TextView, now: () -> Master?) {
+        val icon = getDrawable(R.drawable.ic_info)!!.mutate().apply { setBounds(0, 0, ui.dp(18), ui.dp(18)); setTint(pale) }
+        view.setCompoundDrawablesRelative(null, null, icon, null)
+        view.compoundDrawablePadding = ui.dp(8)
+        view.setOnClickListener { PhotographersActivity.open(this, now()?.takeIf { Photographer.of(it) != null }) }
     }
 
     private fun panel() = ui.column().apply { setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10)) }
@@ -906,6 +923,7 @@ class PhotoActivity : CiakActivity(), TextureView.SurfaceTextureListener, Sensor
         val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)) }
         val panel = panel()
         val title = ui.text("", 19f, white, bold = true)
+        who(title) { s.now }
         val text = ui.text("", 13.5f, pale).apply { minLines = 2; maxLines = 3 }
         panel.addView(title, ui.lp())
         panel.addView(text, ui.lp(top = 3, bottom = 8))
