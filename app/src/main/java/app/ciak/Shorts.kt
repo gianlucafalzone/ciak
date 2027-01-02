@@ -45,7 +45,7 @@ data class ShortFilm(
             numbers(place).map { n ->
                 val f = frames[n - 1]
                 Shot("$projectId-$n", "$n. ${f.title}", spots[p].id, framing = "Dettaglio", movement = Moves.byId("static")!!.name, lens = f.lens,
-                    fps = "25p", profile = "S-Cinetone", seconds = f.seconds,
+                    fps = "25p", profile = "S-Log3", seconds = f.seconds,
                     note = "Si vede: ${f.see}\n\nCome si fa:\n${f.steps.mapIndexed { i, x -> "${i + 1}. $x" }.joinToString("\n")}\n\nCamera: ${f.camera}\nLuce: ${f.light}\nAzione: ${f.action}\nSuono: ${f.sound}")
             }
         }
@@ -180,11 +180,15 @@ data class ShortFilm(
             listOf(
                 "65 mm f/2" to "La lente dei dettagli: occhio, messaggi, interruttore.",
                 "105 mm f/1.4" to "Raccoglie più luce di tutte e scioglie il fondo: la giacca sembra una persona. Vuole circa un metro di distanza.",
-                "75 mm anamorfico 1,6×" to "Per il telefono e la riga sotto la porta: una luce forte nell'obiettivo può dare la striscia orizzontale. È meno luminoso: sali a ISO 3200.",
+                "75 mm anamorfico 1,6×" to "Per il telefono e la riga sotto la porta: una luce forte nell'obiettivo può dare la striscia orizzontale. È meno luminoso: ISO 3200.",
                 "35 mm anamorfico 1,6×" to "Troppo largo per inquadrature così strette. Al massimo un totale del corridoio, se al montaggio manca respiro."),
             listOf(
                 "4K, 25p, 1/50" to "Il movimento da cinema, e le lampade di casa non sfarfallano.",
-                "ISO 800–3200" to "S-Cinetone è il più semplice. In S-Log3 usa 800 o 3200, le due sensibilità base. Se serve di più, avvicina la luce.",
+                "Tutto in S-Log3" to "Profilo PP8 (S-Gamut3.Cine e S-Log3) in tutte le riprese, in 4:2:2 a 10 bit: con 8 bit il buio fa le strisce.",
+                "ISO 3200, o 800" to "Sono le due sensibilità base dell'S-Log3: usa solo queste. 800 per la 3 e la 8, dove lo schermo riempie il quadro; 3200 per tutte le altre. Se non basta, avvicina la luce.",
+                "Esponi più chiaro" to "In Log non girare già buio: tieni la parte illuminata circa uno stop e mezzo più chiara di come la vuoi, e scurisci al montaggio. Così le ombre restano pulite.",
+                "Zebra a 94+" to "È il limite dell'S-Log3: se compare sullo schermo del telefono, abbassagli la luminosità, se no le scritte si bruciano.",
+                "Assistenza gamma accesa" to "L'immagine in Log è grigia e slavata: con l'assistenza la vedi giusta sullo schermo, ma il file resta in Log.",
                 "Bianco fisso a 4000 K" to "Il telefono diventa freddo, la lampada calda. In automatico il colore cambierebbe durante la ripresa.",
                 "Super 35 per stringere" to "Con APS-C/Super 35 acceso il 65 inquadra come un 98 e il 105 come un 158, dalla stessa distanza.",
                 "Tutto in 2,39:1" to "Gli anamorfici, allargati di 1,6, si tagliano un po' ai lati; le altre lenti sopra e sotto.",
@@ -199,7 +203,8 @@ data class ShortFilm(
                 "Prova prima lo schermo del telefono: se nel video compaiono bande, alza la luminosità e allontanalo."),
             listOf(
                 "Registra a parte, da vicinissimo: il respiro, i piedi, la porta, il clic, la vibrazione sul legno, e un minuto di silenzio della stanza da tenere sotto tutto.",
-                "Niente musica fino alla foto. Lì un suono basso che cresce, e al clic si taglia tutto: due secondi di nero e silenzio prima dell'ultima inquadratura."))
+                "Niente musica fino alla foto. Lì un suono basso che cresce, e al clic si taglia tutto: due secondi di nero e silenzio prima dell'ultima inquadratura.",
+                "Il colore: porta tutte le clip da S-Log3 a Rec.709 con la stessa LUT, poi abbassa l'esposizione finché il fondo è nero e resta chiaro solo quello che conta. Per ultimo un filo di riduzione del rumore, uguale per tutte."))
 
         val ALL = listOf(NO_LIGHT)
     }

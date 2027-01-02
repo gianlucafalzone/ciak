@@ -97,7 +97,7 @@ class ShortsActivity : CiakActivity() {
         pairs(body, "Le lenti", s.lenses)
         pairs(body, "Impostazioni della Sony", s.settings)
         bullets(body, "Da solo davanti alla camera", s.alone)
-        bullets(body, "Suono e montaggio", s.sound)
+        bullets(body, "Suono, montaggio e colore", s.sound)
     }
 
     private fun bullets(body: LinearLayout, title: String, items: List<String>) {

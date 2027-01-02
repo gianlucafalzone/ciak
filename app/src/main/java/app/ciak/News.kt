@@ -11,6 +11,11 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-6", "2 gennaio 2027", "Cortometraggi: tutto in S-Log3", listOf(
+            "Le undici riprese di «Non accendere la luce» sono in S-Log3, con le impostazioni giuste per il buio: ISO 800 o 3200, esposizione, zebra, assistenza gamma.",
+            "In fondo c'è anche come fare il colore al montaggio.",
+            "Se avevi già creato il progetto, cancellalo e ricrealo: quello vecchio resta in S-Cinetone."
+        )),
         Entry("2027-01-02-5", "2 gennaio 2027", "Cortometraggi: ogni fotogramma spiegato passo per passo", listOf(
             "Di ogni fotogramma ora leggi cosa si vede nel film e, sotto, «Come si fa»: cosa preparare, dove metterti e cosa fare.",
             "Il disegno della foto (numero 8) è nuovo: si capisce che è il telefono in mano, con te ripreso di spalle.",

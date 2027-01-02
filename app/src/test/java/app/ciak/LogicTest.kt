@@ -1847,6 +1847,7 @@ class LogicTest {
             assertTrue(p.shots.all { x -> p.spot(x.spot) != null && x.framing in Choices.framing && x.movement in Choices.movement && x.fps in Choices.fps && x.profile in Choices.profile })
             assertEquals(p, Project.parse(p.toJson()))
         }
+        assertTrue(ShortFilm.of("luce")!!.project().shots.all { it.profile == "S-Log3" })
         assertEquals(listOf(1, 2, 3, 5), ShortFilm.of("luce")!!.numbers("Camera da letto"))
     }
 
