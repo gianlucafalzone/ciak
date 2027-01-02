@@ -11,6 +11,12 @@ object News {
     data class Entry(val id: String, val date: String, val title: String, val items: List<String>)
 
     val ENTRIES = listOf(
+        Entry("2027-01-02-4", "2 gennaio 2027", "Cortometraggi: storie pronte da girare", listOf(
+            "Nella pagina iniziale c'è «Cortometraggi». Il primo è «Non accendere la luce»: suspense in casa, di notte, da girare da solo.",
+            "Undici fotogrammi disegnati: di ognuno la lente, dove mettere la camera, la luce, cosa fare e il suono.",
+            "In fondo trovi l'ordine in cui girare, le impostazioni della Sony e i consigli per il montaggio.",
+            "«Crea il progetto» mette le undici riprese fra i tuoi progetti, da spuntare mentre giri."
+        )),
         Entry("2027-01-02-3", "2 gennaio 2027", "I grandi fotografi: una pagina per ognuno", listOf(
             "Nella pagina iniziale, sotto «Foto coi maestri», trovi i dodici fotografi: chi sono, la loro regola disegnata su una foto d'esempio, cosa copiare.",
             "Di ognuno ci sono le foto più famose e cosa guardare: toccane una per vederla su internet. Nell'app non si possono mettere, sono protette dal diritto d'autore.",

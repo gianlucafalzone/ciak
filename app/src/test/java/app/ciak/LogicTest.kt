@@ -1834,6 +1834,21 @@ class LogicTest {
         }
     }
 
+    /** Ogni corto ha le sue immagini, e il progetto tiene tutte le inquadrature, una volta sola. */
+    @Test fun shorts() {
+        for (s in ShortFilm.ALL) {
+            for (f in s.frames) assertTrue(f.image, java.io.File("src/main/assets/${s.file(f)}").length() in 1000L..400_000L)
+            assertEquals(s.frames.map { it.image }.toSet(), java.io.File("src/main/assets/corti/${s.id}").list()!!.map { it.removeSuffix(".webp") }.toSet())
+            val p = s.project()
+            assertEquals((1..s.frames.size).toSet(), p.shots.map { it.title.substringBefore('.').toInt() }.toSet())
+            assertEquals(s.frames.size, p.shots.map { it.id }.toSet().size)
+            assertEquals(s.seconds, p.shots.sumOf { it.seconds })
+            assertTrue(p.shots.all { x -> p.spot(x.spot) != null && x.framing in Choices.framing && x.movement in Choices.movement && x.fps in Choices.fps && x.profile in Choices.profile })
+            assertEquals(p, Project.parse(p.toJson()))
+        }
+        assertEquals(listOf(1, 2, 3, 5), ShortFilm.of("luce")!!.numbers("Camera da letto"))
+    }
+
     /** Ogni maestro ha la sua pagina, le immagini ci sono e dicono di chi sono. */
     @Test fun photographers() {
         assertEquals(Master.entries - Master.THIRDS, Photographer.ALL.map { it.master })
